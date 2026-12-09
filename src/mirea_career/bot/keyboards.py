@@ -1,14 +1,41 @@
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
+SHOW_ABOUT = "menu:about"
+SHOW_MAIN = "menu:main"
 
-def mini_app_keyboard(url: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
+
+def career_links() -> list[InlineKeyboardButton]:
+    return [
+        InlineKeyboardButton(
+            text="📣 Telegram-канал",
+            url="https://t.me/CenterCareer_RTU_MIREA",
+        ),
+        InlineKeyboardButton(text="🌐 Сайт ЦК", url="https://career.mirea.ru/"),
+    ]
+
+
+def main_keyboard(mini_app_url: str | None) -> InlineKeyboardMarkup:
+    rows = [
+        [InlineKeyboardButton(text="ℹ️ О нас", callback_data=SHOW_ABOUT)],
+        career_links(),
+    ]
+    if mini_app_url:
+        rows.insert(
+            0,
             [
                 InlineKeyboardButton(
-                    text="Открыть Центр карьеры",
-                    web_app=WebAppInfo(url=url),
+                    text="📅 Записаться на консультацию",
+                    web_app=WebAppInfo(url=mini_app_url),
                 ),
             ],
+        )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def about_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            career_links(),
+            [InlineKeyboardButton(text="⬅️ Назад", callback_data=SHOW_MAIN)],
         ],
     )
