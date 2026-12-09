@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 @dataclass(frozen=True)
 class Settings:
     bot_token: str = field(repr=False)
-    mini_app_url: str
+    mini_app_url: str | None
 
     @classmethod
     def load(cls) -> "Settings":
@@ -21,6 +21,9 @@ class Settings:
             validate_token(bot_token)
         except TokenValidationError:
             raise ValueError("Укажите токен BotFather в BOT_TOKEN.") from None
+
+        if not mini_app_url:
+            return cls(bot_token=bot_token, mini_app_url=None)
 
         try:
             url = urlsplit(mini_app_url)
