@@ -45,17 +45,17 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
     Number(filters.period !== "all") + Number(filters.basis !== "submitted");
 
   useEffect(() => {
-    let ignore = false;
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const response = await resource("/api/archive", { mode: "preview", filters: JSON.parse(params) });
+        const response = await resource("/api/archive", { mode: "preview", filters: JSON.parse(params) }, controller.signal);
         const result: Preview = await response.json();
-        if (!ignore) { setData({ key: request, report: result }); setFailed(undefined); }
+        if (!controller.signal.aborted) { setData({ key: request, report: result }); setFailed(undefined); }
       } catch (e) {
-        if (!ignore) setFailed({ key: request, message: e instanceof Error ? e.message : "Ошибка загрузки." });
+        if (!controller.signal.aborted) setFailed({ key: request, message: e instanceof Error ? e.message : "Ошибка загрузки." });
       }
     }, query.trim() ? 250 : 0);
-    return () => { ignore = true; clearTimeout(timer); };
+    return () => { controller.abort(); clearTimeout(timer); };
   }, [request, params, query]);
 
   async function download(telegram = false) {

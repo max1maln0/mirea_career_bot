@@ -55,6 +55,10 @@ async def read_json(req):
     return body
 
 
+def compact_json(body):
+    return json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
 @web.middleware
 async def private_response(request, handler):
     response = await handler(request)
@@ -189,10 +193,14 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                     raise Problem(403, "Доступ только для сотрудников.")
                 result = await asyncio.to_thread(store.staff_detail, key)
             elif req.method == "GET":
-                items = await asyncio.to_thread(store.list, user, staff)
-                result = {"items": items, "role": "staff" if staff else "student", "demo": demo, "pilot": pilot,
+                result = {"role": "staff" if staff else "student", "demo": demo, "pilot": pilot,
                           "channels": list(store.channels)}
-                if not staff:
+                if staff:
+                    result.update(await asyncio.to_thread(store.staff_inbox, req.query.get("revision")))
+                    return web.Response(body=await asyncio.to_thread(compact_json, result),
+                                        content_type="application/json", charset="utf-8")
+                else:
+                    result["items"] = await asyncio.to_thread(store.list, user, False)
                     result["firstName"] = first_name
                     result["profile"] = await asyncio.to_thread(cabinet.profile, user)
             else:

@@ -33,6 +33,23 @@ class ConsultationRepository:
                     due INTEGER NOT NULL DEFAULT 0, UNIQUE(request_id, channel)
                 );
                 CREATE INDEX IF NOT EXISTS by_owner ON consultations(owner);
+                CREATE INDEX IF NOT EXISTS by_meeting_day ON consultations(json_extract(payload, '$.meeting.date'));
+                CREATE INDEX IF NOT EXISTS by_proposal_day ON consultations(json_extract(payload, '$.proposal.date'));
+                CREATE INDEX IF NOT EXISTS outbox_due ON link_outbox(due, id);
+                CREATE TABLE IF NOT EXISTS inbox_state (
+                    id INTEGER PRIMARY KEY CHECK(id=1), revision TEXT NOT NULL
+                );
+                INSERT OR IGNORE INTO inbox_state VALUES (1, lower(hex(randomblob(16))));
+                CREATE TRIGGER IF NOT EXISTS inbox_insert AFTER INSERT ON consultations BEGIN
+                    UPDATE inbox_state SET revision=lower(hex(randomblob(16)));
+                END;
+                CREATE TRIGGER IF NOT EXISTS inbox_update AFTER UPDATE ON consultations
+                WHEN NEW.payload != OLD.payload BEGIN
+                    UPDATE inbox_state SET revision=lower(hex(randomblob(16)));
+                END;
+                CREATE TRIGGER IF NOT EXISTS inbox_delete AFTER DELETE ON consultations BEGIN
+                    UPDATE inbox_state SET revision=lower(hex(randomblob(16)));
+                END;
                 CREATE TABLE IF NOT EXISTS student_profiles (
                     owner INTEGER PRIMARY KEY, payload TEXT NOT NULL
                 );
@@ -51,6 +68,16 @@ class ConsultationRepository:
             rows = db.execute(sql + " ORDER BY rowid DESC", () if staff else (user,))
             serialize = summary if staff else public
             return [serialize(json.loads(row[0])) for row in rows]
+
+    def staff_inbox(self, known: str | None):
+        with closing(sqlite3.connect(self.path)) as db:
+            # Read the revision and the matching list from a single snapshot.
+            db.execute("BEGIN")
+            revision = db.execute("SELECT revision FROM inbox_state WHERE id=1").fetchone()[0]
+            if revision == known:
+                return {"unchanged": True, "revision": revision}
+            rows = db.execute("SELECT payload FROM consultations ORDER BY rowid DESC").fetchall()
+        return {"items": [summary(json.loads(raw)) for (raw,) in rows], "revision": revision}
 
     def staff_detail(self, key: str):
         with closing(sqlite3.connect(self.path)) as db:
@@ -105,14 +132,18 @@ class ConsultationRepository:
             item = json.loads(row[1])
             # Read competing appointments and write in the same transaction.
             previous = item
-            item = transition(item, change, user, staff, self._others(db, key))
+            day = change.appointment.date if change.appointment else item.get("proposal", {}).get("date")
+            item = transition(item, change, user, staff, self._others(db, key, day))
             if item["version"] != previous["version"]:
                 notify_change(db, previous, item, change.action, staff, self.channels, self.consultant)
             db.execute("UPDATE consultations SET payload=? WHERE id=?", (json.dumps(item), key))
         return summary(item) if staff else public(item)
 
     @staticmethod
-    def _others(db: sqlite3.Connection, key: str):
-        rows = db.execute("SELECT payload FROM consultations WHERE id != ?", (key,))
+    def _others(db: sqlite3.Connection, key: str, day: str | None):
+        rows = db.execute("""
+            SELECT payload FROM consultations WHERE id != ? AND
+                (json_extract(payload, '$.meeting.date') = ? OR json_extract(payload, '$.proposal.date') = ?)
+        """, (key, day, day))
         for (payload,) in rows:
             yield json.loads(payload)

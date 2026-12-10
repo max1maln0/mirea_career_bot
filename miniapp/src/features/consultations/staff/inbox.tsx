@@ -16,8 +16,8 @@ import { button, panel } from "./styles";
 
 const groups = ["В работу", "Ждём ответ", "Встречи", "Отмены"];
 
-function group(item: StaffSummary) {
-  if (isPastMeeting(item)) return 4;
+function group(item: StaffSummary, now: ReturnType<typeof moscowNow>) {
+  if (isPastMeeting(item, now)) return 4;
   if (item.status === "cancelled") return 3;
   if (item.proposal) return 1;
   if (item.rescheduleOptions) return 0;
@@ -39,13 +39,10 @@ function Inbox({ archive }: { archive: boolean }) {
   const now = moscowNow();
   const [filter, setFilter] = useState(0);
   const [search, setSearch] = useState("");
+  const [limit, setLimit] = useState(30);
   const [selected, setSelected] = useState<Consultation>();
   const [opening, setOpening] = useState("");
   const current = consultations.find((item) => item.id === selected?.id);
-  const active = consultations.filter((item) => !item.outcome);
-  const pending = active.filter(isPastMeeting).length;
-  const items = active.filter((item) => group(item) === filter &&
-    [item.fullName, item.group, item.topic].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
 
   function close() {
     if (id) {
@@ -97,6 +94,14 @@ function Inbox({ archive }: { archive: boolean }) {
       {selected && <StaffDetail item={selected} close={close} archive />}
     </>
   );
+  const counts = [0, 0, 0, 0, 0];
+  const query = search.trim().toLowerCase();
+  const items = consultations.filter(item => {
+    if (item.outcome) return false;
+    const index = group(item, now);
+    counts[index]++;
+    return index === filter && (!query || [item.fullName, item.group, item.topic].join(" ").toLowerCase().includes(query));
+  });
   return (
     <main className="space-y-5">
       <header>
@@ -104,21 +109,21 @@ function Inbox({ archive }: { archive: boolean }) {
         <h1 className="text-4xl font-bold tracking-tight">Заявки студентов</h1>
       </header>
       <div className="grid grid-cols-2 gap-2">
-        {[...groups, ...(pending || filter === 4 ? ["Указать итог"] : [])].map((label, index) => (
-          <button key={label} aria-pressed={index === filter} onClick={() => setFilter(index)}
+        {[...groups, ...(counts[4] || filter === 4 ? ["Указать итог"] : [])].map((label, index) => (
+          <button key={label} aria-pressed={index === filter} onClick={() => { setFilter(index); setLimit(30); }}
             className={"flex min-h-12 items-center justify-between rounded-2xl px-3 text-sm font-semibold " +
               (index === 4 ? "col-span-2 " : "") + (index === filter ? "bg-brand text-white" : "border border-line bg-surface text-muted")}>
-            {label}<span>{active.filter((item) => group(item) === index).length}</span>
+            {label}<span>{counts[index]}</span>
           </button>
         ))}
       </div>
       <SearchField label="Поиск заявок" placeholder="ФИО, группа или тема" value={search}
-        onChange={setSearch} />
+        onChange={value => { setSearch(value); setLimit(30); }} />
       {!items.length ? (
         <p className="rounded-xl border border-dashed border-line p-5 text-muted">{search ? "Ничего не найдено" : "Здесь пока нет заявок"}</p>
       ) : (
         <ul className="space-y-3">
-          {items.map((item) => {
+          {items.slice(0, limit).map((item) => {
             const next = item.proposal ?? item.rescheduleOptions?.[0] ?? item.meeting ?? item.intervals[0];
             return (
               <li key={item.id}>
@@ -141,6 +146,9 @@ function Inbox({ archive }: { archive: boolean }) {
           })}
         </ul>
       )}
+      {items.length > limit && <button className="min-h-12 w-full text-brand" onClick={() => setLimit(limit + 30)}>
+        Показать ещё
+      </button>}
     </main>
   );
 }

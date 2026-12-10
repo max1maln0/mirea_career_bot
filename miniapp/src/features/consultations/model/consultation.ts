@@ -94,9 +94,8 @@ export function pastLabel(item: Consultation) {
     item.outcome === "no_show" ? "Неявка" : "Время встречи прошло";
 }
 
-export function isPastMeeting(item: StaffSummary) {
+export function isPastMeeting(item: StaffSummary, now = moscowNow()) {
   if (item.status !== "scheduled" || !item.meeting || item.rescheduleOptions) return false;
-  const now = moscowNow();
   return item.meeting.date + item.meeting.to <= now.date + now.time;
 }
 

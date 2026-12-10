@@ -288,6 +288,28 @@ class ApiTests(AioHTTPTestCase):
         self.assertEqual((await self.call(user=2))["items"], [])
         self.assertNotIn("_proposal", (await self.call())["items"][0])
 
+    async def test_staff_refresh_is_private_and_invalidated(self):
+        async def refresh(revision, user=9):
+            response = await self.client.get("/consultations", params={"revision": revision},
+                headers={"X-Mini-App": "1", "X-Telegram-Init-Data": signed(user)})
+            self.assertEqual(response.status, 200)
+            return await response.json()
+
+        initial = await self.call(user=9, staff=True)
+        rev = initial["revision"]
+        self.assertTrue((await refresh(rev))["unchanged"])
+        await self.call(self.body)
+        created = await refresh(rev)
+        self.assertEqual(len(created["items"]), 1)
+        self.assertNotEqual(created["revision"], rev)
+        private = await refresh(created["revision"], 2)
+        self.assertEqual(private["items"], [])
+        self.assertNotIn("revision", private)
+        await self.call({"action": "confirm", "version": 1, "appointment": MEETING}, user=9, staff=True)
+        changed = await refresh(created["revision"])
+        self.assertEqual(changed["items"][0]["status"], "scheduled")
+        self.assertNotIn("items", await refresh(changed["revision"]))
+
     async def test_minimal_staff_inbox(self):
         await self.call({**self.body, "comment": "private notes"})
         summary = (await self.call(user=9, staff=True))["items"][0]

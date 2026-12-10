@@ -14,7 +14,7 @@ type Edit = { version: number } & ({ data: StudentData; consent: boolean } | { u
 
 type Inbox = { demo: boolean; pilot?: boolean; channels?: string[] } & (
   | { role: "student"; items: Consultation[]; profile: Profile; firstName: string }
-  | { role: "staff"; items: StaffSummary[] }
+  | { role: "staff"; items: StaffSummary[]; revision: string }
 );
 
 type StudentAction = { action: "cancel" | "accept" } | { action: "times"; intervals: Availability[] };
@@ -52,20 +52,28 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
   const saving = useRef(false);
   const generation = useRef(0);
   const loading = useRef(false);
+  const revision = useRef("");
 
   const load = useCallback(async (silent = false) => {
     if (saving.current || loading.current || document.hidden) return;
     loading.current = true;
     const ticket = ++generation.current;
     try {
-      const data = await api<Inbox>();
+      const query = silent && revision.current ? "?revision=" + encodeURIComponent(revision.current) : "";
+      const data: Inbox | { unchanged: true } = await (await resource("/api/consultations" + query)).json();
       if (ticket !== generation.current) return;
-      setInbox(data);
+      if ("unchanged" in data) {
+        // Refresh time-dependent labels even when no records changed.
+        setInbox(prev => prev && { ...prev });
+      } else {
+        revision.current = data.role === "staff" ? data.revision : "";
+        setInbox(data);
+      }
       setLoadError("");
       if (!silent) setError("");
     } catch (e) {
       if (ticket !== generation.current) return;
-      if (e instanceof AccessError) setInbox(undefined);
+      if (e instanceof AccessError) { revision.current = ""; setInbox(undefined); }
       setLoadError(message(e));
     } finally {
       loading.current = false;
@@ -108,7 +116,7 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
       return item;
     } catch (e) {
       if (e instanceof FormError) throw e;
-      if (e instanceof AccessError) setInbox(undefined);
+      if (e instanceof AccessError) { revision.current = ""; setInbox(undefined); }
       setError(message(e));
     } finally {
       saving.current = false;
@@ -135,7 +143,7 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
         const profile: Profile = await (await resource("/api/profile", edit)).json();
         setInbox(prev => prev?.role === "student" ? { ...prev, profile } : prev);
       } catch (e) {
-        if (e instanceof AccessError) setInbox(undefined);
+        if (e instanceof AccessError) { revision.current = ""; setInbox(undefined); }
         throw e;
       } finally {
         saving.current = false;
@@ -151,7 +159,7 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
       try {
         return await api<Consultation>(true, undefined, id);
       } catch (e) {
-        if (e instanceof AccessError) setInbox(undefined);
+        if (e instanceof AccessError) { revision.current = ""; setInbox(undefined); }
         setError(message(e));
       }
     },

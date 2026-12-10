@@ -28,7 +28,7 @@ export async function forward(request: NextRequest, resource: "events" | "consul
     return reject(415, "Ожидается JSON.");
   }
   const url = new URL("http://127.0.0.1:" + (demo ? "8011" : "8010") + "/" + resource);
-  for (const key of ["id", "staff", "period"]) {
+  for (const key of ["id", "staff", "period", "revision"]) {
     const values = request.nextUrl.searchParams.getAll(key);
     if (values.length > 1 || values[0] === "") return reject(400, "Некорректный параметр запроса.");
     if (values.length) url.searchParams.set(key, values[0]);
@@ -55,8 +55,8 @@ export async function forward(request: NextRequest, resource: "events" | "consul
       } });
     }
     if (!type.includes("application/json")) throw new Error();
-    return Response.json(await response.json(), {
-      status: response.status, headers: { "Cache-Control": "private, no-store" },
+    return new Response(response.body, {
+      status: response.status, headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store" },
     });
   } catch {
     return reject(503, "Сервер недоступен. Попробуйте ещё раз.");
