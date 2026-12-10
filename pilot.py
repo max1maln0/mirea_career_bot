@@ -11,11 +11,14 @@ from pathlib import Path
 from uuid import uuid4
 
 from aiogram import Bot
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
+from aiogram.types import CallbackQuery, Message
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 from mirea_career.api.server import app_for
 from mirea_career.bot.__main__ import run_bot
 from mirea_career.bot.handlers.start import router
+from mirea_career.bot.keyboards import SHOW_ABOUT, SHOW_MAIN, main_keyboard
 from mirea_career.config import Settings
 from mirea_career.consultations.models import MOSCOW, Request
 from mirea_career.consultations.repository import ConsultationRepository
@@ -116,13 +119,60 @@ class PilotLink:
     def __init__(self, settings):
         self.settings = settings
         self.url = None
+        self.menus = {}
+        self.changed = asyncio.Event()
 
     async def __call__(self, handler, event, data):
         if not self.url:
             await event.answer("Стенд переподключается. Повтори /start через несколько секунд.")
             return
-        data["settings"] = replace(self.settings, mini_app_url=self.url)
-        return await handler(event, data)
+        url = self.url
+        data["settings"] = replace(self.settings, mini_app_url=url)
+        result = await handler(event, data)
+        if isinstance(event, CallbackQuery):
+            message = event.message
+            if isinstance(message, Message) and event.data == SHOW_ABOUT:
+                current = self.menus.get(message.chat.id)
+                if current and current[0] == message.message_id:
+                    self.menus.pop(message.chat.id)
+                return result
+            if event.data != SHOW_MAIN:
+                return result
+        else:
+            message = result
+        if isinstance(message, Message) and message.chat.type == "private":
+            self.menus[message.chat.id] = (message.message_id, url, data["bot"])
+            if self.url != url:
+                self.changed.set()
+        return result
+
+    async def refresh_menus(self):
+        # Only edit keyboards created during this run. Never send a new message.
+        while True:
+            await self.changed.wait()
+            self.changed.clear()
+            for chat, entry in list(self.menus.items()):
+                message_id, previous, bot = entry
+                url = self.url
+                if not url or previous == url or self.menus.get(chat) != entry:
+                    continue
+                try:
+                    await bot.edit_message_reply_markup(
+                        chat_id=chat, message_id=message_id,
+                        reply_markup=main_keyboard(url, staff=chat in self.settings.staff_ids),
+                        request_timeout=5,
+                    )
+                except (TelegramBadRequest, TelegramForbiddenError):
+                    if self.menus.get(chat) == entry:
+                        self.menus.pop(chat)
+                    continue
+                except (TelegramAPIError, TimeoutError) as error:
+                    await asyncio.sleep(error.retry_after if isinstance(error, TelegramRetryAfter) else 5)
+                    self.changed.set()
+                    break
+                if self.menus.get(chat) == entry:
+                    self.menus[chat] = (message_id, url, bot)
+                await asyncio.sleep(0.1)
 
     async def maintain(self, binary, username):
         while True:
@@ -133,6 +183,7 @@ class PilotLink:
                         await wait_ready(url, tunnel, 15 if not self.url else 7)
                         if url != self.url:
                             self.url = url
+                            self.changed.set()
                             print(f"HTTPS {url} | Telegram https://t.me/{username} /start", flush=True)
                         try:
                             updated = await asyncio.wait_for(changes.get(), timeout=12)
@@ -182,7 +233,8 @@ async def launch(example):
         router.message.middleware(link)
         router.callback_query.middleware(link)
         tasks = [asyncio.create_task(coro) for coro in (
-            run_bot(settings), frontend.wait(), link.maintain(binary, me.username), wait_stop(),
+            run_bot(settings), frontend.wait(), link.maintain(binary, me.username),
+            link.refresh_menus(), wait_stop(),
         )]
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)

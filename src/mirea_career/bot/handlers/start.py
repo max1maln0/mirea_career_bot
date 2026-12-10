@@ -16,8 +16,8 @@ router = Router(name="start")
 
 
 @router.message(CommandStart(), F.chat.type == ChatType.PRIVATE)
-async def start(message: Message, settings: Settings) -> None:
-    await message.answer(
+async def start(message: Message, settings: Settings) -> Message:
+    return await message.answer(
         GREETING,
         reply_markup=main_keyboard(settings.mini_app_url, staff=message.chat.id in settings.staff_ids),
         parse_mode=ParseMode.HTML,
