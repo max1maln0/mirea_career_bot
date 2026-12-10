@@ -1,0 +1,82 @@
+import json
+import sqlite3
+import time
+from contextlib import closing
+from pathlib import Path
+
+from .errors import Problem
+from .models import Change, Request
+from .views import public, summary
+from .workflow import transition
+
+
+class ConsultationRepository:
+    def __init__(self, path: Path):
+        self.path = path
+        path.parent.mkdir(exist_ok=True, parents=True)
+        with closing(sqlite3.connect(path)) as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS consultations (
+                    id TEXT PRIMARY KEY, owner INTEGER NOT NULL, payload TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS by_owner ON consultations(owner);
+                CREATE TABLE IF NOT EXISTS recent_requests (
+                    owner INTEGER NOT NULL, created INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS by_created ON recent_requests(created);
+                CREATE INDEX IF NOT EXISTS by_sender ON recent_requests(owner);
+            """)
+
+    def list(self, user: int, staff: bool):
+        with closing(sqlite3.connect(self.path)) as db:
+            sql = "SELECT payload FROM consultations"
+            if not staff:
+                sql += " WHERE owner = ?"
+            rows = db.execute(sql + " ORDER BY rowid DESC", () if staff else (user,))
+            serialize = summary if staff else public
+            return [serialize(json.loads(row[0])) for row in rows]
+
+    def staff_detail(self, key: str):
+        with closing(sqlite3.connect(self.path)) as db:
+            row = db.execute("SELECT payload FROM consultations WHERE id=?", (key,)).fetchone()
+            if not row:
+                raise Problem(404, "Заявка не найдена.")
+            return public(json.loads(row[0]))
+
+    def create(self, user: int, request: Request):
+        item = request.model_dump(mode="json", by_alias=True)
+        item.update(status="in_review", version=1, _owner=user)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT payload FROM consultations WHERE id=?", (item["id"],)).fetchone()
+            if row:
+                previous = json.loads(row[0])
+                if previous == item:
+                    return public(previous)
+                raise Problem(409, "Заявка уже существует. Проверьте список консультаций.")
+            now = int(time.time())
+            db.execute("DELETE FROM recent_requests WHERE created <= ?", (now - 600,))
+            count = db.execute("SELECT count(*) FROM recent_requests WHERE owner=?", (user,)).fetchone()[0]
+            if count >= 10:
+                raise Problem(429, "Слишком много заявок. Попробуйте через 10 минут.")
+            db.execute("INSERT INTO recent_requests VALUES (?, ?)", (user, now))
+            db.execute("INSERT INTO consultations VALUES (?, ?, ?)", (item["id"], user, json.dumps(item)))
+        return public(item)
+
+    def change(self, user: int, staff: bool, key: str, change: Change):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT owner, payload FROM consultations WHERE id=?", (key,)).fetchone()
+            if not row or (not staff and row[0] != user):
+                raise Problem(404, "Заявка не найдена.")
+            item = json.loads(row[1])
+            # Read competing appointments and write in the same transaction.
+            item = transition(item, change, user, staff, self._others(db, key))
+            db.execute("UPDATE consultations SET payload=? WHERE id=?", (json.dumps(item), key))
+        return summary(item) if staff else public(item)
+
+    @staticmethod
+    def _others(db: sqlite3.Connection, key: str):
+        rows = db.execute("SELECT payload FROM consultations WHERE id != ?", (key,))
+        for (payload,) in rows:
+            yield json.loads(payload)

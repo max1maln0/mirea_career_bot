@@ -19,4 +19,4 @@ dependencies = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-"mirea_career.api" = ["options.json"]
+"mirea_career.contracts" = ["options.json"]

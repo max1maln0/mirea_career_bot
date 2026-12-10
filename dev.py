@@ -7,7 +7,7 @@ from pathlib import Path
 from aiohttp import web
 
 from mirea_career.api.server import app_for
-from mirea_career.api.store import Store
+from mirea_career.consultations.repository import ConsultationRepository
 
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
@@ -21,7 +21,7 @@ async def main():
     next_cli = APP / "node_modules/next/dist/bin/next"
     if not node or not next_cli.exists():
         raise SystemExit("Установите Node.js и выполните npm.cmd ci в папке miniapp.")
-    app = app_for(Store(ROOT / "data/demo.sqlite3"), "", set(), demo=True, demo_staff=args.staff)
+    app = app_for(ConsultationRepository(ROOT / "data/demo.sqlite3"), "", set(), demo=True, demo_staff=args.staff)
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     try:

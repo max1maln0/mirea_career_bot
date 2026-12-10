@@ -12,8 +12,8 @@ from uuid import uuid4
 from aiohttp.test_utils import AioHTTPTestCase
 
 from mirea_career.api.server import app_for
-from mirea_career.api.store import Store
 from mirea_career.config import parse_staff_ids
+from mirea_career.consultations.repository import ConsultationRepository
 
 TOKEN = uuid4().hex
 SLOT = {"date": str(date.today() + timedelta(days=3)), "from": "10:00", "to": "11:00"}
@@ -49,7 +49,7 @@ class ApiTests(AioHTTPTestCase):
             "format": "online",
             "intervals": [SLOT],
         }
-        return app_for(Store(self.path), TOKEN, {9})
+        return app_for(ConsultationRepository(self.path), TOKEN, {9})
 
     async def call(self, body=None, *, user=1, staff=False, status=200, auth=None):
         params = {"staff": int(staff)}
@@ -72,7 +72,7 @@ class ApiTests(AioHTTPTestCase):
             await self.call(auth=raw, status=401)
         await self.call(self.body)
         await self.call(self.body)
-        self.assertEqual(len(Store(self.path).list(1, False)), 1)
+        self.assertEqual(len(ConsultationRepository(self.path).list(1, False)), 1)
         self.assertEqual((await self.call(user=2))["items"], [])
         await self.call(staff=True, status=403)
         await self.call({"action": "cancel", "version": 1}, user=2, status=404)
@@ -274,9 +274,9 @@ class ApiTests(AioHTTPTestCase):
             with self.assertRaises(ValueError):
                 parse_staff_ids(bad)
         with self.assertRaises(ValueError):
-            app_for(Store(self.path), TOKEN, {9}, demo_staff=True)
+            app_for(ConsultationRepository(self.path), TOKEN, {9}, demo_staff=True)
         with self.assertRaises(ValueError):
-            app_for(Store(self.path), TOKEN, {9}, demo=True)
+            app_for(ConsultationRepository(self.path), TOKEN, {9}, demo=True)
 
 
 class DemoTests(AioHTTPTestCase):
@@ -285,7 +285,7 @@ class DemoTests(AioHTTPTestCase):
     async def get_application(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        return app_for(Store(Path(directory.name) / "demo.sqlite3"), "", set(), demo=True, demo_staff=self.staff)
+        return app_for(ConsultationRepository(Path(directory.name) / "demo.sqlite3"), "", set(), demo=True, demo_staff=self.staff)
 
     async def test_cannot_switch_by_url(self):
         headers = {"X-Mini-App": "1", "X-Telegram-Init-Data": signed(9)}

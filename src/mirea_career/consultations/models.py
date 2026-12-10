@@ -13,7 +13,7 @@ from pydantic import (
 
 from mirea_career.urls import checked_https
 
-from .student import validate_student_field
+from .validation import validate_student_field
 
 MOSCOW = timezone(timedelta(hours=3))
 Clock = Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]

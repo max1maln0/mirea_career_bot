@@ -1,10 +1,10 @@
 import json
 import re
-from pathlib import Path
+from importlib.resources import files
 
 from pydantic import ValidationInfo
 
-OPTIONS = json.loads(Path(__file__).with_name("options.json").read_text(encoding="utf-8"))
+OPTIONS = json.loads(files("mirea_career.contracts").joinpath("options.json").read_text(encoding="utf-8"))
 CHOICES = {"course": "courses", "institute": "institutes", "topic": "topics"}
 MESSAGES = {
     "fullName": "Укажи фамилию и имя буквами. Отчество добавь, если оно есть.",

@@ -2,34 +2,20 @@ import asyncio
 import json
 import re
 import sqlite3
-import time
 from collections.abc import Set as AbstractSet
-from urllib.parse import parse_qsl
 
-from aiogram.utils.web_app import safe_parse_webapp_init_data
 from aiohttp import web
 from pydantic import ValidationError
 
-from .models import Change, Request
-from .store import Problem, Store
-from .student import MESSAGES
+from mirea_career.consultations.errors import Problem
+from mirea_career.consultations.models import Change, Request
+from mirea_career.consultations.repository import ConsultationRepository
+from mirea_career.consultations.validation import MESSAGES
+
+from .auth import authenticate
 
 
-def authenticate(token: str, raw: str) -> int:
-    try:
-        fields = parse_qsl(raw, keep_blank_values=True, strict_parsing=True, max_num_fields=32)
-        if len(dict(fields)) != len(fields) or any("\n" in k or "\n" in v for k, v in fields):
-            raise ValueError("ambiguous init data")
-        data = safe_parse_webapp_init_data(token, raw)
-        age = time.time() - data.auth_date.timestamp()
-        if data.user and 0 < data.user.id < 2**53 and -30 <= age <= 3600:
-            return data.user.id
-    except (ValueError, OverflowError, RecursionError):
-        pass
-    raise Problem(401, "Откройте мини-приложение заново через Telegram.")
-
-
-def app_for(store: Store, token: str, staff_ids: AbstractSet[int], *, demo=False, demo_staff=False):
+def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[int], *, demo=False, demo_staff=False):
     if demo and (token or staff_ids):
         raise ValueError("Demo cannot use Telegram credentials")
     if demo_staff and not demo:

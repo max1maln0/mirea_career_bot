@@ -1,0 +1,67 @@
+from collections.abc import Iterable
+
+from .errors import Problem
+from .models import Appointment, Change
+
+
+def check_availability(others: Iterable[dict], item: dict, slot: dict, staff_id: int) -> None:
+    for other in others:
+        for key in ("meeting", "proposal"):
+            busy = other.get(key)
+            if not busy or busy["date"] != slot["date"]:
+                continue
+            if other["_owner"] != item["_owner"] and other["_" + key] != staff_id:
+                continue
+            if busy["from"] < slot["to"] and slot["from"] < busy["to"]:
+                raise Problem(409, "Это время занято. Выберите другой интервал.")
+
+
+def transition(item: dict, change: Change, user: int, staff: bool, others: Iterable[dict]) -> dict:
+    """Build the next state without mutating the previous snapshot."""
+    item = item.copy()
+    action = change.action
+    if staff and action not in ("confirm", "offer", "cancel"):
+        raise Problem(403, "Это действие доступно только студенту.")
+    if not staff and action in ("confirm", "offer"):
+        raise Problem(403, "Недостаточно прав.")
+    if item["version"] != change.version or item["status"] == "cancelled":
+        raise Problem(409, "Заявка изменилась. Проверьте актуальные данные.")
+    if action == "cancel":
+        for key in ("meeting", "_meeting", "proposal", "_proposal", "rescheduleOptions"):
+            item.pop(key, None)
+        item["status"] = "cancelled"
+    elif action == "times":
+        options = change.model_dump(by_alias=True)["intervals"]
+        item.pop("proposal", None)
+        item.pop("_proposal", None)
+        if "meeting" in item:
+            item.update(status="scheduled", rescheduleOptions=options)
+        else:
+            item.update(status="in_review", intervals=options)
+    else:
+        if action == "accept":
+            if "proposal" not in item:
+                raise Problem(409, "Нет предложения для подтверждения.")
+            slot = Appointment.model_validate(item["proposal"]).model_dump(by_alias=True)
+            consultant = item["_proposal"]
+        else:
+            slot = change.appointment.model_dump(by_alias=True)
+            consultant = user
+            if action == "confirm":
+                options = item.get("rescheduleOptions", item["intervals"])
+                allowed = any(
+                    t["date"] == slot["date"] and t["from"] <= slot["from"] and slot["to"] <= t["to"]
+                    for t in options
+                )
+                if ("meeting" in item and "rescheduleOptions" not in item
+                        or not allowed or item["format"] not in ("any", slot["format"])):
+                    raise Problem(409, "Запросите согласие студента на новое время или формат.")
+        check_availability(others, item, slot, consultant)
+        if action == "offer":
+            item.update(status="needs_reply", proposal=slot, _proposal=consultant)
+        else:
+            item.update(status="scheduled", meeting=slot, _meeting=consultant)
+            for key in ("proposal", "_proposal", "rescheduleOptions"):
+                item.pop(key, None)
+    item["version"] += 1
+    return item

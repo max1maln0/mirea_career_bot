@@ -1,0 +1,20 @@
+import time
+from urllib.parse import parse_qsl
+
+from aiogram.utils.web_app import safe_parse_webapp_init_data
+
+from mirea_career.consultations.errors import Problem
+
+
+def authenticate(token: str, raw: str) -> int:
+    try:
+        fields = parse_qsl(raw, keep_blank_values=True, strict_parsing=True, max_num_fields=32)
+        if len(dict(fields)) != len(fields) or any("\n" in k or "\n" in v for k, v in fields):
+            raise ValueError("ambiguous init data")
+        data = safe_parse_webapp_init_data(token, raw)
+        age = time.time() - data.auth_date.timestamp()
+        if data.user and 0 < data.user.id < 2**53 and -30 <= age <= 3600:
+            return data.user.id
+    except (ValueError, OverflowError, RecursionError):
+        pass
+    raise Problem(401, "Откройте мини-приложение заново через Telegram.")
