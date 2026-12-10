@@ -40,9 +40,11 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const generation = useRef(0);
+  const loading = useRef(false);
 
   const load = useCallback(async (silent = false) => {
-    if (saving.current || document.hidden) return;
+    if (saving.current || loading.current || document.hidden) return;
+    loading.current = true;
     const ticket = ++generation.current;
     try {
       const data = await api<Inbox>();
@@ -54,6 +56,8 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
       if (ticket !== generation.current) return;
       if (e instanceof AccessError) setInbox(undefined);
       setLoadError(message(e));
+    } finally {
+      loading.current = false;
     }
   }, []);
 

@@ -1,5 +1,1 @@
-import { HomeScreen } from "@/features/consultations/student/home";
-
-export default function Page() {
-  return <HomeScreen />;
-}
+export { StudentScreens as default } from "@/features/consultations/student/screens";

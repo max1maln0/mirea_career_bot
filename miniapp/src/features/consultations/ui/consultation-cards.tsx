@@ -1,5 +1,5 @@
 import { CalendarDays, ChevronRight, Clock3, MapPin, Video } from "lucide-react";
-import Link from "next/link";
+import { StudentLink } from "@/components/student-link";
 import { useStudentConsultations } from "../model/provider";
 import {
   isPastMeeting, consultationDate, consultationHref, formatLabels, primaryInterval, statusLabels,
@@ -85,10 +85,10 @@ export function ConsultationTicket({ consultation }: { consultation: Consultatio
         <span className="absolute -right-px size-3 rounded-l-full border border-r-0 border-line bg-canvas" />
       </div>
       <div className="px-5 pt-3 pb-5">
-        <Link href={consultationHref(consultation.id)}
+        <StudentLink href={consultationHref(consultation.id)}
           className="grid min-h-12 place-items-center rounded-xl bg-brand-soft px-3 font-semibold text-brand-deep hover:bg-line">
           {needsReply ? "Ответить консультанту" : "Детали встречи"}
-        </Link>
+        </StudentLink>
       </div>
     </article>
   );
@@ -108,7 +108,7 @@ export function ConsultationList({ consultations }: { consultations: Consultatio
         const format = consultation.proposal?.format ?? consultation.meeting?.format ?? consultation.format;
         return (
           <li key={consultation.id}>
-            <Link href={consultationHref(consultation.id)} className="flex items-start gap-3 rounded-[1.375rem] p-3.5 hover:bg-canvas/60">
+            <StudentLink href={consultationHref(consultation.id)} className="flex items-start gap-3 rounded-[1.375rem] p-3.5 hover:bg-canvas/60">
               {date && (
                 <div className="flex min-h-13 w-12 shrink-0 flex-col items-center justify-center rounded-xl bg-canvas text-sm text-muted">
                   <strong className="text-lg leading-tight text-ink">{date.day}</strong>
@@ -127,7 +127,7 @@ export function ConsultationList({ consultations }: { consultations: Consultatio
                 )}
               </div>
               <ChevronRight className="mt-1 size-4 shrink-0 text-muted" aria-hidden="true" />
-            </Link>
+            </StudentLink>
           </li>
         );
       })}

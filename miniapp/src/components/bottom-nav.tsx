@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarCheck, House, SquarePen } from "lucide-react";
-import Link from "next/link";
+import { StudentLink } from "@/components/student-link";
 import { usePathname } from "next/navigation";
 
 const tabs = [
@@ -22,12 +22,12 @@ export function BottomNav() {
           const current = pathname === href || pathname.startsWith(href + "/");
           return (
             <li key={href}>
-              <Link href={href} aria-current={current ? (pathname === href ? "page" : "location") : undefined}
+              <StudentLink href={href} aria-current={current ? (pathname === href ? "page" : "location") : undefined}
                 className={"flex min-h-14 w-full flex-col items-center justify-center gap-1 rounded-2xl text-sm" +
                   (current ? " bg-brand-soft font-semibold text-brand-deep" : " text-muted hover:bg-canvas")}>
                 <Icon className="size-5" aria-hidden="true" />
                 {label}
-              </Link>
+              </StudentLink>
             </li>
           );
         })}

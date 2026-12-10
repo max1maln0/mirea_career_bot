@@ -1,8 +1,7 @@
 "use client";
 
 import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { StudentLink } from "@/components/student-link";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { AvailabilityFields } from "../ui/availability-fields";
 import { intervalLabel, type Availability } from "../model/availability";
@@ -46,12 +45,11 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-export function RequestForm() {
+export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
   const [intervals, setIntervals] = useState<Availability[]>([]);
   const [errors, setErrors] = useState<Errors>({});
   const [showOffice, setShowOffice] = useState(false);
   const [customTopic, setCustomTopic] = useState(false);
-  const router = useRouter();
   const { createRequest, busy, demo } = useStudentConsultations();
   const [review, setReview] = useState<NewConsultation>();
 
@@ -101,7 +99,13 @@ export function RequestForm() {
     }
     try {
       const item = await createRequest(review);
-      if (item) router.replace(consultationHref(item.id));
+      if (item) {
+        onSubmitted();
+        if (location.pathname === "/request") {
+          window.history.replaceState(null, "", consultationHref(item.id));
+          window.scrollTo(0, 0);
+        }
+      }
     } catch (error) {
       if (error instanceof FormError) showErrors(error.fields);
       else throw error;
@@ -116,9 +120,9 @@ export function RequestForm() {
             <ArrowLeft size={16} aria-hidden="true" /> К форме
           </button>
         ) : (
-          <Link href="/" className="inline-flex min-h-10 items-center gap-2">
+          <StudentLink href="/" className="inline-flex min-h-10 items-center gap-2">
             <ArrowLeft size={16} aria-hidden="true" /> Главная
-          </Link>
+          </StudentLink>
         )}
         <span>Шаг {review ? 2 : 1} из 2</span>
       </div>

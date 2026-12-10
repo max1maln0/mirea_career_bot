@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarPlus, GraduationCap } from "lucide-react";
-import Link from "next/link";
+import { StudentLink } from "@/components/student-link";
 import { Team } from "./team";
 import { ConsultationList, ConsultationTicket } from "../ui/consultation-cards";
 import { isPastMeeting, sortConsultations } from "../model/consultation";
@@ -43,16 +43,16 @@ export function HomeScreen() {
         </div>
       )}
 
-      <Link href="/request" className="flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-brand px-4 text-lg font-semibold text-white hover:bg-brand-deep">
+      <StudentLink href="/request" className="flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-brand px-4 text-lg font-semibold text-white hover:bg-brand-deep">
         <CalendarPlus className="size-5" aria-hidden="true" />
         {active.length ? "Новая заявка" : "Подать заявку"}
-      </Link>
+      </StudentLink>
 
       {rest.length > 0 ? (
         <section aria-labelledby="consultations-heading" className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 id="consultations-heading" className="text-xl font-semibold tracking-tight">Мои консультации</h2>
-            <Link href="/consultations" className="shrink-0 text-sm font-semibold text-brand-deep underline underline-offset-4">Все заявки</Link>
+            <StudentLink href="/consultations" className="shrink-0 text-sm font-semibold text-brand-deep underline underline-offset-4">Все заявки</StudentLink>
           </div>
           <ConsultationList consultations={rest} />
         </section>

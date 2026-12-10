@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { StudentLink } from "@/components/student-link";
 import { CalendarPlus } from "lucide-react";
 import { ConsultationList } from "../ui/consultation-cards";
 import { isPastMeeting, sortConsultations } from "../model/consultation";
@@ -16,9 +16,9 @@ export function ConsultationsScreen() {
     <main className="space-y-6">
       <header className="space-y-3">
         <h1 className="text-4xl font-bold tracking-[-0.045em]">Мои консультации</h1>
-        <Link href="/request" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-soft px-3 font-semibold text-brand-deep hover:bg-line">
+        <StudentLink href="/request" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-soft px-3 font-semibold text-brand-deep hover:bg-line">
           <CalendarPlus className="size-5" aria-hidden="true" /> Новая заявка
-        </Link>
+        </StudentLink>
       </header>
 
       <section aria-labelledby="active-heading" className="space-y-3">

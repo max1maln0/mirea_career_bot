@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
+import { StudentLink } from "@/components/student-link";
 import { useState } from "react";
 import { optionsError, intervalError, intervalLabel, type Availability } from "../model/availability";
 import { AvailabilityFields } from "../ui/availability-fields";
@@ -59,9 +59,9 @@ export function ConsultationDetail({ id }: { id: string }) {
 
   return (
     <main className="space-y-5 wrap-anywhere">
-      <Link href="/consultations" className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-brand-deep">
+      <StudentLink href="/consultations" className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-brand-deep">
         <ArrowLeft className="size-4" aria-hidden="true" /> Мои консультации
-      </Link>
+      </StudentLink>
 
       {!item ? (
         <section className={panel}>

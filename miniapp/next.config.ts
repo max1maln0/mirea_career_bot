@@ -7,6 +7,9 @@ const config: NextConfig = {
   images: { unoptimized: true },
   async headers() {
     return [{
+      source: "/team/:path*",
+      headers: [{ key: "Cache-Control", value: "public, max-age=86400" }],
+    }, {
       source: "/:path*",
       headers: [
         { key: "X-Content-Type-Options", value: "nosniff" },
