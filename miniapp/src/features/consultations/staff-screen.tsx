@@ -20,20 +20,40 @@ function group(item: Consultation) {
 }
 
 export function StaffScreen() {
-  const { consultations, ready, demo } = useConsultations();
+  const { consultations, ready, demo, openStaffRequest } = useConsultations();
   const [filter, setFilter] = useState(0);
   const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState("");
-  const current = consultations.find((item) => item.id === selected);
+  const [selected, setSelected] = useState<Consultation>();
+  const [opening, setOpening] = useState("");
+  const current = consultations.find((item) => item.id === selected?.id);
   const items = consultations.filter((item) => group(item) === filter &&
     [item.fullName, item.group, item.topic].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
 
   function close() {
-    setSelected("");
+    setSelected(undefined);
     window.scrollTo(0, 0);
   }
 
-  if (current) return <StaffDetail key={current.id + current.version} item={current} close={close} />;
+  async function open(id: string) {
+    setOpening(id);
+    const data = await openStaffRequest(id);
+    setOpening("");
+    if (data) {
+      setSelected(data);
+      window.scrollTo(0, 0);
+    }
+  }
+
+  if (ready && selected && current) {
+    if (current.version > selected.version) return (
+      <main className={panel}>
+        <p role="status">Данные заявки изменились. Проверьте новую версию перед ответом.</p>
+        <button className={button} disabled={!!opening} onClick={() => void open(selected.id)}>Обновить заявку</button>
+        <button className="min-h-11 w-full" onClick={close}>К заявкам</button>
+      </main>
+    );
+    return <StaffDetail key={selected.id + selected.version} item={selected} close={close} />;
+  }
   return (
     <main className="space-y-5">
       <Link href="/" className="inline-flex min-h-10 items-center gap-2 font-semibold text-brand">
@@ -65,7 +85,7 @@ export function StaffScreen() {
             const next = item.proposal ?? item.rescheduleOptions?.[0] ?? item.meeting ?? item.intervals[0];
             return (
               <li key={item.id}>
-                <button onClick={() => { setSelected(item.id); window.scrollTo(0, 0); }}
+                <button disabled={!!opening} aria-busy={opening === item.id} onClick={() => void open(item.id)}
                   className="flex w-full items-center gap-2 rounded-2xl border border-line bg-surface p-4 text-left hover:border-brand">
                   <span className="min-w-0 grow space-y-1 wrap-anywhere">
                     <span className="block text-sm text-muted">{item.fullName} · {item.group}</span>

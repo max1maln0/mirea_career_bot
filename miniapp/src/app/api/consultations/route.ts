@@ -5,9 +5,16 @@ async function proxy(request: NextRequest) {
   const init = request.headers.get("x-telegram-init-data") ?? "";
   const demo = process.env.NODE_ENV === "development" && !init &&
     /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
-  if (request.headers.get("x-mini-app") !== "1" ||
-      (demo && request.headers.get("sec-fetch-site") !== "same-origin")) {
+  const site = request.headers.get("sec-fetch-site");
+  if ((site && site !== "same-origin") || request.headers.get("x-mini-app") !== "1" ||
+      (demo && site !== "same-origin")) {
     return Response.json({ error: "Нет доступа." }, { status: 403 });
+  }
+  if (!demo && !init) {
+    return Response.json({ error: "Откройте приложение через Telegram." }, { status: 401 });
+  }
+  if (request.method === "POST" && request.headers.get("content-type")?.split(";")[0] !== "application/json") {
+    return Response.json({ error: "Ожидается JSON." }, { status: 415 });
   }
   const url = new URL("http://127.0.0.1:" + (demo ? "8011" : "8010") + "/consultations");
   for (const key of ["id", "staff"]) {

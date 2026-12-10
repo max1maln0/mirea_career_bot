@@ -16,6 +16,7 @@ type ConsultationStore = {
   demo: boolean;
   canManage: boolean;
   busy: boolean;
+  openStaffRequest: (id: string) => Promise<Consultation | undefined>;
   createRequest: (request: NewConsultation) => Promise<Consultation | undefined>;
   change: (item: Consultation, action: Action) => Promise<boolean>;
 };
@@ -27,6 +28,8 @@ declare global {
 }
 
 const Store = createContext<ConsultationStore | null>(null);
+
+class AccessError extends Error {}
 
 async function api<T>(staff: boolean, body?: unknown, id?: string): Promise<T> {
   const query = new URLSearchParams({ staff: staff ? "1" : "0" });
@@ -42,6 +45,7 @@ async function api<T>(staff: boolean, body?: unknown, id?: string): Promise<T> {
     cache: "no-store",
   });
   const data = await response.json();
+  if (response.status === 401 || response.status === 403) throw new AccessError(data.error);
   if (!response.ok) throw new Error(data.error);
   return data;
 }
@@ -54,6 +58,7 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
 function InboxProvider({ children, staff }: { children: ReactNode; staff: boolean }) {
   const [inbox, setInbox] = useState<Inbox>();
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const generation = useRef(0);
@@ -65,9 +70,12 @@ function InboxProvider({ children, staff }: { children: ReactNode; staff: boolea
       const data = await api<Inbox>(staff);
       if (ticket !== generation.current) return;
       setInbox(data);
+      setLoadError("");
       if (!silent) setError("");
     } catch (e) {
-      if (ticket === generation.current) setError(message(e));
+      if (ticket !== generation.current) return;
+      if (e instanceof AccessError) setInbox(undefined);
+      setLoadError(message(e));
     }
   }, [staff]);
 
@@ -96,6 +104,7 @@ function InboxProvider({ children, staff }: { children: ReactNode; staff: boolea
       }));
       return item;
     } catch (e) {
+      if (e instanceof AccessError) setInbox(undefined);
       setError(message(e));
     } finally {
       saving.current = false;
@@ -108,14 +117,22 @@ function InboxProvider({ children, staff }: { children: ReactNode; staff: boolea
     <Store.Provider value={{
       consultations: inbox?.items ?? [], ready: !!inbox, busy,
       demo: !!inbox?.demo, canManage: !!inbox?.canManage,
+      openStaffRequest: async (id) => {
+        try {
+          return await api<Consultation>(true, undefined, id);
+        } catch (e) {
+          if (e instanceof AccessError) setInbox(undefined);
+          setError(message(e));
+        }
+      },
       createRequest: (request) => save(request),
       change: async (item, action) => !!await save({ ...action, version: item.version }, item.id),
     }}>
-      {error && (
+      {(loadError || error) && (
         <div className="fixed inset-x-3 top-3 z-40 mx-auto max-w-md rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900 shadow-md" role="alert">
-          {error}
+          {loadError || error}
           <button className="ml-3 min-h-10 font-semibold underline" onClick={() => void load()}>Обновить</button>
-          {inbox && <button className="ml-3 min-h-10" onClick={() => setError("")}>Закрыть</button>}
+          {inbox && !loadError && <button className="ml-3 min-h-10" onClick={() => setError("")}>Закрыть</button>}
         </div>
       )}
       {children}

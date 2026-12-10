@@ -90,7 +90,8 @@ class ApiTests(AioHTTPTestCase):
         item = await self.call(
             {"action": "offer", "version": 3, "appointment": other}, user=9, staff=True
         )
-        self.assertEqual(item["meeting"], MEETING)
+        self.assertNotIn("location", item["meeting"])
+        self.assertEqual((await self.call())["items"][0]["meeting"], MEETING)
         await self.call({"action": "accept", "version": 3}, status=409)
         item = await self.call({"action": "accept", "version": 4})
         self.assertEqual(item["meeting"], other)
@@ -198,3 +199,18 @@ class ApiTests(AioHTTPTestCase):
         await self.call({"action": "accept", "version": 2}, user=2, status=404)
         self.assertEqual((await self.call(user=2))["items"], [])
         self.assertNotIn("_proposal", (await self.call())["items"][0])
+
+    async def test_minimal_staff_inbox(self):
+        await self.call({**self.body, "comment": "private notes"})
+        summary = (await self.call(user=9, staff=True))["items"][0]
+        for key in ("email", "phone", "comment", "course", "institute", "direction"):
+            self.assertNotIn(key, summary)
+        for user, staff, status in [(1, 1, 403), (2, 0, 403), (9, 1, 200)]:
+            response = await self.client.get(
+                "/consultations", params={"staff": staff, "id": self.body["id"]},
+                headers={"X-Mini-App": "1", "X-Telegram-Init-Data": signed(user)},
+            )
+            self.assertEqual(response.status, status)
+            if status == 200:
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+                self.assertEqual((await response.json())["comment"], "private notes")

@@ -42,7 +42,11 @@ def app_for(store: Store, token: str, staff_ids: set[int], *, demo=False):
             allowed = demo or user in staff_ids
             if staff and not allowed:
                 raise Problem(403, "Доступ только для сотрудников.")
-            if req.method == "GET":
+            if req.method == "GET" and req.query.get("id"):
+                if not staff:
+                    raise Problem(403, "Доступ только для сотрудников.")
+                result = await asyncio.to_thread(store.staff_detail, req.query["id"])
+            elif req.method == "GET":
                 items = await asyncio.to_thread(store.list, user, staff)
                 result = {"items": items, "canManage": allowed, "demo": demo}
             else:

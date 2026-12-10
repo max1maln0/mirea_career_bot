@@ -17,6 +17,15 @@ def public(item: dict) -> dict:
     return {key: value for key, value in item.items() if not key.startswith("_")}
 
 
+def summary(item: dict) -> dict:
+    fields = ("id", "version", "status", "topic", "format", "intervals", "fullName", "group", "rescheduleOptions")
+    result = {key: item[key] for key in fields if key in item}
+    for key in ("proposal", "meeting"):
+        if key in item:
+            result[key] = {k: v for k, v in item[key].items() if k != "location"}
+    return result
+
+
 def available(db, item, slot, staff_id):
     # Called under BEGIN IMMEDIATE, so competing approvals cannot both succeed.
     rows = db.execute("SELECT payload FROM consultations WHERE id != ?", (item["id"],))
@@ -103,7 +112,15 @@ class Store:
             if not staff:
                 sql += " WHERE owner = ?"
             rows = db.execute(sql + " ORDER BY rowid DESC", () if staff else (user,))
-            return [public(json.loads(row[0])) for row in rows]
+            serialize = summary if staff else public
+            return [serialize(json.loads(row[0])) for row in rows]
+
+    def staff_detail(self, key: str):
+        with closing(sqlite3.connect(self.path)) as db:
+            row = db.execute("SELECT payload FROM consultations WHERE id=?", (key,)).fetchone()
+            if not row:
+                raise Problem(404, "Заявка не найдена.")
+            return public(json.loads(row[0]))
 
     def create(self, user: int, request: Request):
         item = request.model_dump(mode="json", by_alias=True)
@@ -134,4 +151,4 @@ class Store:
             item = json.loads(row[1])
             transition(db, item, change, user, staff)
             db.execute("UPDATE consultations SET payload=? WHERE id=?", (json.dumps(item), key))
-        return public(item)
+        return summary(item) if staff else public(item)
