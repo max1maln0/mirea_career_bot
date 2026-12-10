@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowUpRight, Bell, ChevronRight, MessagesSquare, ShieldCheck, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Bell, ChevronRight, FilePlus2, MessagesSquare, ShieldCheck, UserRound } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { StudentLink } from "@/components/student-link";
 import { useStudentConsultations } from "../model/provider";
@@ -106,7 +106,12 @@ export function ProfileScreen() {
       </button>
     </div>
     <section className="space-y-2"><h2 className="text-xl font-semibold tracking-tight">Моя карьера</h2>
-      <div className={box}><StudentLink className={row} href="/consultations"><MessagesSquare/>Мои консультации<ChevronRight/></StudentLink></div>
+      <div className={box}>
+        <StudentLink className={row} href="/consultations"><MessagesSquare/>Мои консультации<ChevronRight/></StudentLink>
+        <a className={row} href="https://hh.ru/applicant/resumes/new" target="_blank" rel="noopener noreferrer">
+          <FilePlus2/>Создать резюме на hh.ru<ArrowUpRight/>
+        </a>
+      </div>
     </section>
     <section className="space-y-2"><h2 className="text-xl font-semibold tracking-tight">Настройки</h2>
       <div className={box}>
