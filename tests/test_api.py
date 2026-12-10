@@ -1,12 +1,6 @@
 import asyncio
-import hashlib
-import hmac
-import json
 import tempfile
-import time
-from datetime import date, timedelta
 from pathlib import Path
-from urllib.parse import urlencode
 from uuid import uuid4
 
 from aiohttp.test_utils import AioHTTPTestCase
@@ -14,21 +8,7 @@ from aiohttp.test_utils import AioHTTPTestCase
 from mirea_career.api.server import app_for
 from mirea_career.config import parse_staff_ids
 from mirea_career.consultations.repository import ConsultationRepository
-
-TOKEN = uuid4().hex
-SLOT = {"date": str(date.today() + timedelta(days=3)), "from": "10:00", "to": "11:00"}
-MEETING = {**SLOT, "format": "online", "location": "https://example.org/meet"}
-
-
-def signed(user, age=0):
-    fields = {
-        "auth_date": str(int(time.time()) - age),
-        "user": json.dumps({"id": user, "first_name": "Test"}),
-    }
-    key = hmac.digest(b"WebAppData", TOKEN.encode(), hashlib.sha256)
-    raw = "\n".join(f"{k}={v}" for k, v in sorted(fields.items()))
-    fields["hash"] = hmac.digest(key, raw.encode(), hashlib.sha256).hex()
-    return urlencode(fields)
+from tests.fixtures import MEETING, SLOT, TOKEN, sample_request, signed
 
 
 class ApiTests(AioHTTPTestCase):
@@ -36,19 +16,7 @@ class ApiTests(AioHTTPTestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.path = Path(directory.name) / "test.sqlite3"
-        self.body = {
-            "id": str(uuid4()),
-            "fullName": "Test Student",
-            "email": "student@example.org",
-            "phone": "+79991234567",
-            "institute": "ИИТ",
-            "group": "ИКБО-12-23",
-            "course": "1 курс",
-            "direction": "09.03.03 Прикладная информатика",
-            "topic": "Профориентация",
-            "format": "online",
-            "intervals": [SLOT],
-        }
+        self.body = sample_request()
         return app_for(ConsultationRepository(self.path), TOKEN, {9})
 
     async def call(self, body=None, *, user=1, staff=False, status=200, auth=None):
