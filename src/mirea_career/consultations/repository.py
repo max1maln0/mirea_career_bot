@@ -13,11 +13,17 @@ from .workflow import transition
 class ConsultationRepository:
     def __init__(self, path: Path):
         self.path = path
+        self.channels: tuple[str, ...] = ()
         path.parent.mkdir(exist_ok=True, parents=True)
         with closing(sqlite3.connect(path)) as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS consultations (
                     id TEXT PRIMARY KEY, owner INTEGER NOT NULL, payload TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS link_outbox (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, request_id TEXT NOT NULL,
+                    channel TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+                    due INTEGER NOT NULL DEFAULT 0, UNIQUE(request_id, channel)
                 );
                 CREATE INDEX IF NOT EXISTS by_owner ON consultations(owner);
                 CREATE TABLE IF NOT EXISTS recent_requests (
@@ -73,7 +79,14 @@ class ConsultationRepository:
                 raise Problem(404, "Заявка не найдена.")
             item = json.loads(row[1])
             # Read competing appointments and write in the same transaction.
+            previous = item.get("meeting")
             item = transition(item, change, user, staff, self._others(db, key))
+            meeting = item.get("meeting") or {}
+            if previous != item.get("meeting"):
+                db.execute("DELETE FROM link_outbox WHERE request_id=?", (key,))
+                if item["_owner"] > 0 and meeting.get("format") == "online" and meeting.get("location"):
+                    db.executemany("INSERT INTO link_outbox(request_id, channel) VALUES (?, ?)",
+                                   [(key, channel) for channel in self.channels])
             db.execute("UPDATE consultations SET payload=? WHERE id=?", (json.dumps(item), key))
         return summary(item) if staff else public(item)
 

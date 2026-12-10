@@ -18,7 +18,7 @@ def main():
     token = settings.bot_token if settings else ""
     staff = settings.staff_ids if settings else frozenset()
     store = ConsultationRepository(Path("data") / ("demo.sqlite3" if demo else "career.sqlite3"))
-    app = app_for(store, token, staff, demo=demo)
+    app = app_for(store, token, staff, demo=demo, notify=not demo)
     web.run_app(app, host="127.0.0.1", port=8011 if demo else 8010, access_log=None)
 
 

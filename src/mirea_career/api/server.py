@@ -12,6 +12,7 @@ from mirea_career.consultations.errors import Problem
 from mirea_career.consultations.models import Change, Request
 from mirea_career.consultations.repository import ConsultationRepository
 from mirea_career.consultations.validation import MESSAGES
+from mirea_career.notifications import enable_notifications
 
 from .auth import authenticate
 from .limits import RequestLimit
@@ -36,7 +37,7 @@ async def private_response(request, handler):
     return response
 
 
-def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[int], *, demo=False, demo_staff=False, pilot=False):
+def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[int], *, demo=False, demo_staff=False, pilot=False, notify=False):
     if demo and (token or staff_ids):
         raise ValueError("Demo cannot use Telegram credentials")
     if demo_staff and not demo:
@@ -77,7 +78,8 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                 result = await asyncio.to_thread(store.staff_detail, key)
             elif req.method == "GET":
                 items = await asyncio.to_thread(store.list, user, staff)
-                result = {"items": items, "role": "staff" if staff else "student", "demo": demo, "pilot": pilot}
+                result = {"items": items, "role": "staff" if staff else "student", "demo": demo, "pilot": pilot,
+                          "channels": list(store.channels)}
             else:
                 if "Content-Encoding" in req.headers:
                     raise Problem(415, "Сжатие запросов не поддерживается.")
@@ -118,6 +120,8 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
 
     app = web.Application(client_max_size=32768, middlewares=[private_response],
                           handler_args={"auto_decompress": False})
+    if notify and not demo:
+        enable_notifications(app, store, token)
     app.router.add_get("/consultations", handle, allow_head=False)
     app.router.add_post("/consultations", handle)
     return app

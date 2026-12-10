@@ -52,7 +52,8 @@ def add_example(repo):
 
 def child_environment():
     return {key: value for key, value in os.environ.items()
-            if key.upper() not in {"BOT_TOKEN", "STAFF_TELEGRAM_IDS", "MINI_APP_URL"}}
+            if key.upper() not in {"BOT_TOKEN", "STAFF_TELEGRAM_IDS", "MINI_APP_URL"}
+            and not key.upper().startswith("SMTP_")}
 
 
 async def stop_process(process):
@@ -215,7 +216,7 @@ async def launch(example):
         if (await bot.get_webhook_info()).url:
             raise SystemExit("Для бота уже настроен webhook.")
     repo = ConsultationRepository(DATA / "pilot.sqlite3")
-    runner = web.AppRunner(app_for(repo, settings.bot_token, settings.staff_ids, pilot=True), access_log=None)
+    runner = web.AppRunner(app_for(repo, settings.bot_token, settings.staff_ids, pilot=True, notify=True), access_log=None)
     async with AsyncExitStack() as stack:
         await runner.setup()
         stack.push_async_callback(runner.cleanup)
