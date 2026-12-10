@@ -10,7 +10,7 @@ export function proxy(request: NextRequest) {
     "script-src 'nonce-" + nonce + "' 'strict-dynamic' 'self' https://telegram.org",
     "script-src-attr 'none'",
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:",
+    "img-src 'self' data: blob:",
     "font-src 'self'",
     "connect-src 'self'",
     "frame-ancestors 'self' https://web.telegram.org https://*.web.telegram.org",

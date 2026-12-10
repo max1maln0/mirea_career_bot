@@ -12,7 +12,7 @@ import { button, panel } from "./styles";
 
 const input = "mt-1 min-h-12 w-full min-w-0 rounded-xl border border-line bg-canvas px-3 text-base";
 
-export function StaffDetail({ item, close }: { item: Consultation; close: () => void }) {
+export function StaffDetail({ item, close, archive }: { item: Consultation; close: () => void; archive?: boolean }) {
   const { busy, change, channels } = useStaffConsultations();
   const options = item.rescheduleOptions ?? item.intervals;
   const [time, setTime] = useState(options[0]);
@@ -32,7 +32,7 @@ export function StaffDetail({ item, close }: { item: Consultation; close: () => 
 
   return (
     <main className="space-y-4 wrap-anywhere">
-      <button onClick={close} className="flex min-h-11 items-center gap-2 font-semibold text-brand"><ArrowLeft size={18}/> К заявкам</button>
+      <button onClick={close} className="flex min-h-11 items-center gap-2 font-semibold text-brand"><ArrowLeft size={18}/> {archive ? "К архиву" : "К заявкам"}</button>
       <h1 className="text-3xl font-bold tracking-tight">{item.topic}</h1>
       <section className={panel}>
         <div>
@@ -48,7 +48,7 @@ export function StaffDetail({ item, close }: { item: Consultation; close: () => 
         {item.meeting && <p>Назначено · {intervalLabel(item.meeting)} · {formatLabels[item.meeting.format]}<br/>{item.meeting.location}</p>}
         {item.proposal && <p className="text-attention">Ждём ответа студента · {intervalLabel(item.proposal)} · {formatLabels[item.proposal.format]}</p>}
       </section>
-      {item.status === "cancelled" ? (
+      {archive && item.status !== "cancelled" ? <section className={panel}><h2 className="font-semibold">Предложенное время</h2>{options.map((slot) => <p key={slot.date + slot.from}>{intervalLabel(slot)}</p>)}</section> : item.status === "cancelled" ? (
         <section className={panel}>
           <h2 className="font-semibold">{item.cancellationReason ? "Причина отмены" : "Заявка отменена"}</h2>
           {item.cancellationReason && <p className="whitespace-pre-wrap">{item.cancellationReason}</p>}

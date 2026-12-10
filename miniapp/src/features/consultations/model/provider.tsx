@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { EventsProvider } from "@/features/events/store";
 import { usePathname, useRouter } from "next/navigation";
 import { AccessError, api, FormError } from "../api/client";
 import type { Availability } from "./availability";
@@ -33,7 +34,8 @@ const Store = createContext<StoreValue | null>(null);
 
 export function ConsultationProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const staff = usePathname() === "/staff";
+  const path = usePathname();
+  const staff = path === "/staff" || path.startsWith("/staff/");
   const [inbox, setInbox] = useState<Inbox>();
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
@@ -152,7 +154,7 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
           {!loadError && <button className="ml-3 min-h-10" onClick={() => setError("")}>Закрыть</button>}
         </div>
       )}
-      {children}
+      <EventsProvider key={inbox.role}>{children}</EventsProvider>
     </Store.Provider>
   );
 }

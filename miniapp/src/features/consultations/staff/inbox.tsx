@@ -1,9 +1,12 @@
 "use client";
 
 import { ChevronRight, Search } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { StaffCalendar } from "@/features/events/editor";
+import { Archive } from "./archive";
 import { useState } from "react";
 import { moscowNow, intervalLabel } from "../model/availability";
-import { type Consultation, type StaffSummary } from "../model/consultation";
+import { isPastMeeting, type Consultation, type StaffSummary } from "../model/consultation";
 import { useStaffConsultations } from "../model/provider";
 
 import { StaffDetail } from "./detail";
@@ -19,6 +22,12 @@ function group(item: StaffSummary) {
 }
 
 export function StaffScreen() {
+  const path = usePathname();
+  if (path === "/staff/calendar") return <StaffCalendar />;
+  return <Inbox key={path} archive={path === "/staff/archive"} />;
+}
+
+function Inbox({ archive }: { archive: boolean }) {
   const { consultations, demo, openStaffRequest } = useStaffConsultations();
   const now = moscowNow();
   const [filter, setFilter] = useState(0);
@@ -26,7 +35,8 @@ export function StaffScreen() {
   const [selected, setSelected] = useState<Consultation>();
   const [opening, setOpening] = useState("");
   const current = consultations.find((item) => item.id === selected?.id);
-  const items = consultations.filter((item) => group(item) === filter &&
+  const active = consultations.filter((item) => !isPastMeeting(item));
+  const items = active.filter((item) => group(item) === filter &&
     [item.fullName, item.group, item.topic].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
 
   function close() {
@@ -52,12 +62,18 @@ export function StaffScreen() {
         <button className="min-h-11 w-full" onClick={close}>К заявкам</button>
       </main>
     );
-    return <StaffDetail key={selected.id + selected.version} item={selected} close={close} />;
+    if (!archive) return <StaffDetail key={selected.id + selected.version} item={selected} close={close} />;
   }
+  if (archive) return (
+    <>
+      <div hidden={!!selected}><Archive open={open} opening={opening} /></div>
+      {selected && <StaffDetail item={selected} close={close} archive />}
+    </>
+  );
   return (
     <main className="space-y-5">
       <header>
-        <p className="mb-1 text-sm font-semibold text-brand">Кабинет сотрудника{demo && " · Тест"}</p>
+        <p className="mb-1 text-sm font-semibold text-brand">Кабинет консультанта{demo && " · Тест"}</p>
         <h1 className="text-4xl font-bold tracking-tight">Заявки студентов</h1>
       </header>
       <div className="grid grid-cols-2 gap-2">
@@ -65,7 +81,7 @@ export function StaffScreen() {
           <button key={label} aria-pressed={index === filter} onClick={() => setFilter(index)}
             className={"flex min-h-12 items-center justify-between rounded-2xl px-3 text-sm font-semibold " +
               (index === filter ? "bg-brand text-white" : "border border-line bg-surface text-muted")}>
-            {label}<span>{consultations.filter((item) => group(item) === index).length}</span>
+            {label}<span>{active.filter((item) => group(item) === index).length}</span>
           </button>
         ))}
       </div>

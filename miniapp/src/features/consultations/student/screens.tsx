@@ -2,6 +2,7 @@
 
 import { Activity, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
+import { StudentEvents } from "@/features/events/calendar";
 import { RequestForm } from "../request/form";
 import { ConsultationDetail } from "./detail";
 import { HomeScreen } from "./home";
@@ -9,6 +10,7 @@ import { ConsultationsScreen } from "./list";
 
 const titles: Record<string, string> = {
   "/": "Карьера РТУ МИРЭА",
+  "/events": "Мероприятия · Карьера РТУ МИРЭА",
   "/request": "Новая заявка · Карьера РТУ МИРЭА",
   "/consultations": "Мои консультации · Карьера РТУ МИРЭА",
 };
@@ -28,6 +30,7 @@ export function StudentScreens() {
   return (
     <>
       {path === "/" && <HomeScreen />}
+      {path === "/events" && <StudentEvents />}
       {path === "/consultations" && <ConsultationsScreen />}
       {path.startsWith("/consultations/") && <ConsultationDetail key={path} id={path.slice("/consultations/".length)} />}
       {(editing || keepDraft) && (

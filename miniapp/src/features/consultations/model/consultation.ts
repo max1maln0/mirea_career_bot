@@ -33,6 +33,7 @@ export type Consultation = {
 export type StaffSummary = Pick<Consultation,
   "id" | "version" | "fullName" | "group" | "topic" | "status" | "format" | "intervals" | "rescheduleOptions"
 > & {
+  submitted?: string | null;
   hasMeetingLink?: boolean;
   proposal?: Omit<Appointment, "location">;
   meeting?: Omit<Appointment, "location">;
@@ -85,7 +86,7 @@ export function primaryInterval(consultation: Consultation): Availability | unde
   return consultation.proposal ?? consultation.meeting ?? consultation.intervals[0];
 }
 
-export function isPastMeeting(item: Consultation) {
+export function isPastMeeting(item: StaffSummary) {
   if (item.status !== "scheduled" || !item.meeting || item.rescheduleOptions) return false;
   const now = moscowNow();
   return item.meeting.date + item.meeting.to <= now.date + now.time;
