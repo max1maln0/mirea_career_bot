@@ -1,118 +1,29 @@
 .screen {
-  position: relative;
-  isolation: isolate;
   display: grid;
   min-height: 100dvh;
   place-items: center;
-  padding: calc(36px + env(safe-area-inset-top)) 16px calc(52px + env(safe-area-inset-bottom));
-  overflow: hidden;
+  padding: calc(24px + env(safe-area-inset-top)) 16px calc(48px + env(safe-area-inset-bottom));
+  background: var(--color-canvas);
   text-align: center;
-  color: white;
-  background:
-    radial-gradient(ellipse 90% 70% at 50% 35%, #3166a0 0%, transparent 80%),
-    linear-gradient(155deg, #163c70, #102e58 72%, #123f72);
 }
 
-.content {
-  display: grid;
-  justify-items: center;
-}
-
-.seal {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: clamp(128px, 21dvh, 164px);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: white;
-  box-shadow: 0 0 0 6px #ffffff16, 0 12px 36px #081e463d;
-}
-
-.seal img {
-  width: 75%;
+.crest {
+  width: clamp(84px, 15dvh, 116px);
   height: auto;
-  border-radius: 22%;
-  transform: translateY(-1.8%);
+  mix-blend-mode: multiply;
+  border-radius: 10%;
 }
 
-.seal::before, .seal::after {
-  position: absolute;
-  inset: -16px;
-  content: "";
-  border-radius: 50%;
-  border: 1px solid #badcfe55;
+@media (prefers-reduced-motion: no-preference) {
+  .spinner {
+    animation: spin .85s linear infinite;
+  }
 }
 
-.seal::after {
-  inset: -28px;
-  border-color: #badcfe28;
-}
-
-.university {
-  margin: 58px 0 6px;
-  font-size: 13px;
-  font-weight: 650;
-  letter-spacing: .22em;
-  padding-left: .22em;
-  color: #d0e6ff;
-}
-
-.content h1 {
-  font-size: clamp(28px, 8.4vw, 38px);
-  line-height: 1.15;
-  font-weight: 700;
-  letter-spacing: -.035em;
-}
-
-.status {
-  margin-top: 34px;
-  color: #d0e6ff;
-  font-size: 14px;
-}
-
-.track {
-  width: 148px;
-  height: 4px;
-  margin: 0 auto 15px;
-  border-radius: 8px;
-  background: #ffffff30;
-  overflow: hidden;
-}
-
-.track::before {
-  content: "";
-  display: block;
-  height: 100%;
-  width: 44%;
-  background: #ffcb65;
-  border-radius: inherit;
-  animation: travel 1.4s ease-in-out infinite alternate;
-}
-
-@keyframes travel {
-  to { transform: translateX(128%); }
-}
-
-.contours {
-  position: absolute;
-  z-index: -1;
-  width: 100%;
-  height: min(27dvh, 320px);
-  bottom: -3%;
-  fill: none;
-  stroke: #91c8ff;
-  stroke-width: 1;
-  opacity: .22;
-}
-
-@media (max-height: 550px) {
-  .seal { width: 96px; }
-  .university { margin-top: 40px; }
-  .status { margin-top: 20px; }
-  .contours { opacity: .1; }
+@keyframes spin {
+  to { transform: rotate(1turn); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .track::before { animation: none; margin: auto; }
+  .spinner { display: none; }
 }
