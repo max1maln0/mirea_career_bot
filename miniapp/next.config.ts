@@ -4,7 +4,10 @@ import type { NextConfig } from "next";
 const config: NextConfig = {
   turbopack: { root: path.resolve(process.cwd(), "..") },
   poweredByHeader: false,
-  images: { unoptimized: true },
+  images: {
+    localPatterns: [{ pathname: "/mirea-crest.png", search: "" }],
+    formats: ["image/webp"],
+  },
   async headers() {
     return [{
       source: "/team/:path*",

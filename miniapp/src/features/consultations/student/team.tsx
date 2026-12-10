@@ -15,7 +15,7 @@ export function Team() {
       </h2>
       <details className="overflow-hidden rounded-[1.375rem] border border-line bg-surface">
         <summary className="flex cursor-pointer items-center gap-3 p-3">
-          <Image src="/team/galkinamu.webp" width={100} height={130} alt=""
+          <Image unoptimized src="/team/galkinamu.webp" width={100} height={130} alt=""
             className="h-20 w-17 shrink-0 rounded-xl bg-brand-soft object-cover object-top"/>
           <span className="grid gap-1">
             <strong className="leading-snug">Марина Юрьевна Галкина</strong>

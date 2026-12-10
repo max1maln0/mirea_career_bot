@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { OpeningScreen } from "@/components/opening-screen";
 import { EventsProvider } from "@/features/events/store";
 import { usePathname, useRouter } from "next/navigation";
 import { AccessError, api, FormError, resource } from "../api/client";
@@ -117,20 +118,9 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
   }
 
   if (!inbox || wrongRoute) {
-    const problem = loadError || error;
-    return (
-      <main className="mx-auto grid min-h-dvh max-w-md content-center gap-4 px-6 text-center">
-        <h1 className="text-2xl font-bold">Карьера РТУ МИРЭА</h1>
-        {problem ? (
-          <>
-            <p role="alert" className="text-muted">{problem}</p>
-            <button className="min-h-12 rounded-xl bg-brand font-semibold text-white" onClick={() => void load()}>
-              Повторить
-            </button>
-          </>
-        ) : <p role="status" className="text-muted">Открываем личный кабинет…</p>}
-      </main>
-    );
+    return <OpeningScreen error={loadError || error} retry={() => {
+      setError(""); setLoadError(""); void load();
+    }}/>;
   }
 
   const common = { busy, channels: inbox.channels ?? [], demo: inbox.demo || !!inbox.pilot };
