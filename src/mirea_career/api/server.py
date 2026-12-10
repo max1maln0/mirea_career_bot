@@ -12,6 +12,7 @@ from aiohttp import web
 from pydantic import ValidationError
 
 from mirea_career.consultations.archive import MIME, registry
+from mirea_career.consultations.reporting import Export, Filters, Report
 from mirea_career.events import Events
 from mirea_career.consultations.errors import Problem
 from mirea_career.consultations.models import Change, Request
@@ -32,6 +33,20 @@ def unique_object(pairs):
 
 def reject_constant(value):
     raise ValueError("invalid JSON number")
+
+
+async def read_json(req):
+    if "Content-Encoding" in req.headers:
+        raise Problem(415, "Сжатие запросов не поддерживается.")
+    if req.content_length is not None and req.content_length > req.client_max_size:
+        raise Problem(413, "Слишком большой запрос.")
+    if req.content_type != "application/json" or (req.charset or "utf-8").lower() != "utf-8":
+        raise Problem(415, "Ожидается JSON в кодировке UTF-8.")
+    async with asyncio.timeout(30 if req.path == "/events" else 8):
+        raw = await req.read()
+    body = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
+                      parse_constant=reject_constant)
+    return body
 
 
 @web.middleware
@@ -82,24 +97,43 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
             if req.path == "/archive":
                 if not staff:
                     raise Problem(403, "Выгрузка доступна только сотрудникам.")
-                exports.check(user)
                 periods = req.query.getall("period", ["all"])
                 if len(periods) != 1 or not re.fullmatch(r"all|unknown|[1-9][0-9]{3}", periods[0]):
                     raise Problem(400, "Некорректный период.")
-                if req.method == "POST" and (demo or not notify):
+                period = periods[0]
+                if req.method == "POST" and "period" not in req.query:
+                    body = await read_json(req)
+                    if not isinstance(body, dict) or "mode" not in body:
+                        raise Problem(403, "Укажите способ получения отчёта.")
+                    export = Export.model_validate(body)
+                else:
+                    # Existing year-only links and older bot clients.
+                    filters = (Filters(start=period + "-01-01", end=period + "-12-31")
+                               if period.isdigit() else Filters(undated=period == "unknown"))
+                    export = Export(mode="telegram" if req.method == "POST" else "download", filters=filters)
+                if export.mode == "telegram" and (demo or not notify):
                     raise Problem(403, "Получение в Telegram доступно только в боте.")
-                report = await asyncio.to_thread(registry, store.path, periods[0])
-                if req.method == "POST":
+                if export.mode != "preview":
+                    exports.check(user)
+                selection = await asyncio.to_thread(Report, store.path, export.filters, export.revision)
+                if export.mode == "preview":
+                    return web.json_response(selection.preview())
+                report = await asyncio.to_thread(registry, selection)
+                if export.filters.start:
+                    period = f"{export.filters.start}_{export.filters.end}"
+                else:
+                    period = "unknown" if export.filters.undated else "all"
+                if export.mode == "telegram":
                     # Only the authenticated staff member can request their own private copy.
                     try:
                         async with Bot(token=token) as bot:
-                            document = BufferedInputFile(report, filename=f"consultations-{periods[0]}.xlsx")
+                            document = BufferedInputFile(report, filename=f"consultations-{period}.xlsx")
                             await bot.send_document(user, document, protect_content=True, request_timeout=20)
                     except (TelegramAPIError, TimeoutError) as exc:
                         raise Problem(502, "Не удалось отправить файл. Попробуйте скачать его напрямую.") from exc
                     return web.json_response({"sent": True})
                 return web.Response(body=report, content_type=MIME, headers={
-                    "Content-Disposition": f'attachment; filename="consultations-{periods[0]}.xlsx"'
+                    "Content-Disposition": f'attachment; filename="consultations-{period}.xlsx"'
                 })
             if req.path == "/events" and req.method == "GET":
                 if key:
@@ -119,16 +153,7 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                     if not staff:
                         raise Problem(403, "Публикация доступна только сотрудникам.")
                     req = req.clone(client_max_size=1_450_000)
-                if "Content-Encoding" in req.headers:
-                    raise Problem(415, "Сжатие запросов не поддерживается.")
-                if req.content_length is not None and req.content_length > req.client_max_size:
-                    raise Problem(413, "Слишком большой запрос.")
-                if req.content_type != "application/json" or (req.charset or "utf-8").lower() != "utf-8":
-                    raise Problem(415, "Ожидается JSON в кодировке UTF-8.")
-                async with asyncio.timeout(30 if req.path == "/events" else 8):
-                    raw = await req.read()
-                body = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
-                                  parse_constant=reject_constant)
+                body = await read_json(req)
                 if req.path == "/events":
                     result = await asyncio.to_thread(events.save, body)
                 elif key:

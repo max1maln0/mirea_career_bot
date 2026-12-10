@@ -99,6 +99,63 @@ class DashboardTests(AioHTTPTestCase):
         await self.call(path, 9, dict(action="cancel", version=3, reason="Отмена"), 409)
         await self.call(path, 9, {**result, "version": 3, "outcome": "no_show"})
 
+    async def test_filtered_preview_and_workbook_share_one_selection(self):
+        created = datetime(2025, 12, 31, 23, 59, tzinfo=MOSCOW)
+        record = dict(sample_request(), status="scheduled", version=2, _submittedAt=created.timestamp(),
+                      _note="private note", meeting={**MEETING, "date": "2026-01-12"}, outcome="conducted")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            for state, institute in [("conducted", "ИИТ"), ("no_show", "ИИТ"), (None, "ИРИП")]:
+                item = {**record, "id": str(uuid4()), "institute": institute, "outcome": state}
+                db.execute("INSERT INTO consultations VALUES (?,?,?)", (item["id"], 1, json.dumps(item)))
+        dates = dict(start="2026-01-01", end="2026-12-31")
+        body = dict(mode="preview", filters=dates)
+        await self.call("/archive", 1, body, 403)
+        self.assertEqual((await (await self.call("/archive", 9, body)).json())["counts"]["total"], 0)
+        dates.update(basis="meeting")
+        preview = await (await self.call("/archive", 9, body)).json()
+        self.assertEqual([preview["counts"][k] for k in ("total", "conducted", "no_show", "pending")], [3, 1, 1, 1])
+        self.assertNotIn("private note", str(preview))
+        self.assertNotIn(record["email"], str(preview))
+        dates.update(start="2026-01-12", end="2026-01-12", search="икбо", course=["1 курс"],
+                     status=["conducted", "scheduled"], institute=["ИИТ", "ИПТИП"],
+                     topic=[record["topic"]], format=["online"])
+        selected = await (await self.call("/archive", 9, body)).json()
+        self.assertEqual(selected["counts"]["total"], 1)
+        download = dict(body, mode="download", revision=selected["revision"])
+        response = await self.call("/archive", 9, download)
+        with ZipFile(BytesIO(await response.read())) as book:
+            xml = ElementTree.fromstring(book.read("xl/workbook.xml"))
+            self.assertEqual([node.get("name") for node in xml.findall(".//{*}sheet")],
+                             ["Сводка", "Заявки", "По институтам", "По темам", "По месяцам"])
+            strings = book.read("xl/sharedStrings.xml").decode()
+            for sensitive in ("private note", MEETING["location"], "ИРИП"):
+                self.assertNotIn(sensitive, strings)
+            for i in range(1, 6):
+                sheet = ElementTree.fromstring(book.read(f"xl/worksheets/sheet{i}.xml"))
+                self.assertFalse(sheet.findall(".//{*}f"))
+                if i == 2:
+                    self.assertEqual(len(sheet.findall(".//{*}row")), 5)
+                if i > 2:
+                    for col in ("B", "F"):
+                        self.assertEqual(sheet.find(f".//{{*}}c[@r='{col}6']/{{*}}v").text, "1")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("""UPDATE consultations SET payload=json_set(payload,'$.version',3)""")
+        await self.call("/archive", 9, download, 409)
+
+    async def test_annual_report_includes_quiet_months(self):
+        body = dict(mode="download", filters=dict(start="2024-01-01", end="2024-12-31"))
+        response = await self.call("/archive", 9, body)
+        with ZipFile(BytesIO(await response.read())) as book:
+            sheet = ElementTree.fromstring(book.read("xl/worksheets/sheet5.xml"))
+            self.assertEqual(len(sheet.findall(".//{*}row")), 17)
+            self.assertEqual(sheet.find(".//{*}c[@r='B17']/{*}v").text, "0")
+
+    async def test_invalid_report_requests(self):
+        for filters in [dict(start="2025-02-29", end="2025-03-15"),
+                        dict(start="2026-01-02", end="2026-01-01"), dict(status=["bad"]),
+                        dict(basis="other"), dict(search="x"*101), dict(chat_id=1)]:
+            await self.call("/archive", 9, dict(mode="preview", filters=filters), 422)
+
     async def test_archive(self):
         request = {**sample_request(), "comment": '=HYPERLINK("https://example.org")'}
         await self.call("/consultations", 1, request)

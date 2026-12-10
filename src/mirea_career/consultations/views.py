@@ -1,6 +1,6 @@
 """Select fields for the student, staff queue and individual staff card."""
 
-from .archive import submitted
+from .reporting import submitted
 
 
 def public(item: dict) -> dict:
