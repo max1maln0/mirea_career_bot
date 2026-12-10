@@ -60,7 +60,7 @@ export function HomeScreen() {
         <section className="space-y-4 rounded-3xl border border-line bg-surface p-5">
           <h2 className="text-xl font-semibold tracking-tight">Как проходит запись</h2>
           <ol className="space-y-3">
-            {["Выбери тему и формат встречи.", "Предложи до трёх интервалов по Москве.",
+            {["Выбери тему и формат встречи.", "Предложи время минимум в два разных рабочих дня.",
               "Загляни в «Консультации». Там появится ответ специалиста."].map((text, i) => (
               <li className="flex items-start gap-3 text-sm leading-6 text-muted" key={text}>
                 <span className="grid size-6 shrink-0 place-items-center rounded-full bg-brand-soft text-xs font-bold text-brand-deep">{i + 1}</span>

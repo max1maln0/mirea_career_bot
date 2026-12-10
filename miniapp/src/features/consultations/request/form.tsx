@@ -209,7 +209,7 @@ export function RequestForm() {
           <div aria-invalid={!!errors.intervals} id="availability-section" tabIndex={-1} className="scroll-mt-4">
             <Section title="Когда тебе удобно?">
               <p className="text-sm leading-relaxed text-muted">
-                Укажи до трёх интервалов по московскому времени. Консультант подтвердит встречу или предложит другой вариант.
+                Выбери минимум два разных рабочих дня. Можно добавить до трёх интервалов по московскому времени.
               </p>
               <AvailabilityFields intervals={intervals} onChange={(next) => { setIntervals(next); setErrors((old) => ({ ...old, intervals: undefined })); }} />
               {errors.intervals && <p role="alert" className="text-sm text-red-800">{errors.intervals}</p>}

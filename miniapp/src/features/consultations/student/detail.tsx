@@ -3,9 +3,9 @@
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { intervalError, intervalLabel, type Availability } from "../model/availability";
+import { optionsError, intervalError, intervalLabel, type Availability } from "../model/availability";
 import { AvailabilityFields } from "../ui/availability-fields";
-import { AppointmentDetails, StatusBadge } from "../ui/consultation-cards";
+import { PendingLink, AppointmentDetails, StatusBadge } from "../ui/consultation-cards";
 import { formatLabels, isPastMeeting } from "../model/consultation";
 import { useStudentConsultations } from "../model/provider";
 
@@ -49,11 +49,7 @@ export function ConsultationDetail({ id }: { id: string }) {
   }
 
   async function saveChanges() {
-    if (!times.length) {
-      setError("Добавь хотя бы один удобный интервал.");
-      return;
-    }
-    const problem = times.map((time, index) => intervalError(time, times.filter((_, other) => index !== other))).find(Boolean);
+    const problem = optionsError(times);
     if (problem) {
       setError(problem);
       return;
@@ -103,9 +99,10 @@ export function ConsultationDetail({ id }: { id: string }) {
               <p className="text-sm text-muted">Московское время</p>
               <p className="text-sm text-muted">
                 {meeting.format === "online"
-                  ? link ? <a href={link} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand underline">Подключиться к встрече ↗</a> : "Уточни ссылку у консультанта."
+                  ? link ? <a href={link} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand underline">Подключиться к встрече ↗</a> : null
                   : meeting.location}
               </p>
+              {meeting.format === "online" && !link && !isPastMeeting(item) && <PendingLink email={item.email} />}
               {item.rescheduleOptions && (
                 <aside className="space-y-2 rounded-xl bg-brand-soft p-3 text-sm">
                   <p className="font-semibold">Запрошен перенос</p>
@@ -123,13 +120,16 @@ export function ConsultationDetail({ id }: { id: string }) {
           )}
 
           {item.status === "cancelled" && (
-            <p className="rounded-xl border border-line bg-surface p-4 text-muted">По этой заявке встреча не состоится.</p>
+            <section className={panel}>
+              <h2 className="font-semibold">{item.cancellationReason ? "Причина отмены" : "Встреча отменена"}</h2>
+              {item.cancellationReason && <p className="whitespace-pre-wrap">{item.cancellationReason}</p>}
+            </section>
           )}
 
           {canChange && mode === "change" ? (
             <section className={panel} aria-labelledby="replace-times">
               <h2 id="replace-times" className="text-xl font-semibold">Предложить другое время</h2>
-              <p className="text-sm text-muted">До трёх вариантов по московскому времени.</p>
+              <p className="text-sm text-muted">Выбери минимум два разных рабочих дня. Время московское.</p>
               <AvailabilityFields intervals={times} onChange={(next) => { setTimes(next); setError(undefined); }} />
               {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
               <button disabled={busy} type="button" className={primary} onClick={saveChanges}>Сохранить варианты</button>

@@ -29,6 +29,19 @@ const displayDate = new Intl.DateTimeFormat("ru-RU", {
 
 export const maxIntervals = 3;
 
+export function dateCount(slots: Availability[]) {
+  return new Set(slots.map((slot) => slot.date)).size;
+}
+
+export function optionsError(slots: Availability[]) {
+  if (dateCount(slots) < 2) return "Выбери минимум два разных рабочих дня.";
+  if (slots.length > maxIntervals) return "Можно добавить до трёх интервалов.";
+  for (const [i, slot] of slots.entries()) {
+    const problem = intervalError(slot, slots.filter((_, j) => i !== j));
+    if (problem) return problem;
+  }
+}
+
 export function moscowNow() {
   const parts = moscowClock.formatToParts(new Date());
   const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value;

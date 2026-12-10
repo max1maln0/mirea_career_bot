@@ -1,6 +1,6 @@
 import { courses, institutes, topics } from "./options";
 import type { NewConsultation } from "../model/consultation";
-import { intervalError, maxIntervals, type Availability } from "../model/availability";
+import { optionsError, type Availability } from "../model/availability";
 
 export type Errors = Partial<Record<keyof NewConsultation, string>>;
 
@@ -60,10 +60,7 @@ export function validateRequest(request: NewConsultation): Errors {
     errors.comment = "Убери скрытые управляющие символы из комментария.";
   }
   if (comment.length > 1000) errors.comment = "Максимум 1000 символов.";
-  if (!intervals.length || intervals.length > maxIntervals) errors.intervals = "Добавь от одного до трёх интервалов.";
-  for (const [i, slot] of intervals.entries()) {
-    const problem = intervalError(slot, intervals.filter((_, j) => i !== j));
-    if (problem) { errors.intervals = problem; break; }
-  }
+  const problem = optionsError(intervals);
+  if (problem) errors.intervals = problem;
   return errors;
 }

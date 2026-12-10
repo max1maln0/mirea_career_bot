@@ -3,7 +3,7 @@
 import { CalendarPlus, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { AvailabilityDialog } from "./availability-dialog";
-import { intervalLabel, maxIntervals, type Availability } from "../model/availability";
+import { dateCount, intervalLabel, maxIntervals, type Availability } from "../model/availability";
 
 const intervalAction = "grid size-10 shrink-0 place-items-center rounded-xl text-brand-deep hover:bg-surface";
 
@@ -49,7 +49,7 @@ export function AvailabilityFields({ intervals, onChange }: AvailabilityFieldsPr
         <button type="button" onClick={() => setEditing("new")}
           className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-dashed border-brand px-3 font-semibold text-brand-deep hover:bg-brand-soft">
           <CalendarPlus className="size-5" aria-hidden="true" />
-          {intervals.length ? "Добавить ещё вариант" : "Выбрать дату"}
+          {!intervals.length ? "Выбрать дату" : dateCount(intervals) < 2 ? "Добавить другой день" : "Добавить ещё вариант"}
         </button>
       ) : <p className="text-sm text-muted">Добавлено 3 из 3 вариантов.</p>}
 

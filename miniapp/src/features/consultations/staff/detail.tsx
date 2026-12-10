@@ -4,7 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
 import { office } from "@contracts/options.json";
 import { AvailabilityDialog } from "../ui/availability-dialog";
-import { bookable, intervalError, intervalLabel } from "../model/availability";
+import { bookable, intervalError, intervalLabel, moscowNow } from "../model/availability";
 import { formatLabels, type Appointment, type Consultation } from "../model/consultation";
 import { useStaffConsultations } from "../model/provider";
 
@@ -13,12 +13,17 @@ import { button, panel } from "./styles";
 const input = "mt-1 min-h-12 w-full min-w-0 rounded-xl border border-line bg-canvas px-3 text-base";
 
 export function StaffDetail({ item, close }: { item: Consultation; close: () => void }) {
-  const { busy, change } = useStaffConsultations();
+  const { busy, change, channels } = useStaffConsultations();
   const options = item.rescheduleOptions ?? item.intervals;
   const [time, setTime] = useState(options[0]);
   const [format, setFormat] = useState<Appointment["format"]>(item.format === "in_person" ? "in_person" : "online");
   const [location, setLocation] = useState("");
   const [editing, setEditing] = useState(false);
+  const [link, setLink] = useState(item.meeting?.format === "online" ? item.meeting.location : "");
+  const [reason, setReason] = useState("");
+  const [rescheduling, setRescheduling] = useState(false);
+  const now = moscowNow();
+  const activeMeeting = item.meeting && item.meeting.date + item.meeting.to > now.date + now.time;
   const [cancel, setCancel] = useState(false);
   const [error, setError] = useState("");
   const canConfirm = (!item.meeting || !!item.rescheduleOptions) &&
@@ -43,9 +48,37 @@ export function StaffDetail({ item, close }: { item: Consultation; close: () => 
         {item.meeting && <p>Назначено · {intervalLabel(item.meeting)} · {formatLabels[item.meeting.format]}<br/>{item.meeting.location}</p>}
         {item.proposal && <p className="text-attention">Ждём ответа студента · {intervalLabel(item.proposal)} · {formatLabels[item.proposal.format]}</p>}
       </section>
-      {item.status === "cancelled" ? <p>Заявка отменена</p> : (
+      {item.status === "cancelled" ? (
+        <section className={panel}>
+          <h2 className="font-semibold">{item.cancellationReason ? "Причина отмены" : "Заявка отменена"}</h2>
+          {item.cancellationReason && <p className="whitespace-pre-wrap">{item.cancellationReason}</p>}
+        </section>
+      ) : (
         <>
-          <form className={panel} onSubmit={async (event) => {
+          {activeMeeting && item.meeting?.format === "online" && (
+            <form className={panel} onSubmit={async (event) => {
+              event.preventDefault();
+              if (await change(item, { action: "link", link: link.trim() })) close();
+            }}>
+              <h2 className="text-lg font-semibold">Ссылка на назначенную встречу</h2>
+              <label className="text-sm font-semibold">Ссылка для подключения
+                <input type="url" required maxLength={500} pattern="https://.+" placeholder="https://…"
+                  className={input} value={link} onChange={(e) => setLink(e.target.value)} />
+              </label>
+              <p className="text-sm text-muted">Можно изменить до конца консультации.
+                {channels.includes("telegram") && " Бот отправит ссылку студенту в Telegram."}
+                {channels.includes("email") && " Копия придёт на почту из заявки."}
+              </p>
+              <button disabled={busy || !link.trim() || link.trim() === item.meeting.location} className={button}>
+                {item.meeting.location ? "Обновить ссылку" : "Прикрепить ссылку"}
+              </button>
+            </form>
+          )}
+          {item.meeting && !item.rescheduleOptions && !rescheduling ? (
+            <button className="min-h-11 font-semibold text-brand" onClick={() => setRescheduling(true)}>
+              Предложить другое время
+            </button>
+          ) : <form className={panel} onSubmit={async (event) => {
             event.preventDefault();
             const problem = intervalError(time, []);
             if (problem) return setError(problem);
@@ -76,20 +109,26 @@ export function StaffDetail({ item, close }: { item: Consultation; close: () => 
               </select>
             </label>
             {format === "online" ? (
-              <label className="block text-sm font-semibold">Ссылка на встречу
-                <input type="url" required maxLength={500} pattern="https://.+" placeholder="https://…"
+              <label className="block text-sm font-semibold">Ссылка на встречу (можно добавить позже)
+                <input type="url" maxLength={500} pattern="https://.+" placeholder="https://…"
                   className={input} value={location} onChange={(e) => setLocation(e.target.value)} />
               </label>
             ) : <p className="rounded-xl bg-canvas p-3 text-sm">Место встречи · {office}</p>}
             {error && <p role="alert" className="text-red-800">{error}</p>}
             {!canConfirm && <p className="text-sm text-muted">Сначала студенту нужно подтвердить новые условия.</p>}
             <button disabled={busy} className={button}>{canConfirm ? "Назначить встречу" : "Предложить вариант"}</button>
-          </form>
+          </form>}
           {cancel ? (
             <section className={panel}>
               <h2 className="font-semibold">Отменить заявку и встречу?</h2>
-              <button disabled={busy} className={button} onClick={async () => {
-                if (await change(item, { action: "cancel" })) close();
+              <label className="text-sm font-semibold">Причина отмены
+                <textarea required rows={3} maxLength={500} className={input + " py-3"}
+                  placeholder="Объясните студенту причину отмены" value={reason}
+                  onChange={(e) => setReason(e.target.value)} />
+              </label>
+              <p className="text-sm text-muted">Студент увидит этот комментарий в карточке заявки.</p>
+              <button disabled={busy || !/\p{L}/u.test(reason)} className={button} onClick={async () => {
+                if (await change(item, { action: "cancel", reason: reason.trim() })) close();
               }}>Да, отменить</button>
               <button className="min-h-11 w-full" onClick={() => setCancel(false)}>Оставить</button>
             </section>

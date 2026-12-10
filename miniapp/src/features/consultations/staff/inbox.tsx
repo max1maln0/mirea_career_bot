@@ -2,7 +2,7 @@
 
 import { ChevronRight, Search } from "lucide-react";
 import { useState } from "react";
-import { intervalLabel } from "../model/availability";
+import { moscowNow, intervalLabel } from "../model/availability";
 import { type Consultation, type StaffSummary } from "../model/consultation";
 import { useStaffConsultations } from "../model/provider";
 
@@ -20,6 +20,7 @@ function group(item: StaffSummary) {
 
 export function StaffScreen() {
   const { consultations, demo, openStaffRequest } = useStaffConsultations();
+  const now = moscowNow();
   const [filter, setFilter] = useState(0);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Consultation>();
@@ -86,6 +87,10 @@ export function StaffScreen() {
                   <span className="min-w-0 grow space-y-1 wrap-anywhere">
                     <span className="block text-sm text-muted">{item.fullName} · {item.group}</span>
                     <strong className="block">{item.topic}</strong>
+                    {item.meeting?.format === "online" && !item.hasMeetingLink &&
+                      item.meeting.date + item.meeting.to > now.date + now.time && (
+                        <span className="block text-sm font-semibold text-attention">Нужна ссылка на встречу</span>
+                      )}
                     {item.rescheduleOptions && <span className="block text-sm font-semibold text-attention">Запрошен перенос</span>}
                     <span className="block text-sm text-brand">{intervalLabel(next)}</span>
                   </span>

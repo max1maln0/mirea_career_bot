@@ -21,6 +21,7 @@ export type Consultation = {
   comment: string;
   topic: string;
   status: ConsultationStatus;
+  cancellationReason?: string;
   format: ConsultationFormat;
   intervals: Availability[];
   proposal?: Appointment;
@@ -32,11 +33,12 @@ export type Consultation = {
 export type StaffSummary = Pick<Consultation,
   "id" | "version" | "fullName" | "group" | "topic" | "status" | "format" | "intervals" | "rescheduleOptions"
 > & {
+  hasMeetingLink?: boolean;
   proposal?: Omit<Appointment, "location">;
   meeting?: Omit<Appointment, "location">;
 };
 
-export type NewConsultation = Omit<Consultation, "version" | "status" | "meeting" | "proposal" | "rescheduleOptions"> & { consent: boolean };
+export type NewConsultation = Omit<Consultation, "version" | "status" | "cancellationReason" | "meeting" | "proposal" | "rescheduleOptions"> & { consent: boolean };
 
 export const statusLabels: Record<ConsultationStatus, string> = {
   needs_reply: "Нужен твой ответ",

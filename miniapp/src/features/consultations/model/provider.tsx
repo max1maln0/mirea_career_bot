@@ -6,15 +6,15 @@ import { AccessError, api, FormError } from "../api/client";
 import type { Availability } from "./availability";
 import type { Appointment, Consultation, NewConsultation, StaffSummary } from "./consultation";
 
-type Inbox = { demo: boolean; pilot?: boolean } & (
+type Inbox = { demo: boolean; pilot?: boolean; channels?: string[] } & (
   | { role: "student"; items: Consultation[] }
   | { role: "staff"; items: StaffSummary[] }
 );
 
 type StudentAction = { action: "cancel" | "accept" } | { action: "times"; intervals: Availability[] };
-type StaffAction = { action: "cancel" } | { action: "confirm" | "offer"; appointment: Appointment };
+type StaffAction = { action: "cancel"; reason: string } | { action: "link"; link: string } | { action: "confirm" | "offer"; appointment: Appointment };
 
-type StoreValue = { demo: boolean; busy: boolean } & (
+type StoreValue = { channels: string[]; demo: boolean; busy: boolean } & (
   | {
       role: "student";
       consultations: Consultation[];
@@ -119,7 +119,7 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
     );
   }
 
-  const common = { busy, demo: inbox.demo || !!inbox.pilot };
+  const common = { busy, channels: inbox.channels ?? [], demo: inbox.demo || !!inbox.pilot };
   const value: StoreValue = inbox.role === "student" ? {
     ...common, role: "student", consultations: inbox.items,
     createRequest: (request) => save(() => api<Consultation>(false, request)),

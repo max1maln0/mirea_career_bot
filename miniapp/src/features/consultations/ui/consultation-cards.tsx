@@ -1,5 +1,6 @@
 import { CalendarDays, ChevronRight, Clock3, MapPin, Video } from "lucide-react";
 import Link from "next/link";
+import { useStudentConsultations } from "../model/provider";
 import {
   isPastMeeting, consultationDate, consultationHref, formatLabels, primaryInterval, statusLabels,
   type Appointment, type Consultation, type ConsultationStatus,
@@ -47,6 +48,19 @@ export function AppointmentDetails({ appointment }: { appointment: Appointment }
   );
 }
 
+export function PendingLink({ email }: { email: string }) {
+  const { channels } = useStudentConsultations();
+  return (
+    <aside className="rounded-2xl bg-brand-soft p-4 text-sm leading-relaxed text-brand-deep wrap-anywhere">
+      <p className="font-semibold">Консультация одобрена</p>
+      <p>{channels.includes("telegram")
+        ? "Как только появится ссылка, бот пришлёт её в Telegram."
+        : "Ссылка появится здесь, когда её добавит консультант."}</p>
+      {channels.includes("email") && <p>Также отправим ссылку на {email}.</p>}
+    </aside>
+  );
+}
+
 export function ConsultationTicket({ consultation }: { consultation: Consultation }) {
   const appointment = consultation.proposal ?? consultation.meeting;
   if (!appointment) return null;
@@ -61,6 +75,9 @@ export function ConsultationTicket({ consultation }: { consultation: Consultatio
           {needsReply ? "Консультант предложил вариант встречи" : "Время консультации"}
         </p>
         <AppointmentDetails appointment={appointment} />
+        {!needsReply && appointment.format === "online" && !appointment.location && (
+          <PendingLink email={consultation.email} />
+        )}
       </div>
       <div aria-hidden="true" className="relative flex h-3 items-center">
         <span className="absolute -left-px size-3 rounded-r-full border border-l-0 border-line bg-canvas" />
