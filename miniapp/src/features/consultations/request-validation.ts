@@ -1,0 +1,63 @@
+import { courses, institutes, topics } from "./request-options";
+import type { NewConsultation } from "./consultation";
+import { intervalError, maxIntervals, type Availability } from "./availability";
+
+export type Errors = Partial<Record<keyof NewConsultation, string>>;
+
+function emailValid(value: string) {
+  const [local, domain, ...extra] = value.split("@");
+  if (!domain || extra.length || value.length > 254 ||
+      !/^[a-zA-Z0-9!#$%&'*+/=?^_\x60{|}~.-]{1,64}$/.test(local) ||
+      local.startsWith(".") || local.endsWith(".") || local.includes("..")) return false;
+  const parts = domain.split(".");
+  return parts.length >= 2 && /^[a-zA-Z]{2,63}$/.test(parts.at(-1)!) &&
+    parts.every((part) => /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(part));
+}
+
+function phoneValid(value: string) {
+  const digits = value.replace(/\D/g, "").slice(-10);
+  return /^(?:(?:\+?7|8)[ -]?)?(?:\(\d{3}\)|\d{3})[ -]?\d{3}[ -]?\d{2}[ -]?\d{2}$/.test(value)
+    && digits[0] !== "0" && new Set(digits).size > 1;
+}
+
+export function readRequest(form: HTMLFormElement, intervals: Availability[]): NewConsultation {
+  const data = new FormData(form);
+  const read = (name: string) => String(data.get(name) ?? "").trim();
+  return {
+    id: "", fullName: read("fullName").replace(/\s+/g, " "), email: read("email"), phone: read("phone"),
+    group: read("group").toUpperCase(), institute: read("institute"), course: read("course"),
+    direction: read("direction"), topic: read("topic"), comment: read("comment"),
+    format: read("format") as NewConsultation["format"], intervals,
+  };
+}
+
+export function validateRequest(request: NewConsultation): Errors {
+  const errors: Errors = {};
+  const { fullName, phone, email, group, institute, course, topic, direction, comment, format, intervals } = request;
+  if (fullName.length > 150 || fullName.split(" ").length < 2 ||
+      !fullName.split(" ").every((word) => /^\p{L}+(?:[-'’]\p{L}+)*$/u.test(word))) {
+    errors.fullName = "Укажи фамилию и имя буквами. Отчество добавь, если оно есть.";
+  }
+  if (!emailValid(email)) errors.email = "Укажи адрес почты, например student@example.org.";
+  if (!phoneValid(phone)) errors.phone = "Проверь номер. Пример +7 (999) 123-45-67.";
+  if (!institutes.includes(institute)) errors.institute = "Выбери институт.";
+  if (!courses.includes(course)) errors.course = "Выбери курс.";
+  if (!/^[А-ЯЁA-Z]{2,10}-\d{1,3}-\d{2}$/.test(group)) errors.group = "Пример группы — ИКБО-12-23.";
+  const name = direction.replace(/^\d{2}\.\d{2}\.\d{2} +/, "");
+  if (direction.length > 160 || (!/^\d{2}\.\d{2}\.\d{2}$/.test(direction) &&
+      (!/^\p{L}[\p{L}\p{N} .,:()«»&/+-]*$/u.test(name) || (name.match(/\p{L}/gu)?.length ?? 0) < 3))) {
+    errors.direction = "Укажи код вида 09.03.03 или название направления.";
+  }
+  if (!topics.includes(topic)) errors.topic = "Выбери тему.";
+  if (!["online", "in_person", "any"].includes(format)) errors.format = "Выбери формат.";
+  if (topic === "Другое" && (comment.match(/\p{L}/gu)?.length ?? 0) < 3) {
+    errors.comment = "Опиши, какой вопрос хочешь обсудить.";
+  }
+  if (comment.length > 1000) errors.comment = "Максимум 1000 символов.";
+  if (!intervals.length || intervals.length > maxIntervals) errors.intervals = "Добавь от одного до трёх интервалов.";
+  for (const [i, slot] of intervals.entries()) {
+    const problem = intervalError(slot, intervals.filter((_, j) => i !== j));
+    if (problem) { errors.intervals = problem; break; }
+  }
+  return errors;
+}

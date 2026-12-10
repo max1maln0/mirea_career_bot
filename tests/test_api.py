@@ -40,12 +40,12 @@ class ApiTests(AioHTTPTestCase):
             "id": str(uuid4()),
             "fullName": "Test Student",
             "email": "student@example.org",
-            "phone": "+70000000000",
-            "institute": "Test",
-            "group": "Test",
-            "course": "1",
-            "direction": "Test",
-            "topic": "Test",
+            "phone": "+79991234567",
+            "institute": "ИИТ",
+            "group": "ИКБО-12-23",
+            "course": "1 курс",
+            "direction": "09.03.03 Прикладная информатика",
+            "topic": "Профориентация",
             "format": "online",
             "intervals": [SLOT],
         }
@@ -126,6 +126,39 @@ class ApiTests(AioHTTPTestCase):
             staff=True,
             status=422,
         )
+
+    async def test_invalid_student_fields(self):
+        bad = {
+            "fullName": [" ", "12345", "Иван", "Алексей 123", "Иванов -"],
+            "phone": ["+70000000000", "123", "abcdef", "+8 999 111 22 33", "((9991234567"],
+            "email": ["a@b", "..@example.org", "a@domain..ru", "a@-test.ru", "a@b@c.ru"],
+            "institute": ["", "левый институт"],
+            "course": ["0 курс", "42"],
+            "direction": ["*", "12.23", "123456", "09.03.03 <script>"],
+            "group": ["42", "группа", "ИКБО-12", "XX--00"],
+            "topic": ["", "фальшивый пункт"],
+            "format": ["", "hybrid"],
+            "comment": ["a" * 1001],
+        }
+        for key, values in bad.items():
+            for value in values:
+                with self.subTest(field=key, value=value):
+                    result = await self.call({**self.body, key: value}, status=422)
+                    self.assertIn(key, result["fields"])
+        result = await self.call({**self.body, "topic": "Другое"}, status=422)
+        self.assertIn("comment", result["fields"])
+        self.assertEqual((await self.call())["items"], [])
+
+    async def test_valid_student_data(self):
+        for index, direction in enumerate(("09.03.03", "Прикладная информатика")):
+            result = await self.call({
+                **self.body, "id": str(uuid4()), "topic": "Другое", "comment": "Смена профессии",
+                "fullName": "  Иванова-Петрова   Анна  ", "phone": "8 (999) 123-45-67",
+                "email": "student+test@edu.mirea.ru", "group": "икбо-12-23", "direction": direction,
+            }, user=index + 1)
+            self.assertEqual(result["phone"], "+79991234567")
+            self.assertEqual(result["group"], "ИКБО-12-23")
+            self.assertEqual(result["fullName"], "Иванова-Петрова Анна")
 
     async def test_malformed_http(self):
         headers = {"X-Mini-App": "1", "X-Telegram-Init-Data": signed(1)}

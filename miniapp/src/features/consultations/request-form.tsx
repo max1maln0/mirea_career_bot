@@ -5,15 +5,25 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { AvailabilityFields } from "./availability-fields";
-import { intervalError, intervalLabel, type Availability } from "./availability";
+import { intervalLabel, type Availability } from "./availability";
 import { consultationHref, formatLabels, type ConsultationFormat, type NewConsultation } from "./consultation";
-import { useConsultations } from "./consultation-store";
+import { FormError, useConsultations } from "./consultation-store";
 import { courses, directions, institutes, topics } from "./request-options";
 
-const inputClass = "min-h-12 min-w-0 w-full rounded-xl border border-line bg-canvas px-3 text-base text-ink placeholder:text-muted";
+import { readRequest, validateRequest, type Errors } from "./request-validation";
+
+const inputClass = "aria-invalid:border-red-600 aria-invalid:bg-red-50 min-h-12 min-w-0 w-full rounded-xl border border-line bg-canvas px-3 text-base text-ink placeholder:text-muted";
 const primaryButton = "flex min-h-14 w-full items-center justify-center rounded-2xl bg-brand px-4 font-semibold text-white hover:bg-brand-deep";
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <label className="grid min-w-0 gap-1.5 text-sm font-semibold">{label}{children}</label>;
+function Field({ label, children, name, error }: {
+  label: string; children: ReactNode; name: string; error?: string;
+}) {
+  return (
+    <div className="grid min-w-0 content-start gap-1.5 text-sm font-semibold">
+      <label htmlFor={name}>{label}</label>
+      {children}
+      {error && <p id={name + "-error"} role="alert" className="font-normal text-red-800">{error}</p>}
+    </div>
+  );
 }
 
 function Options({ placeholder, values }: { placeholder: string; values: string[] }) {
@@ -36,35 +46,62 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 export function RequestForm() {
   const [intervals, setIntervals] = useState<Availability[]>([]);
-  const [error, setError] = useState<string>();
+  const [errors, setErrors] = useState<Errors>({});
+  const [customTopic, setCustomTopic] = useState(false);
   const router = useRouter();
   const { createRequest, ready, busy, demo } = useConsultations();
   const [review, setReview] = useState<NewConsultation>();
 
+  function field(name: keyof NewConsultation) {
+    return {
+      id: name, name, "aria-invalid": !!errors[name],
+      "aria-describedby": errors[name] ? name + "-error" : undefined,
+    };
+  }
+
+  function updateField(form: HTMLFormElement, name: string, blur = false) {
+    if (!name || review) return;
+    const key = name as keyof NewConsultation;
+    if (!blur && !errors[key] && key !== "topic") return;
+    const data = readRequest(form, intervals);
+    const next = validateRequest(data);
+    if (key === "topic") setCustomTopic(data.topic === "Другое");
+    setErrors((old) => ({
+      ...old, [key]: next[key],
+      ...(key === "topic" && data.topic !== "Другое" ? { comment: undefined } : {}),
+    }));
+  }
+
+  function showErrors(next: Errors) {
+    setReview(undefined);
+    setErrors(next);
+    requestAnimationFrame(() => {
+      const target = document.querySelector<HTMLElement>('form [aria-invalid="true"]') ??
+        document.getElementById("availability-section");
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "center" });
+    });
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!ready || busy) return;
-    if (review) {
+    const data = review ?? readRequest(event.currentTarget, intervals);
+    const next = validateRequest(data);
+    if (Object.keys(next).length) return showErrors(next);
+    if (!review) {
+      setErrors({});
+      setReview({ ...data, id: crypto.randomUUID(), phone: "+7" + data.phone.replace(/\D/g, "").slice(-10) });
+      window.scrollTo(0, 0);
+      return;
+    }
+    try {
       const item = await createRequest(review);
       if (item) router.replace(consultationHref(item.id));
-      return;
+    } catch (error) {
+      if (error instanceof FormError) showErrors(error.fields);
+      else throw error;
     }
-    const problem = intervals.length === 0
-      ? "Добавь хотя бы один удобный интервал."
-      : intervals.map((item, index) => intervalError(item, intervals.filter((_, other) => index !== other))).find(Boolean);
-    setError(problem);
-    if (problem) {
-      document.getElementById("availability-section")?.focus();
-      return;
-    }
-    const values = new FormData(event.currentTarget);
-    const read = (key: string) => String(values.get(key) ?? "").trim();
-    setReview({
-      id: crypto.randomUUID(), fullName: read("fullName"), phone: read("phone"), email: read("email"),
-      institute: read("institute"), course: read("course"), group: read("group"), direction: read("direction"),
-      topic: read("topic"), format: read("format") as ConsultationFormat, comment: read("comment"), intervals,
-    });
-    window.scrollTo(0, 0);
   }
 
   return (
@@ -94,44 +131,39 @@ export function RequestForm() {
       </header>
 
       {demo && <p className="rounded-xl bg-attention-soft p-3 text-sm text-attention">Тестовый режим. Используй вымышленные данные. Заявку увидят в локальном кабинете сотрудника.</p>}
-      <form method="post" onSubmit={submit} className="space-y-5">
+      <form method="post" noValidate onSubmit={submit} className="space-y-5"
+        onBlur={(e) => updateField(e.currentTarget, e.target.getAttribute("name") ?? "", true)}
+        onChange={(e) => updateField(e.currentTarget, e.target.getAttribute("name") ?? "")}>
         <fieldset hidden={!!review} disabled={!!review} className="min-w-0 space-y-5">
           <Section title="Данные студента">
-            <Field label="ФИО">
-              <input className={inputClass} name="fullName" autoComplete="name" placeholder="Фамилия Имя Отчество" maxLength={150} required />
+            <Field name="fullName" error={errors.fullName} label="ФИО">
+              <input className={inputClass} {...field("fullName")} autoComplete="name" placeholder="Фамилия Имя Отчество" maxLength={150} required />
             </Field>
-            <Field label="Электронная почта">
-              <input className={inputClass} name="email" type="email" autoComplete="email" placeholder="name@edu.mirea.ru" maxLength={254} required />
+            <Field name="email" error={errors.email} label="Электронная почта">
+              <input className={inputClass} {...field("email")} type="email" autoComplete="email" placeholder="name@edu.mirea.ru" maxLength={254} required />
             </Field>
-            <Field label="Телефон">
-              <input className={inputClass} name="phone" type="tel" autoComplete="tel"
+            <Field name="phone" error={errors.phone} label="Телефон">
+              <input className={inputClass} {...field("phone")} type="tel" autoComplete="tel"
                 placeholder="+7 (___) ___-__-__" maxLength={24} required
-                onChange={(event) => {
-                  const digits = event.currentTarget.value.replace(/\D/g, "");
-                  event.currentTarget.setCustomValidity(
-                    !event.currentTarget.value || /^(?:[78])?\d{10}$/.test(digits)
-                      ? "" : "Укажи номер телефона целиком.",
-                  );
-                }}
               />
             </Field>
-            <Field label="Институт">
-              <select className={inputClass} name="institute" defaultValue="" required>
+            <Field name="institute" error={errors.institute} label="Институт">
+              <select className={inputClass} {...field("institute")} defaultValue="" required>
                 <Options placeholder="Выбери институт" values={institutes} />
               </select>
             </Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Курс">
-                <select className={inputClass} name="course" defaultValue="" required>
+              <Field name="course" error={errors.course} label="Курс">
+                <select className={inputClass} {...field("course")} defaultValue="" required>
                   <Options placeholder="Выбери курс" values={courses} />
                 </select>
               </Field>
-              <Field label="Группа">
-                <input className={inputClass} name="group" placeholder="ИКБО-12-23" maxLength={40} required />
+              <Field name="group" error={errors.group} label="Группа">
+                <input className={inputClass} {...field("group")} placeholder="ИКБО-12-23" maxLength={40} required />
               </Field>
             </div>
-            <Field label="Направление обучения">
-              <input className={inputClass} name="direction" list="directions" maxLength={160}
+            <Field name="direction" error={errors.direction} label="Направление обучения">
+              <input className={inputClass} {...field("direction")} list="directions" maxLength={160}
                 placeholder="Введи код или название" required />
             </Field>
             <datalist id="directions">
@@ -140,8 +172,8 @@ export function RequestForm() {
           </Section>
 
           <Section title="О консультации">
-            <Field label="По какому вопросу нужна помощь?">
-              <select className={inputClass} name="topic" defaultValue="" required>
+            <Field name="topic" error={errors.topic} label="По какому вопросу нужна помощь?">
+              <select className={inputClass} {...field("topic")} defaultValue="" required>
                 <Options placeholder="Выбери тему" values={topics} />
               </select>
             </Field>
@@ -157,9 +189,10 @@ export function RequestForm() {
                   </label>
                 ))}
               </div>
+              {errors.format && <p role="alert" className="text-sm text-red-800">{errors.format}</p>}
             </fieldset>
-            <Field label="Комментарий (необязательно)">
-              <textarea className={inputClass + " resize-y py-3"} name="comment" rows={3}
+            <Field name="comment" error={errors.comment} label={customTopic ? "Какой вопрос хочешь обсудить?" : "Комментарий (необязательно)"}>
+              <textarea className={inputClass + " resize-y py-3"} {...field("comment")} rows={3} required={customTopic}
                 maxLength={1000} placeholder="Например, хочу разобрать резюме перед стажировкой" />
             </Field>
           </Section>
@@ -169,8 +202,8 @@ export function RequestForm() {
               <p className="text-sm leading-relaxed text-muted">
                 Укажи до трёх интервалов по московскому времени. Консультант подтвердит встречу или предложит другой вариант.
               </p>
-              <AvailabilityFields intervals={intervals} onChange={(next) => { setIntervals(next); setError(undefined); }} />
-              {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+              <AvailabilityFields intervals={intervals} onChange={(next) => { setIntervals(next); setErrors((old) => ({ ...old, intervals: undefined })); }} />
+              {errors.intervals && <p role="alert" className="text-sm text-red-800">{errors.intervals}</p>}
             </Section>
           </div>
 

@@ -1,5 +1,4 @@
 import itertools
-import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Literal, Self
 from uuid import UUID
@@ -13,6 +12,8 @@ from pydantic import (
 )
 
 from mirea_career.urls import checked_https
+
+from .student import validate_student_field
 
 MOSCOW = timezone(timedelta(hours=3))
 Clock = Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
@@ -59,16 +60,13 @@ class Request(Options):
     group: str = Field(min_length=1, max_length=40)
     course: Text
     direction: Text
-    comment: str = Field(default="", max_length=1000)
     topic: Text
+    comment: str = Field(default="", max_length=1000, validate_default=True)
     format: Literal["online", "in_person", "any"]
 
-    @field_validator("phone")
-    @classmethod
-    def phone_digits(cls, value: str) -> str:
-        if not re.fullmatch(r"[78]?[0-9]{10}", re.sub(r"\D", "", value)):
-            raise ValueError("invalid phone")
-        return value
+    check_student = field_validator(
+        "fullName", "phone", "email", "institute", "group", "course", "direction", "topic", "comment"
+    )(validate_student_field)
 
 
 class Appointment(Interval):

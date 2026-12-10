@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from .models import Change, Request
 from .store import Problem, Store
+from .student import MESSAGES
 
 
 def authenticate(token: str, raw: str) -> int:
@@ -78,11 +79,13 @@ def app_for(store: Store, token: str, staff_ids: set[int], *, demo=False, demo_s
         except Problem as exc:
             return web.json_response({"error": str(exc)}, status=exc.status)
         except ValidationError as exc:
-            labels = {"phone": "Проверьте номер телефона.", "email": "Проверьте почту.",
-                      "fullName": "Укажите ФИО.", "appointment": "Проверьте дату, время и место встречи.",
-                      "intervals": "Проверьте интервалы. Выберите от одного до трёх будущих вариантов."}
-            field = next(iter(exc.errors(include_input=False)[0]["loc"]), "")
-            return web.json_response({"error": labels.get(field, "Проверьте данные заявки.")}, status=422)
+            errors = {}
+            for issue in exc.errors(include_input=False):
+                field = next(iter(issue["loc"]), "")
+                if field in MESSAGES:
+                    errors[field] = MESSAGES[field]
+            message = next(iter(errors.values()), "Проверьте данные заявки.")
+            return web.json_response({"error": message, "fields": errors}, status=422)
         except (ValueError, RecursionError):
             return web.json_response({"error": "Некорректный запрос."}, status=400)
 

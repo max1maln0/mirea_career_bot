@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import type { Errors } from "./request-validation";
 import type { Availability } from "./availability";
 import type { Appointment, Consultation, NewConsultation } from "./consultation";
 
@@ -30,6 +31,12 @@ const Store = createContext<ConsultationStore | null>(null);
 
 class AccessError extends Error {}
 
+export class FormError extends Error {
+  constructor(public fields: Errors) {
+    super("Проверь данные заявки.");
+  }
+}
+
 async function api<T>(staff?: boolean, body?: unknown, id?: string): Promise<T> {
   const query = new URLSearchParams();
   if (staff !== undefined) query.set("staff", staff ? "1" : "0");
@@ -46,6 +53,9 @@ async function api<T>(staff?: boolean, body?: unknown, id?: string): Promise<T> 
   });
   const data = await response.json();
   if (response.status === 401 || response.status === 403) throw new AccessError(data.error);
+  if (response.status === 422 && !id && data.fields && Object.keys(data.fields).length) {
+    throw new FormError(data.fields);
+  }
   if (!response.ok) throw new Error(data.error);
   return data;
 }
@@ -106,6 +116,7 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
       }));
       return item;
     } catch (e) {
+      if (e instanceof FormError) throw e;
       if (e instanceof AccessError) setInbox(undefined);
       setError(message(e));
     } finally {
