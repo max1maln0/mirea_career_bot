@@ -7,10 +7,23 @@ from dotenv import load_dotenv
 from mirea_career.urls import checked_https
 
 
+def parse_staff_ids(value: str) -> frozenset[int]:
+    result = set()
+    for part in value.split(","):
+        raw = part.strip()
+        if not raw:
+            continue
+        if not raw.isascii() or not raw.isdecimal() or len(raw) > 16 or not 0 < int(raw) < 2**53:
+            raise ValueError("В STAFF_TELEGRAM_IDS нужны положительные Telegram ID через запятую.")
+        result.add(int(raw))
+    return frozenset(result)
+
+
 @dataclass(frozen=True)
 class Settings:
     bot_token: str = field(repr=False)
     mini_app_url: str | None
+    staff_ids: frozenset[int] = field(default_factory=frozenset, repr=False)
 
     @classmethod
     def load(cls) -> "Settings":
@@ -23,12 +36,13 @@ class Settings:
         except TokenValidationError:
             raise ValueError("Укажите токен BotFather в BOT_TOKEN.") from None
 
+        staff_ids = parse_staff_ids(getenv("STAFF_TELEGRAM_IDS", ""))
         if not mini_app_url:
-            return cls(bot_token=bot_token, mini_app_url=None)
+            return cls(bot_token=bot_token, mini_app_url=None, staff_ids=staff_ids)
 
         try:
             checked_https(mini_app_url)
         except ValueError:
             raise ValueError("Укажите корректный HTTPS-адрес в MINI_APP_URL.") from None
 
-        return cls(bot_token=bot_token, mini_app_url=mini_app_url)
+        return cls(bot_token=bot_token, mini_app_url=mini_app_url, staff_ids=staff_ids)

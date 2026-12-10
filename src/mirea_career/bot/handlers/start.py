@@ -19,7 +19,7 @@ router = Router(name="start")
 async def start(message: Message, settings: Settings) -> None:
     await message.answer(
         GREETING,
-        reply_markup=main_keyboard(settings.mini_app_url),
+        reply_markup=main_keyboard(settings.mini_app_url, staff=message.chat.id in settings.staff_ids),
         parse_mode=ParseMode.HTML,
     )
 
@@ -41,6 +41,6 @@ async def show_main(callback: CallbackQuery, settings: Settings) -> None:
     if isinstance(callback.message, Message):
         await callback.message.edit_text(
             GREETING,
-            reply_markup=main_keyboard(settings.mini_app_url),
+            reply_markup=main_keyboard(settings.mini_app_url, staff=callback.from_user.id in settings.staff_ids),
             parse_mode=ParseMode.HTML,
         )

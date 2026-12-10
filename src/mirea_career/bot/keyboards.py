@@ -14,7 +14,7 @@ def career_links() -> list[InlineKeyboardButton]:
     ]
 
 
-def main_keyboard(mini_app_url: str | None) -> InlineKeyboardMarkup:
+def main_keyboard(mini_app_url: str | None, *, staff: bool = False) -> InlineKeyboardMarkup:
     rows = [
         [InlineKeyboardButton(text="ℹ️ О нас", callback_data=SHOW_ABOUT)],
         career_links(),
@@ -24,7 +24,7 @@ def main_keyboard(mini_app_url: str | None) -> InlineKeyboardMarkup:
             0,
             [
                 InlineKeyboardButton(
-                    text="📅 Записаться на консультацию",
+                    text="💼 Кабинет сотрудника" if staff else "📅 Записаться на консультацию",
                     web_app=WebAppInfo(url=mini_app_url),
                 ),
             ],

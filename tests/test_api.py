@@ -11,9 +11,9 @@ from uuid import uuid4
 
 from aiohttp.test_utils import AioHTTPTestCase
 
-from mirea_career.api.__main__ import parse_staff_ids
 from mirea_career.api.server import app_for
 from mirea_career.api.store import Store
+from mirea_career.config import parse_staff_ids
 
 TOKEN = uuid4().hex
 SLOT = {"date": str(date.today() + timedelta(days=3)), "from": "10:00", "to": "11:00"}

@@ -3,6 +3,7 @@ import json
 import re
 import sqlite3
 import time
+from collections.abc import Set as AbstractSet
 from urllib.parse import parse_qsl
 
 from aiogram.utils.web_app import safe_parse_webapp_init_data
@@ -28,7 +29,7 @@ def authenticate(token: str, raw: str) -> int:
     raise Problem(401, "Откройте мини-приложение заново через Telegram.")
 
 
-def app_for(store: Store, token: str, staff_ids: set[int], *, demo=False, demo_staff=False):
+def app_for(store: Store, token: str, staff_ids: AbstractSet[int], *, demo=False, demo_staff=False):
     if demo and (token or staff_ids):
         raise ValueError("Demo cannot use Telegram credentials")
     if demo_staff and not demo:

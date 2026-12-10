@@ -14,7 +14,7 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch("mirea_career.config.load_dotenv"),
             patch("mirea_career.config.validate_token"),
-            patch("mirea_career.config.getenv", side_effect=["dummy-token", url]),
+            patch("mirea_career.config.getenv", side_effect=["dummy-token", url, "9"]),
         ):
             settings = Settings.load()
         self.assertNotIn("dummy-token", repr(settings))
@@ -34,6 +34,15 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         rows = call.kwargs["reply_markup"].inline_keyboard
         self.assertEqual(rows[0][0].callback_data, SHOW_ABOUT)
         self.assertTrue(all(not button.web_app for row in rows for button in row))
+
+    async def test_button_by_role(self):
+        settings = self.config("https://example.org/app")
+        for user, expected in [(9, "Кабинет сотрудника"), (1, "Записаться на консультацию")]:
+            message = AsyncMock()
+            message.chat.id = user
+            await start(message, settings)
+            rows = message.answer.await_args.kwargs["reply_markup"].inline_keyboard
+            self.assertIn(expected, rows[0][0].text)
 
     async def test_navigation_with_app(self):
         settings = self.config("https://example.org/app")
