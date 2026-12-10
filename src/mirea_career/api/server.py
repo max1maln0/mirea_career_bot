@@ -3,6 +3,7 @@ import json
 import re
 import sqlite3
 from collections.abc import Set as AbstractSet
+from uuid import UUID
 
 from aiohttp import web
 from pydantic import ValidationError
@@ -13,6 +14,26 @@ from mirea_career.consultations.repository import ConsultationRepository
 from mirea_career.consultations.validation import MESSAGES
 
 from .auth import authenticate
+from .limits import RequestLimit
+
+
+def unique_object(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate JSON key")
+    return obj
+
+
+def reject_constant(value):
+    raise ValueError("invalid JSON number")
+
+
+@web.middleware
+async def private_response(request, handler):
+    response = await handler(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[int], *, demo=False, demo_staff=False, pilot=False):
@@ -23,8 +44,14 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
     if not demo and not token:
         raise ValueError("BOT_TOKEN required")
 
+    reads = RequestLimit(120)
+    writes = RequestLimit(60)
+
     async def handle(req: web.Request):
         try:
+            for name in ("Host", "X-Mini-App", "X-Telegram-Init-Data", "Content-Type"):
+                if len(req.headers.getall(name, [])) > 1:
+                    raise Problem(400, "Повторяющийся заголовок.")
             if not re.fullmatch(r"(127\.0\.0\.1|localhost)(:[0-9]{1,5})?", req.headers.get("Host", "")):
                 raise Problem(403, "Нет доступа.")
             if req.headers.get("X-Mini-App") != "1" or "Origin" in req.headers:
@@ -35,22 +62,33 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
             else:
                 user = authenticate(token, req.headers.get("X-Telegram-Init-Data", ""))
                 staff = user in staff_ids
+            (reads if req.method == "GET" else writes).check(user)
             # A client may assert its expected role, never select it.
             expected = req.query.getall("staff", [])
             if expected and expected != [str(int(staff))]:
                 raise Problem(403, "Этот раздел недоступен для вашей роли.")
-            if req.method == "GET" and req.query.get("id"):
+            keys = req.query.getall("id", [])
+            key = keys[0] if keys else None
+            if len(keys) > 1 or (key is not None and str(UUID(key)) != key):
+                raise Problem(400, "Некорректный номер заявки.")
+            if req.method == "GET" and key:
                 if not staff:
                     raise Problem(403, "Доступ только для сотрудников.")
-                result = await asyncio.to_thread(store.staff_detail, req.query["id"])
+                result = await asyncio.to_thread(store.staff_detail, key)
             elif req.method == "GET":
                 items = await asyncio.to_thread(store.list, user, staff)
                 result = {"items": items, "role": "staff" if staff else "student", "demo": demo, "pilot": pilot}
             else:
+                if "Content-Encoding" in req.headers:
+                    raise Problem(415, "Сжатие запросов не поддерживается.")
+                if req.content_length is not None and req.content_length > 32768:
+                    raise Problem(413, "Слишком большой запрос.")
                 if req.content_type != "application/json" or (req.charset or "utf-8").lower() != "utf-8":
                     raise Problem(415, "Ожидается JSON в кодировке UTF-8.")
-                body = json.loads((await req.read()).decode("utf-8"))
-                key = req.query.get("id")
+                async with asyncio.timeout(8):
+                    raw = await req.read()
+                body = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
+                                  parse_constant=reject_constant)
                 if key:
                     change = Change.model_validate(body)
                     result = await asyncio.to_thread(store.change, user, staff, key, change)
@@ -58,10 +96,12 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                     result = await asyncio.to_thread(store.create, user, Request.model_validate(body))
                 else:
                     raise Problem(403, "Сотрудник не может создавать заявки студента.")
-            return web.json_response(result, headers={"Cache-Control": "no-store"})
+            return web.json_response(result)
         except web.HTTPRequestEntityTooLarge:
             return web.json_response({"error": "Слишком большой запрос."}, status=413)
-        except sqlite3.OperationalError:
+        except TimeoutError:
+            return web.json_response({"error": "Время ожидания истекло."}, status=408)
+        except sqlite3.Error:
             return web.json_response({"error": "База временно недоступна. Повторите позже."}, status=503)
         except Problem as exc:
             return web.json_response({"error": str(exc)}, status=exc.status)
@@ -76,7 +116,8 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
         except (ValueError, RecursionError):
             return web.json_response({"error": "Некорректный запрос."}, status=400)
 
-    app = web.Application(client_max_size=32768)
+    app = web.Application(client_max_size=32768, middlewares=[private_response],
+                          handler_args={"auto_decompress": False})
     app.router.add_get("/consultations", handle, allow_head=False)
     app.router.add_post("/consultations", handle)
     return app

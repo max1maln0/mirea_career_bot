@@ -1,6 +1,9 @@
 import asyncio
+import json
 import tempfile
 from pathlib import Path
+from unittest import TestCase
+from unittest.mock import patch
 from uuid import uuid4
 
 from aiohttp.test_utils import AioHTTPTestCase
@@ -9,6 +12,22 @@ from mirea_career.api.server import app_for
 from mirea_career.config import parse_staff_ids
 from mirea_career.consultations.repository import ConsultationRepository
 from tests.fixtures import MEETING, SLOT, TOKEN, sample_request, signed
+
+
+class LimitTests(TestCase):
+    def test_bursts_are_isolated_and_expire(self):
+        from mirea_career.api.limits import RequestLimit
+        from mirea_career.consultations.errors import Problem
+
+        limit = RequestLimit(2)
+        with patch("mirea_career.api.limits.monotonic", side_effect=[0, 1, 2, 3, 60]):
+            limit.check(1)
+            limit.check(1)
+            with self.assertRaises(Problem) as error:
+                limit.check(1)
+            self.assertEqual(error.exception.status, 429)
+            limit.check(2)
+            limit.check(1)
 
 
 class ApiTests(AioHTTPTestCase):
@@ -169,6 +188,11 @@ class ApiTests(AioHTTPTestCase):
             "https://example.org\\meet",
             "http://example.org",
             "javascript:alert(1)",
+            "https://127.0.0.1:8010/",
+            "https://[::1]/",
+            "https://2130706433/",
+            "https://example.localhost/",
+            "https://169.254.169.254/",
         ):
             await self.call(
                 {"action": "confirm", "version": 1, "appointment": {**MEETING, "location": link}},
@@ -176,6 +200,30 @@ class ApiTests(AioHTTPTestCase):
                 staff=True,
                 status=422,
             )
+
+    async def test_ambiguous_requests_and_controls(self):
+        headers = {"X-Mini-App": "1", "X-Telegram-Init-Data": signed(1), "Content-Type": "application/json"}
+        valid = json.dumps(self.body)
+        for data in ('{"consent":false,' + valid[1:], valid.replace('"10:00"', '"10:00","from":"11:00"'),
+                     '{"invalid":NaN}'):
+            resp = await self.client.post("/consultations", headers=headers, data=data)
+            self.assertEqual(resp.status, 400)
+            self.assertEqual(resp.headers["Cache-Control"], "no-store")
+        for value in ("abc\u202etxt", "text\u0000hidden"):
+            await self.call({**self.body, "comment": value}, status=422)
+        for query in ("id=", "id=' OR 1=1 --", "id={0}&id={0}".format(self.body["id"])):
+            resp = await self.client.post("/consultations?" + query, headers=headers, data=valid)
+            self.assertEqual(resp.status, 400)
+        resp = await self.client.post("/consultations", headers={**headers, "Content-Encoding": "gzip"}, data=valid)
+        self.assertEqual(resp.status, 415)
+        self.assertEqual((await self.call())["items"], [])
+
+    async def test_injection_strings_remain_data(self):
+        text = """'); DROP TABLE consultations; -- <img src=x onerror=alert(1)>"""
+        await self.call({**self.body, "comment": text})
+        self.assertEqual((await self.call())["items"][0]["comment"], text)
+        self.assertEqual((await self.call(user=2))["items"], [])
+        self.assertNotIn("comment", (await self.call(user=9, staff=True))["items"][0])
 
     async def test_concurrent_booking(self):
         ids = [str(uuid4()), str(uuid4())]

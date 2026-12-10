@@ -18,7 +18,7 @@ MESSAGES = {
     "direction": "Укажи код вида 09.03.03 или название направления.",
     "topic": "Выбери тему консультации.",
     "format": "Выбери формат встречи.",
-    "comment": "Опиши вопрос для темы «Другое». Максимум 1000 символов.",
+    "comment": "Проверь комментарий. Для темы «Другое» опиши вопрос. Максимум 1000 символов.",
     "appointment": "Проверь дату, время и место встречи.",
     "intervals": "Выбери от одного до трёх будущих интервалов в рабочие дни без пересечений.",
 }
@@ -80,6 +80,8 @@ def validate_student_field(value: str, info: ValidationInfo) -> str:
             and all(c.isalnum() or c in " .,:()«»&/-+" for c in name)
         )
     elif field == "comment":
+        if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]", value):
+            raise ValueError("invalid control character")
         valid = info.data.get("topic") != "Другое" or sum(c.isalpha() for c in value) >= 3
     else:
         raise ValueError("unknown field")

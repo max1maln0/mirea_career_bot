@@ -1,3 +1,4 @@
+import re
 import time
 from urllib.parse import parse_qsl
 
@@ -8,8 +9,12 @@ from mirea_career.consultations.errors import Problem
 
 def authenticate(token: str, raw: str) -> int:
     try:
-        fields = parse_qsl(raw, keep_blank_values=True, strict_parsing=True, max_num_fields=32)
-        if len(dict(fields)) != len(fields) or any("\n" in k or "\n" in v for k, v in fields):
+        if not raw or len(raw) > 8192 or not raw.isascii():
+            raise ValueError("invalid init data size or encoding")
+        fields = parse_qsl(raw, errors="strict", keep_blank_values=True, strict_parsing=True, max_num_fields=32)
+        if len(dict(fields)) != len(fields) or any(
+            not re.fullmatch(r"[a-zA-Z0-9_]+", k) or "\n" in v or "\r" in v for k, v in fields
+        ):
             raise ValueError("ambiguous init data")
         data = safe_parse_webapp_init_data(token, raw)
         age = time.time() - data.auth_date.timestamp()
