@@ -2,6 +2,23 @@
 
 Telegram-бот Центра карьеры РТУ МИРЭА. В личном чате команда `/start` отправляет приветствие и меню со ссылками на сайт и Telegram-канал. В разделе «О нас» есть описание услуг и контакты. Если задан адрес Mini App, бот добавляет кнопку «Записаться на консультацию».
 
+## Где искать код
+
+| Задача | Модуль |
+| --- | --- |
+| Приветствие, меню, кнопки бота | [bot](src/mirea_career/bot/) |
+| HTTP, подпись Telegram и доступ по роли | [api](src/mirea_career/api/) |
+| Валидация заявки и расписание | [consultations](src/mirea_career/consultations/) |
+| Институты, курсы, направления и темы для обеих частей | [options.json](src/mirea_career/contracts/options.json) |
+| Маршруты и экраны | [miniapp](miniapp/README.md) |
+| Автотесты и вымышленные примеры | [tests](tests/) |
+| Пилот с двумя аккаунтами | [Проверка Mini App в Telegram](docs/telegram-test.md) |
+
+В модуле консультаций `models.py` описывает входные данные, `validation.py` проверяет поля,
+`workflow.py` отвечает за статусы, переносы и конфликты времени. В `repository.py` находятся
+SQL и транзакции. В `views.py` определено, какие поля попадут в список и полную карточку.
+Проверка занятости и сохранение встречи проходят в одной транзакции.
+
 ## Локальный запуск в PowerShell
 
 Нужен Python 3.12 или новее. Выполните в корне репозитория:
@@ -72,10 +89,12 @@ API проверяет подпись Telegram и срок действия init
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe -m pip check
 npm.cmd --prefix miniapp run build
+.\.venv\Scripts\python.exe -m tests.check_miniapp
 npm.cmd --prefix miniapp audit
 ```
 
-Тесты создают временные базы и имитируют ответы Telegram. Проверка `pip check` выявляет
+Тесты создают временные базы и используют синтетические подписи Telegram. Для `tests.check_miniapp`
+нужна свежая сборка и свободные порты 3211 и 8010. Проверка `pip check` выявляет
 несовместимость версий. Для аудита известных уязвимостей Python используйте
 `pip-audit --path .venv\Lib\site-packages --skip-editable` из отдельного окружения с pip-audit.
 
