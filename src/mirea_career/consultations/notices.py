@@ -1,0 +1,88 @@
+"""Plain text only. Contacts, notes, resumes and proposed links stay in the cabinet."""
+from datetime import datetime
+
+from .models import MOSCOW
+from ..urls import checked_https
+
+
+def when(slot):
+    day = datetime.fromisoformat(slot["date"]).strftime("%d.%m.%Y")
+    return f"📅 {day}, {slot['from']}–{slot['to']} (МСК)"
+
+
+def describe(slot):
+    place = "💻 Онлайн" if slot["format"] == "online" else "📍 Очно · " + slot["location"]
+    return when(slot) + "\n" + place
+
+
+def for_consultant(channel):
+    return channel.startswith("staff:") or channel in ("staff_reminder", "missing_link", "outcome")
+
+
+def notice(item, channel):
+    now = datetime.now(MOSCOW).strftime("%Y-%m-%d%H:%M")
+    slot = item.get("meeting")
+    proposal = item.get("proposal")
+    active = slot and not item.get("outcome") and slot["date"] + slot["to"] > now
+    staff = for_consultant(channel)
+    title = "Заявка №" + item["id"][:8].upper()
+    transport, _, kind = channel.partition(":")
+    if transport in ("telegram", "email"):
+        if not active or slot["format"] != "online" or not slot.get("location"):
+            return None
+        link = checked_https(slot["location"])
+        heading = {"move": "Консультация перенесена", "link": "Ссылка на онлайн-консультацию"}.get(
+            kind, "Онлайн-консультация подтверждена")
+        return f"✅ {heading}\n{title}\n{when(slot)}\n\nАктуальная ссылка для подключения\n{link}"
+    if channel == "update":  # Pending jobs from the previous release.
+        event = {"scheduled": "confirm", "needs_reply": "offer", "cancelled": "cancel"}.get(item["status"])
+    else:
+        event = channel.split(":")[-1]
+    if event in ("reminder", "staff_reminder"):
+        if not active or slot["date"] + slot["from"] <= now:
+            return None
+        body = "⏰ Скоро карьерная консультация\n" + describe(slot)
+        if slot["format"] == "online" and not slot.get("location"):
+            body += "\nДобавьте ссылку для студента." if staff else "\nПришлём ссылку, когда её добавит консультант."
+    elif event == "missing_link":
+        if not active or slot["format"] != "online" or slot.get("location"):
+            return None
+        body = "🔗 Добавьте ссылку на онлайн-консультацию\n" + when(slot)
+    elif event == "outcome":
+        if not slot or active or item.get("outcome") or proposal or item.get("rescheduleOptions"):
+            return None
+        body = "📝 Время консультации закончилось\n" + when(slot) + "\nУкажите итог встречи в карточке."
+    elif event == "create":
+        body = ("📥 Новая заявка на консультацию\nВыберите время или предложите свой вариант." if staff else
+                "📨 Заявка принята\nКонсультант рассмотрит её и согласует с вами время.")
+    elif event == "offer":
+        if not proposal or proposal["date"] + proposal["from"] <= now:
+            return None
+        body = "🗓 Консультант предложил время\n" + describe(proposal) + "\nПодтвердите встречу или предложите другие даты."
+        if active:
+            body += "\nДо подтверждения действует прежняя запись."
+    elif event in ("confirm", "accept", "move"):
+        if not active:
+            return None
+        heading = "Студент подтвердил встречу" if staff else "Консультация назначена"
+        if event == "move":
+            heading = "Студент подтвердил перенос" if staff else "Консультация перенесена"
+        body = f"✅ {heading}\n" + describe(slot)
+        if slot["format"] == "online" and not slot.get("location"):
+            body += "\nДобавьте ссылку для студента." if staff else "\nКак только консультант добавит ссылку, бот отправит её вам."
+    elif event in ("times", "reschedule"):
+        if event == "reschedule":
+            body = "🔄 Студент запросил перенос" if staff else "🔄 Запрос на перенос отправлен"
+            if active:
+                body += "\nДо согласования действует прежняя запись.\n" + describe(slot)
+        else:
+            body = "📅 Студент предложил другие даты" if staff else "📅 Новые даты отправлены консультанту"
+    elif event in ("cancel", "withdraw"):
+        body = "❌ Студент отменил заявку" if staff else "❌ Вы отменили заявку" if event == "withdraw" else "❌ Консультация отменена"
+        if item.get("_cancelledMeeting"):
+            body += "\n" + when(item["_cancelledMeeting"])
+        if item.get("cancellationReason"):
+            body += "\nПричина отмены — " + item["cancellationReason"]
+    else:
+        return None
+    return body + "\n\n" + title

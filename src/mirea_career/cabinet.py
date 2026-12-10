@@ -10,7 +10,7 @@ from pydantic import Field, StrictBool, field_validator, model_validator
 
 from .consultations.errors import Problem
 from .consultations.models import Model, StudentData, Text
-from .consultations.reminders import preferences, schedule
+from .consultations.reminders import clear_updates, preferences, schedule
 from .urls import checked_https
 
 
@@ -97,7 +97,7 @@ class Cabinet:
                 for (raw,) in db.execute("SELECT payload FROM consultations WHERE owner=?", (user,)):
                     item = json.loads(raw)
                     if not edit.updates:
-                        db.execute("DELETE FROM link_outbox WHERE request_id=? AND channel='update'", (item["id"],))
+                        clear_updates(db, item["id"])
                     schedule(db, item, profile)
             db.execute("INSERT OR REPLACE INTO student_profiles VALUES (?, ?)", (user, json.dumps(profile)))
             return profile

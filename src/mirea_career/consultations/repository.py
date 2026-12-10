@@ -9,13 +9,14 @@ from .errors import Problem
 from .models import Change, Request
 from .views import public, summary
 from .workflow import transition
-from .reminders import preferences, schedule
+from .reminders import notify_change
 
 
 class ConsultationRepository:
     def __init__(self, path: Path):
         self.path = path
         self.channels: tuple[str, ...] = ()
+        self.consultant: int | None = None
         path.parent.mkdir(exist_ok=True, parents=True)
         with closing(sqlite3.connect(path)) as db:
             db.executescript("""
@@ -90,6 +91,7 @@ class ConsultationRepository:
                 raise Problem(429, "Слишком много заявок. Попробуйте через 10 минут.")
             db.execute("INSERT INTO recent_requests VALUES (?, ?)", (user, now))
             db.execute("INSERT INTO consultations VALUES (?, ?, ?)", (item["id"], user, json.dumps(item)))
+            notify_change(db, {}, item, "create", False, self.channels, self.consultant)
             if resume is not None:
                 db.execute("INSERT INTO resumes VALUES (?, ?)", (item["id"], resume))
         return public(item)
@@ -102,22 +104,10 @@ class ConsultationRepository:
                 raise Problem(404, "Заявка не найдена.")
             item = json.loads(row[1])
             # Read competing appointments and write in the same transaction.
-            previous = item.get("meeting")
+            previous = item
             item = transition(item, change, user, staff, self._others(db, key))
-            meeting = item.get("meeting") or {}
-            if previous != item.get("meeting"):
-                db.execute("DELETE FROM link_outbox WHERE request_id=? AND channel IN ('telegram','email')", (key,))
-                if item["_owner"] > 0 and meeting.get("format") == "online" and meeting.get("location"):
-                    db.executemany("INSERT INTO link_outbox(request_id, channel) VALUES (?, ?)",
-                                   [(key, channel) for channel in self.channels])
-            if item["_owner"] > 0 and "telegram" in self.channels:
-                profile = preferences(db, item["_owner"])
-                if change.action != "link":
-                    db.execute("DELETE FROM link_outbox WHERE request_id=? AND channel='update'", (key,))
-                    if staff and profile["updates"] and change.action != "result":
-                        db.execute("INSERT INTO link_outbox(request_id, channel) VALUES (?, 'update')", (key,))
-                if change.action in ("accept", "confirm", "cancel", "result"):
-                    schedule(db, item, profile)
+            if item["version"] != previous["version"]:
+                notify_change(db, previous, item, change.action, staff, self.channels, self.consultant)
             db.execute("UPDATE consultations SET payload=? WHERE id=?", (json.dumps(item), key))
         return summary(item) if staff else public(item)
 

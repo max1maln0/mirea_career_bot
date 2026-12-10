@@ -1,4 +1,6 @@
+import sqlite3
 import tempfile
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from unittest import IsolatedAsyncioTestCase
@@ -18,6 +20,9 @@ class DeliveryTests(IsolatedAsyncioTestCase):
         self.store.channels = ("telegram", "email")
         self.data = sample_request()
         self.key = self.data["id"]
+        # These tests isolate mandatory links with optional student notices disabled.
+        with closing(sqlite3.connect(self.store.path)) as db, db:
+            db.execute("""INSERT INTO student_profiles VALUES (5, '{"updates":false,"reminders":false}')""")
         self.store.create(5, Request.model_validate(self.data))
         self.bot = AsyncMock()
         self.mail = Mock()

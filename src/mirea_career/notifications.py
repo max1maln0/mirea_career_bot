@@ -1,4 +1,4 @@
-"""Deliver confirmed online meeting links. The queue never copies contact data."""
+"""Deliver consultation notices and meeting links. The queue never copies contact data."""
 import asyncio
 import json
 import logging
@@ -9,13 +9,15 @@ import ssl
 import time
 from contextlib import closing
 from dataclasses import dataclass, field
-from datetime import datetime
+from urllib.parse import urljoin
+from uuid import UUID
 from email.message import EmailMessage
 
 from aiogram import Bot
-from aiogram.types import LinkPreviewOptions
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, WebAppInfo
 
-from .consultations.models import MOSCOW
+from .consultations.notices import for_consultant, notice
 from .consultations.validation import valid_email
 from .urls import checked_https
 
@@ -82,53 +84,49 @@ def finish(path, key, delay):
             db.execute("DELETE FROM link_outbox WHERE id=?", (key,))
 
 
-async def deliver_one(path, bot, mail):
+def keyboard(base, key, staff):
+    if not base:
+        return None
+    route = "/staff/requests/" if staff else "/consultations/"
+    url = checked_https(urljoin(base, route + str(UUID(key))))
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="Открыть заявку", web_app=WebAppInfo(url=url))
+    ]])
+
+
+async def deliver_one(path, bot, mail, consultant=None, base=None):
     row = await asyncio.to_thread(claim, path)
     if not row:
         return False
     key, channel, attempts, raw = row
     item = json.loads(raw)
-    meeting = item.get("meeting") or {}
+    staff = for_consultant(channel)
+    transport = channel.partition(":")[0]
+    recipient = consultant if staff else item["_owner"]
     delay = 0
-    if channel in ("update", "reminder"):
-        now = datetime.now(MOSCOW).strftime("%Y-%m-%d%H:%M")
-        text = ""
-        if channel == "reminder":
-            if meeting and meeting["date"] + meeting["from"] > now:
-                text = f"Напоминание о карьерной консультации. Начало в {meeting['from']} МСК."
-        else:
-            text = {"scheduled": "Консультация назначена.", "needs_reply": "Консультант предложил новое время.",
-                    "cancelled": "Консультация отменена."}.get(item["status"], "")
-        if text:
-            try:
-                await bot.send_message(item["_owner"], text + " Подробности в разделе «Консультации» мини-приложения.",
-                                       request_timeout=12)
-            except Exception as exc:
-                if attempts < 5:
-                    delay = min(600, 10 * 2 ** attempts)
-                log.warning("Status delivery failed (%s).", type(exc).__name__)
-    elif (meeting.get("format") == "online" and meeting.get("location")
-            and meeting["date"] + meeting["to"] > datetime.now(MOSCOW).strftime("%Y-%m-%d%H:%M")):
-        try:
-            link = checked_https(meeting["location"])
-            day = datetime.fromisoformat(meeting["date"]).strftime("%d.%m.%Y")
-            text = (f"Карьерная консультация РТУ МИРЭА\n{day}, {meeting['from']}–{meeting['to']} (МСК)\n\n"
-                    f"Актуальная ссылка для подключения\n{link}")
-            if channel == "telegram":
-                await bot.send_message(item["_owner"], text, link_preview_options=LinkPreviewOptions(is_disabled=True),
-                                       request_timeout=12)
-            elif channel == "email" and mail:
+    try:
+        text = notice(item, channel)
+        if text and recipient and item["_owner"] > 0:
+            if transport == "email":
+                if not mail:
+                    raise RuntimeError("Channel unavailable")
                 await asyncio.to_thread(mail.send, item["email"], text)
             else:
-                raise RuntimeError("Channel unavailable")
-        except Exception as exc:
+                await bot.send_message(recipient, text, reply_markup=keyboard(base, item["id"], staff),
+                                       link_preview_options=LinkPreviewOptions(is_disabled=True), request_timeout=12)
+    except (TelegramForbiddenError, TelegramBadRequest, ValueError, smtplib.SMTPRecipientsRefused) as exc:
+        log.warning("Notification rejected (%s, %s)", channel, type(exc).__name__)
+    except Exception as exc:
+        if attempts < 5 or transport in ("telegram", "email"):
             delay = min(600, 10 * 2 ** min(attempts, 6))
-            log.warning("Link delivery failed (%s, %s). Retrying.", channel, type(exc).__name__)
+            if isinstance(exc, TelegramRetryAfter):
+                delay = max(delay, exc.retry_after)
+        log.warning("Notification delivery failed (%s, %s)", channel, type(exc).__name__)
     await asyncio.to_thread(finish, path, key, delay)
     return True
 
 
-def enable_notifications(app, store, token):
+def enable_notifications(app, store, token, app_url=None):
     mail = Mail.load()
     store.channels = ("telegram", "email") if mail else ("telegram",)
 
@@ -136,7 +134,11 @@ def enable_notifications(app, store, token):
         async with Bot(token=token) as bot:
             while True:
                 try:
-                    if await deliver_one(store.path, bot, mail):
+                    base = app_url() if app_url else None
+                    if app_url and not base:
+                        await asyncio.sleep(2)
+                        continue
+                    if await deliver_one(store.path, bot, mail, store.consultant, base):
                         continue
                 except sqlite3.Error:
                     log.warning("Notification queue unavailable")

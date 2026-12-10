@@ -25,6 +25,8 @@ class Settings:
     mini_app_url: str | None
     staff_ids: frozenset[int] = field(default_factory=frozenset, repr=False)
 
+    consultant: int | None = field(default=None, repr=False)
+
     @classmethod
     def load(cls) -> "Settings":
         load_dotenv(".env")
@@ -36,13 +38,15 @@ class Settings:
         except TokenValidationError:
             raise ValueError("Укажите токен BotFather в BOT_TOKEN.") from None
 
-        staff_ids = parse_staff_ids(getenv("STAFF_TELEGRAM_IDS", ""))
+        raw_staff = getenv("STAFF_TELEGRAM_IDS", "")
+        staff_ids = parse_staff_ids(raw_staff)
+        consultant = next((int(part) for part in raw_staff.split(",") if part.strip()), None)
         if not mini_app_url:
-            return cls(bot_token=bot_token, mini_app_url=None, staff_ids=staff_ids)
+            return cls(bot_token=bot_token, mini_app_url=None, staff_ids=staff_ids, consultant=consultant)
 
         try:
             checked_https(mini_app_url)
         except ValueError:
             raise ValueError("Укажите корректный HTTPS-адрес в MINI_APP_URL.") from None
 
-        return cls(bot_token=bot_token, mini_app_url=mini_app_url, staff_ids=staff_ids)
+        return cls(bot_token=bot_token, mini_app_url=mini_app_url, staff_ids=staff_ids, consultant=consultant)

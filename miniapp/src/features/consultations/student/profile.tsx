@@ -70,7 +70,7 @@ export function ProfileScreen() {
       </> : <>
         <p className="text-sm text-muted">{telegram ? "Уведомления придут в личный чат с ботом." : "На этом стенде отправка в Telegram отключена."}</p>
         <div className={box}>
-          {([["updates", "Ответы консультанта и отмены"], ["reminders", "Напоминание за час до встречи"]] as const).map(([key,label]) =>
+          {([["updates", "Статусы заявок, переносы и отмены"], ["reminders", "Напоминание за час до встречи"]] as const).map(([key,label]) =>
             <label key={key} className={row}>{label}<input className="ml-auto size-5 shrink-0 accent-brand" type="checkbox" checked={draft[key]}
               onChange={e => setDraft({ ...draft, [key]: e.target.checked })}/></label>)}
         </div>

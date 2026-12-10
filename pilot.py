@@ -236,7 +236,9 @@ async def launch(example):
         if (await bot.get_webhook_info()).url:
             raise SystemExit("Для бота уже настроен webhook.")
     repo = ConsultationRepository(DATA / "pilot.sqlite3")
-    runner = web.AppRunner(app_for(repo, settings.bot_token, settings.staff_ids, pilot=True, notify=True), access_log=None)
+    link = PilotLink(settings)
+    runner = web.AppRunner(app_for(repo, settings.bot_token, settings.staff_ids, pilot=True, notify=True,
+                                   consultant=settings.consultant, app_url=lambda: link.url), access_log=None)
     async with AsyncExitStack() as stack:
         await runner.setup()
         stack.push_async_callback(runner.cleanup)
@@ -250,7 +252,6 @@ async def launch(example):
         )
         stack.push_async_callback(stop_process, frontend)
         await wait_ready(LOCAL, frontend, 20)
-        link = PilotLink(settings)
         router.message.middleware(link)
         router.callback_query.middleware(link)
         tasks = [asyncio.create_task(coro) for coro in (

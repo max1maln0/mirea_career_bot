@@ -1,3 +1,4 @@
+"""Schedule notices in the same transaction as the consultation change."""
 import json
 import time
 from datetime import datetime
@@ -7,15 +8,84 @@ from .models import MOSCOW
 
 def preferences(db, owner):
     row = db.execute("SELECT payload FROM student_profiles WHERE owner=?", (owner,)).fetchone()
-    return json.loads(row[0]) if row else {"version": 0, "data": None, "updates": False, "reminders": False}
+    return json.loads(row[0]) if row else {"version": 0, "data": None, "updates": True, "reminders": True}
+
+
+def enqueue(db, item, channel, due=0):
+    db.execute("INSERT OR IGNORE INTO link_outbox(request_id, channel, due) VALUES (?, ?, ?)",
+               (item["id"], channel, due))
+
+
+def timestamp(slot, field):
+    return int(datetime.fromisoformat(slot["date"] + "T" + slot[field]).replace(tzinfo=MOSCOW).timestamp())
 
 
 def schedule(db, item, profile):
     db.execute("DELETE FROM link_outbox WHERE request_id=? AND channel='reminder'", (item["id"],))
     slot = item.get("meeting")
-    if not profile["reminders"] or not slot or item.get("outcome") or item["status"] == "cancelled":
+    if item["_owner"] <= 0 or not profile["reminders"] or not slot or item.get("outcome"):
         return
-    start = datetime.fromisoformat(slot["date"] + "T" + slot["from"]).replace(tzinfo=MOSCOW)
-    due = int(start.timestamp()) - 3600
+    due = timestamp(slot, "from") - 3600
     if due > time.time():
-        db.execute("INSERT INTO link_outbox(request_id, channel, due) VALUES (?, 'reminder', ?)", (item["id"], due))
+        enqueue(db, item, "reminder", due)
+
+
+def clear_updates(db, key):
+    db.execute("DELETE FROM link_outbox WHERE request_id=? AND (channel='update' OR channel LIKE 'update:%')", (key,))
+
+
+def notify_change(db, before, item, action, by_staff, channels, consultant):
+    if item["_owner"] <= 0 or "telegram" not in channels:
+        return
+    if action in ("offer", "times") and all(
+        item.get(field) == before.get(field) for field in ("status", "proposal", "intervals", "rescheduleOptions")
+    ):
+        return
+    key = item["id"]
+    profile = preferences(db, item["_owner"])
+    if action in ("cancel", "result"):
+        db.execute("DELETE FROM link_outbox WHERE request_id=?", (key,))
+        if action == "result":
+            return
+    if action != "link":
+        clear_updates(db, key)
+        db.execute("DELETE FROM link_outbox WHERE request_id=? AND channel LIKE 'staff:%'", (key,))
+
+    slot = item.get("meeting")
+    previous = before.get("meeting")
+    if slot != previous:
+        db.execute("DELETE FROM link_outbox WHERE request_id=? AND (channel IN ('telegram','email','missing_link') OR channel LIKE 'telegram:%' OR channel LIKE 'email:%')", (key,))
+        if slot and slot["format"] == "online":
+            if slot.get("location"):
+                for channel in channels:
+                    if previous:
+                        channel += ":link" if action == "link" else ":move"
+                    enqueue(db, item, channel)
+                db.execute("DELETE FROM link_outbox WHERE request_id=? AND channel IN ('update:confirm','update:accept','update:move','update')", (key,))
+            elif consultant:
+                enqueue(db, item, "missing_link", timestamp(slot, "from") - 900)
+
+    if action == "link":
+        return
+    if action in ("accept", "confirm"):
+        schedule(db, item, profile)
+        if consultant:
+            db.execute("DELETE FROM link_outbox WHERE request_id=? AND channel IN ('staff_reminder','outcome')", (key,))
+            due = timestamp(slot, "from") - 3600
+            if due > time.time():
+                enqueue(db, item, "staff_reminder", due)
+            enqueue(db, item, "outcome", timestamp(slot, "to"))
+
+    event = action
+    if action == "times" and previous:
+        event = "reschedule"
+    elif action == "cancel" and not by_staff:
+        event = "withdraw"
+    elif action in ("accept", "confirm") and previous:
+        event = "move"
+    if consultant and not by_staff:
+        enqueue(db, item, "staff:" + event)
+    # A confirmed link already contains the appointment and serves as confirmation.
+    linked = action in ("accept", "confirm") and slot != previous and slot["format"] == "online" and slot.get("location")
+    if profile["updates"] and not linked:
+        enqueue(db, item, "update:" + event)

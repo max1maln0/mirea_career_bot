@@ -59,7 +59,8 @@ async def private_response(request, handler):
     return response
 
 
-def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[int], *, demo=False, demo_staff=False, pilot=False, notify=False):
+def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[int], *, demo=False, demo_staff=False, pilot=False, notify=False,
+            consultant=None, app_url=None):
     if demo and (token or staff_ids):
         raise ValueError("Demo cannot use Telegram credentials")
     if demo_staff and not demo:
@@ -230,7 +231,10 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
     app = web.Application(client_max_size=32768, middlewares=[private_response],
                           handler_args={"auto_decompress": False})
     if notify and not demo:
-        enable_notifications(app, store, token)
+        if consultant is not None and consultant not in staff_ids:
+            raise ValueError("Консультанту нужен доступ к кабинету.")
+        store.consultant = consultant if consultant is not None else (next(iter(staff_ids)) if len(staff_ids) == 1 else None)
+        enable_notifications(app, store, token, app_url)
     app.router.add_post("/resume", handle)
     app.router.add_get("/resume", handle, allow_head=False)
     app.router.add_post("/profile", handle)
