@@ -1,4 +1,3 @@
-import Image from "next/image";
 import { RotateCw } from "lucide-react";
 import styles from "./opening-screen.module.css";
 
@@ -6,7 +5,8 @@ export function OpeningScreen({ error, retry }: { error: string; retry: () => vo
   return (
     <main className={styles.screen}>
       <div className="grid justify-items-center">
-        <Image className={styles.crest} src="/mirea-crest.png" alt="Герб РТУ МИРЭА" width={128} height={138} preload />
+        <img className={styles.crest} src={process.env.MIREA_CREST_SRC} alt="Герб РТУ МИРЭА"
+          width={256} height={275} loading="eager" decoding="sync" />
         <h1 className="mt-5 text-[clamp(24px,7vw,30px)] leading-tight font-bold tracking-tight">Карьерный старт</h1>
         <p className="mt-1 text-base font-medium text-muted">РТУ МИРЭА</p>
         {error ? (
