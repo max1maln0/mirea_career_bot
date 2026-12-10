@@ -1,4 +1,5 @@
 import { courses, institutes, topics } from "./options";
+import type { StudentData } from "../model/provider";
 import type { NewConsultation } from "../model/consultation";
 import { optionsError, type Availability } from "../model/availability";
 
@@ -33,9 +34,9 @@ export function readRequest(form: HTMLFormElement, intervals: Availability[]): N
   };
 }
 
-export function validateRequest(request: NewConsultation): Errors {
+export function validateStudent(request: StudentData & { consent: boolean }): Errors {
   const errors: Errors = {};
-  const { fullName, phone, email, group, institute, course, topic, direction, comment, format, intervals } = request;
+  const { fullName, phone, email, group, institute, course, direction } = request;
   if (fullName.length > 150 || fullName.split(" ").length < 2 ||
       !fullName.split(" ").every((word) => /^\p{L}+(?:[-'’]\p{L}+)*$/u.test(word))) {
     errors.fullName = "Укажи фамилию и имя буквами. Отчество добавь, если оно есть.";
@@ -51,6 +52,12 @@ export function validateRequest(request: NewConsultation): Errors {
       (!/^\p{L}[\p{L}\p{N} .,:()«»&/+-]*$/u.test(name) || (name.match(/\p{L}/gu)?.length ?? 0) < 3))) {
     errors.direction = "Укажи код вида 09.03.03 или название направления.";
   }
+  return errors;
+}
+
+export function validateRequest(request: NewConsultation): Errors {
+  const errors = validateStudent(request);
+  const { topic, comment, format, intervals } = request;
   if (!topics.includes(topic)) errors.topic = "Выбери тему.";
   if (!["online", "in_person", "any"].includes(format)) errors.format = "Выбери формат.";
   if (topic === "Другое" && (comment.match(/\p{L}/gu)?.length ?? 0) < 3) {

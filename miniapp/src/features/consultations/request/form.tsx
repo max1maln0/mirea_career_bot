@@ -7,7 +7,7 @@ import { AvailabilityFields } from "../ui/availability-fields";
 import { intervalLabel, type Availability } from "../model/availability";
 import { consultationHref, formatLabels, type ConsultationFormat, type NewConsultation } from "../model/consultation";
 import { FormError } from "../api/client";
-import { useStudentConsultations } from "../model/provider";
+import { useStudentConsultations, type StudentData } from "../model/provider";
 import { courses, directions, institutes, topics } from "./options";
 
 import { office } from "@contracts/options.json";
@@ -50,7 +50,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
   const [errors, setErrors] = useState<Errors>({});
   const [showOffice, setShowOffice] = useState(false);
   const [customTopic, setCustomTopic] = useState(false);
-  const { createRequest, busy, demo } = useStudentConsultations();
+  const { createRequest, busy, demo, profile, consultations } = useStudentConsultations();
   const [review, setReview] = useState<NewConsultation>();
 
   function field(name: keyof NewConsultation) {
@@ -120,8 +120,8 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
             <ArrowLeft size={16} aria-hidden="true" /> К форме
           </button>
         ) : (
-          <StudentLink href="/" className="inline-flex min-h-10 items-center gap-2">
-            <ArrowLeft size={16} aria-hidden="true" /> Главная
+          <StudentLink href="/consultations" className="inline-flex min-h-10 items-center gap-2">
+            <ArrowLeft size={16} aria-hidden="true" /> Консультации
           </StudentLink>
         )}
         <span>Шаг {review ? 2 : 1} из 2</span>
@@ -143,45 +143,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
         onBlur={(e) => updateField(e.currentTarget, e.target.getAttribute("name") ?? "", true)}
         onChange={(e) => updateField(e.currentTarget, e.target.getAttribute("name") ?? "")}>
         <fieldset hidden={!!review} disabled={!!review} className="min-w-0 space-y-5">
-          <Section title="Данные студента">
-            <Field name="fullName" error={errors.fullName} label="ФИО">
-              <input className={inputClass} {...field("fullName")} autoComplete="name" placeholder="Фамилия Имя Отчество" maxLength={150} required />
-            </Field>
-            <Field name="email" error={errors.email} label="Электронная почта">
-              <input className={inputClass} {...field("email")} type="email" autoComplete="email" placeholder="name@edu.mirea.ru" maxLength={254} required />
-            </Field>
-            <Field name="phone" error={errors.phone} label="Телефон">
-              <input className={inputClass} {...field("phone")} type="tel" autoComplete="tel"
-                placeholder="+7 (999) 123-45-67" inputMode="tel" required
-                onBlur={(event) => {
-                  const number = normalizePhone(event.currentTarget.value);
-                  if (number) event.currentTarget.value = number;
-                }}
-              />
-            </Field>
-            <Field name="institute" error={errors.institute} label="Институт">
-              <select className={inputClass} {...field("institute")} defaultValue="" required>
-                <Options placeholder="Выбери институт" values={institutes} />
-              </select>
-            </Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field name="course" error={errors.course} label="Курс">
-                <select className={inputClass} {...field("course")} defaultValue="" required>
-                  <Options placeholder="Выбери курс" values={courses} />
-                </select>
-              </Field>
-              <Field name="group" error={errors.group} label="Группа">
-                <input className={inputClass} {...field("group")} placeholder="ИКБО-12-23" maxLength={40} required />
-              </Field>
-            </div>
-            <Field name="direction" error={errors.direction} label="Направление обучения">
-              <input className={inputClass} {...field("direction")} list="directions" maxLength={160}
-                placeholder="Введи код или название" required />
-            </Field>
-            <datalist id="directions">
-              {directions.map((option) => <option key={option} value={option} />)}
-            </datalist>
-          </Section>
+          <StudentFields defaults={profile.data ?? consultations[0]} errors={errors}/>
 
           <Section title="О консультации">
             <Field name="topic" error={errors.topic} label="По какому вопросу нужна помощь?">
@@ -263,5 +225,56 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
         </button>
       </form>
     </main>
+  );
+}
+
+export function StudentFields({ defaults, errors, prefix = "" }: {
+  defaults?: StudentData; errors: Errors; prefix?: string;
+}) {
+  function field(name: keyof StudentData) {
+    const id = prefix + name;
+    return { id, name, defaultValue: defaults?.[name] ?? "", "aria-invalid": !!errors[name],
+      "aria-describedby": errors[name] ? id + "-error" : undefined };
+  }
+  return (
+    <Section title="Данные студента">
+      <Field name={prefix + "fullName"} error={errors.fullName} label="ФИО">
+        <input className={inputClass} {...field("fullName")} autoComplete="name" placeholder="Фамилия Имя Отчество" maxLength={150} required />
+      </Field>
+      <Field name={prefix + "email"} error={errors.email} label="Электронная почта">
+        <input className={inputClass} {...field("email")} type="email" autoComplete="email" placeholder="name@edu.mirea.ru" maxLength={254} required />
+      </Field>
+      <Field name={prefix + "phone"} error={errors.phone} label="Телефон">
+        <input className={inputClass} {...field("phone")} type="tel" autoComplete="tel"
+          placeholder="+7 (999) 123-45-67" inputMode="tel" required
+          onBlur={(event) => {
+            const number = normalizePhone(event.currentTarget.value);
+            if (number) event.currentTarget.value = number;
+          }}
+        />
+      </Field>
+      <Field name={prefix + "institute"} error={errors.institute} label="Институт">
+        <select className={inputClass} {...field("institute")} required>
+          <Options placeholder="Выбери институт" values={institutes} />
+        </select>
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field name={prefix + "course"} error={errors.course} label="Курс">
+          <select className={inputClass} {...field("course")} required>
+            <Options placeholder="Выбери курс" values={courses} />
+          </select>
+        </Field>
+        <Field name={prefix + "group"} error={errors.group} label="Группа">
+          <input className={inputClass} {...field("group")} placeholder="ИКБО-12-23" maxLength={40} required />
+        </Field>
+      </div>
+      <Field name={prefix + "direction"} error={errors.direction} label="Направление обучения">
+        <input className={inputClass} {...field("direction")} list={prefix + "directions"} maxLength={160}
+          placeholder="Введи код или название" required />
+      </Field>
+      <datalist id={prefix + "directions"}>
+        {directions.map((option) => <option key={option} value={option} />)}
+      </datalist>
+    </Section>
   );
 }

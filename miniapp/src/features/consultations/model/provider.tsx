@@ -3,12 +3,16 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { EventsProvider } from "@/features/events/store";
 import { usePathname, useRouter } from "next/navigation";
-import { AccessError, api, FormError } from "../api/client";
+import { AccessError, api, FormError, resource } from "../api/client";
 import type { Availability } from "./availability";
 import type { Appointment, Consultation, NewConsultation, StaffSummary } from "./consultation";
 
+export type StudentData = Pick<Consultation, "fullName" | "email" | "phone" | "institute" | "course" | "group" | "direction">;
+type Profile = { version: number; data: StudentData | null; updates: boolean; reminders: boolean };
+type Edit = { version: number } & ({ data: StudentData; consent: boolean } | { updates: boolean; reminders: boolean });
+
 type Inbox = { demo: boolean; pilot?: boolean; channels?: string[] } & (
-  | { role: "student"; items: Consultation[] }
+  | { role: "student"; items: Consultation[]; profile: Profile; firstName: string }
   | { role: "staff"; items: StaffSummary[] }
 );
 
@@ -20,6 +24,9 @@ type StoreValue = { channels: string[]; demo: boolean; busy: boolean } & (
   | {
       role: "student";
       consultations: Consultation[];
+      firstName: string;
+      profile: Profile;
+      saveProfile: (edit: Edit) => Promise<void>;
       createRequest: (request: NewConsultation) => Promise<Consultation | undefined>;
       change: (item: Consultation, action: StudentAction) => Promise<boolean>;
     }
@@ -128,7 +135,23 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
 
   const common = { busy, channels: inbox.channels ?? [], demo: inbox.demo || !!inbox.pilot };
   const value: StoreValue = inbox.role === "student" ? {
-    ...common, role: "student", consultations: inbox.items,
+    ...common, role: "student", consultations: inbox.items, firstName: inbox.firstName, profile: inbox.profile,
+    saveProfile: async edit => {
+      if (saving.current) throw new Error("Сохранение уже выполняется.");
+      saving.current = true;
+      generation.current++;
+      setBusy(true);
+      try {
+        const profile: Profile = await (await resource("/api/profile", edit)).json();
+        setInbox(prev => prev?.role === "student" ? { ...prev, profile } : prev);
+      } catch (e) {
+        if (e instanceof AccessError) setInbox(undefined);
+        throw e;
+      } finally {
+        saving.current = false;
+        setBusy(false);
+      }
+    },
     createRequest: (request) => save(() => api<Consultation>(false, request)),
     change: async (item, action) => !!await save(() =>
       api<Consultation>(false, { ...action, version: item.version }, item.id)),

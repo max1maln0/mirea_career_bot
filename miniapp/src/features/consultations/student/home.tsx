@@ -1,79 +1,49 @@
 "use client";
 
-import { CalendarPlus, GraduationCap } from "lucide-react";
+import { BriefcaseBusiness, CalendarDays, CalendarPlus, ChevronRight, MapPin, Video } from "lucide-react";
 import { StudentLink } from "@/components/student-link";
 import { Upcoming } from "@/features/events/calendar";
-import { Team } from "./team";
-import { ConsultationList, ConsultationTicket } from "../ui/consultation-cards";
-import { isPastMeeting, sortConsultations } from "../model/consultation";
+import { consultationHref, isPastMeeting, primaryInterval, sortConsultations } from "../model/consultation";
+import { intervalLabel } from "../model/availability";
 import { useStudentConsultations } from "../model/provider";
+import { StatusBadge } from "../ui/consultation-cards";
+
+const quick = "flex min-h-17 items-center gap-2 rounded-2xl border border-line bg-surface px-2 text-[13px] leading-snug font-semibold text-brand-deep min-[370px]:px-3 min-[370px]:text-sm";
+const icon = "grid size-9 shrink-0 place-items-center rounded-xl bg-brand-soft";
 
 export function HomeScreen() {
-  const { consultations, demo } = useStudentConsultations();
-  const active = sortConsultations(consultations.filter((item) => item.status !== "cancelled" && !isPastMeeting(item)));
-  const featured = active.find((item) => item.status === "needs_reply")
-    ?? active.find((item) => item.status === "scheduled");
-  const rest = active.filter(({ id }) => id !== featured?.id).slice(0, 2);
-
-  return (
-    <main className="space-y-6">
-      <header className="flex items-center gap-2.5 text-sm font-semibold text-brand-deep">
-        <span className="grid size-10 place-items-center rounded-2xl bg-brand-soft">
-          <GraduationCap className="size-6" aria-hidden="true" />
-        </span>
-        Карьера РТУ МИРЭА
-        {demo && <span className="ml-auto rounded-lg bg-attention-soft px-2 py-1 text-xs text-attention">Тест</span>}
-      </header>
-
-      {featured ? (
-        <section className="space-y-4">
-          <h1 className="text-3xl font-bold tracking-tight">
-            {featured.status === "needs_reply" ? "Ждём твоего ответа" : "Ближайшая встреча"}
-          </h1>
-          <ConsultationTicket consultation={featured} />
-        </section>
-      ) : (
-        <div>
-          <p className="mb-2 text-sm font-semibold text-brand">Привет!</p>
-          <h1 className="text-[clamp(2.25rem,10vw,3.125rem)] leading-[1.03] font-bold tracking-[-0.045em] [text-wrap:balance]">
-            Карьерная консультация
-          </h1>
-          <p className="mt-3 max-w-[35ch] leading-relaxed text-muted">
-            Разбери резюме, подготовься к собеседованию или обсуди, с чего начать карьеру.
-          </p>
+  const { consultations, firstName } = useStudentConsultations();
+  const active = sortConsultations(consultations.filter(item => item.status !== "cancelled" && !isPastMeeting(item)));
+  const item = active.find(c => c.status === "needs_reply") ?? active.find(c => c.status === "scheduled") ?? active[0];
+  const slot = item && primaryInterval(item);
+  const meeting = item?.proposal ?? item?.meeting;
+  const reply = !!item?.proposal;
+  const moving = !!item?.rescheduleOptions && !reply;
+  return <main className="space-y-4">
+    <h1 className="text-3xl font-bold tracking-tight wrap-anywhere">{firstName ? "Привет, " + firstName + "!" : "Привет!"}</h1>
+    {item ? <StudentLink href={consultationHref(item.id)} className="block overflow-hidden rounded-[1.375rem] border border-line bg-surface">
+      <div className="space-y-2.5 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
+          <span>{reply ? "Предложено время" : meeting ? "Ближайшая встреча" : "Моя заявка"}</span>
+          {moving ? <span className="text-attention">Запрошен перенос</span> : <StatusBadge status={item.status}/>}
         </div>
-      )}
-
-      <StudentLink href="/request" className="flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-brand px-4 text-lg font-semibold text-white hover:bg-brand-deep">
-        <CalendarPlus className="size-5" aria-hidden="true" />
-        {active.length ? "Новая заявка" : "Подать заявку"}
-      </StudentLink>
-
-      {rest.length > 0 ? (
-        <section aria-labelledby="consultations-heading" className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 id="consultations-heading" className="text-xl font-semibold tracking-tight">Мои консультации</h2>
-            <StudentLink href="/consultations" className="shrink-0 text-sm font-semibold text-brand-deep underline underline-offset-4">Все заявки</StudentLink>
-          </div>
-          <ConsultationList consultations={rest} />
-        </section>
-      ) : !featured && (
-        <section className="space-y-4 rounded-3xl border border-line bg-surface p-5">
-          <h2 className="text-xl font-semibold tracking-tight">Как проходит запись</h2>
-          <ol className="space-y-3">
-            {["Выбери тему и формат встречи.", "Предложи время минимум в два разных рабочих дня.",
-              "Загляни в «Консультации». Там появится ответ специалиста."].map((text, i) => (
-              <li className="flex items-start gap-3 text-sm leading-6 text-muted" key={text}>
-                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-brand-soft text-xs font-bold text-brand-deep">{i + 1}</span>
-                {text}
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
-      {active.length > 0 && <p className="text-sm text-muted">Время указано по Москве.</p>}
-      <Upcoming />
-      <Team />
-    </main>
-  );
+        <h2 className="text-xl font-semibold tracking-tight">{item.topic}</h2>
+        {slot && meeting ? <p className="flex items-center gap-2 text-sm text-muted"><CalendarDays size={18}/>{intervalLabel(slot)} МСК</p>
+          : <p className="text-sm text-muted">Консультант проверит предложенное время.</p>}
+      </div>
+      <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-t border-dashed border-line bg-brand-soft/30 px-4 text-sm font-semibold text-brand-deep">
+        {meeting && <span className="flex items-center gap-2">{meeting.format === "online" ? <><Video size={18}/>Онлайн</> : <><MapPin size={18}/>Очно</>}</span>}
+        <span className="ml-auto flex items-center gap-1">{reply ? "Ответить" : meeting ? "К встрече" : "Открыть заявку"}<ChevronRight size={17}/></span>
+      </div>
+    </StudentLink> : <section className="space-y-2 rounded-[1.375rem] border border-line bg-surface p-5">
+      <h2 className="text-xl font-semibold tracking-tight">С чего начать карьеру?</h2>
+      <p className="text-sm leading-relaxed text-muted">Обсуди с консультантом выбор направления, резюме или подготовку к собеседованию.</p>
+    </section>}
+    <div className="grid grid-cols-2 gap-2.5">
+      <StudentLink className={quick} href="/request"><span className={icon}><CalendarPlus size={19}/></span>Записаться<br/>на встречу</StudentLink>
+      <StudentLink className={quick} href="/vacancies"><span className={icon}><BriefcaseBusiness size={19}/></span>Вакансии<br/>и стажировки</StudentLink>
+    </div>
+    {active.length > 1 && <StudentLink href="/consultations" className="flex min-h-10 items-center justify-between text-sm font-semibold text-brand">Все активные заявки · {active.length}<ChevronRight size={17}/></StudentLink>}
+    <Upcoming />
+  </main>;
 }

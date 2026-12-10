@@ -1,0 +1,10 @@
+export function Switcher({ labels, second, change }: {
+  labels: [string, string]; second: boolean; change: (value: boolean) => void;
+}) {
+  return <div className="grid grid-cols-2 gap-1 rounded-2xl bg-line/75 p-1">
+    {labels.map((label, i) => <button key={i} type="button" aria-pressed={second === !!i}
+      onClick={() => change(!!i)} className="min-h-10 rounded-xl text-sm font-semibold text-muted aria-pressed:bg-surface aria-pressed:text-brand-deep aria-pressed:shadow-sm">
+      {label}
+    </button>)}
+  </div>;
+}

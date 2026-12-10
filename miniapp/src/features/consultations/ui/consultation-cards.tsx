@@ -61,39 +61,6 @@ export function PendingLink({ email }: { email: string }) {
   );
 }
 
-export function ConsultationTicket({ consultation }: { consultation: Consultation }) {
-  const appointment = consultation.proposal ?? consultation.meeting;
-  if (!appointment) return null;
-  const needsReply = consultation.status === "needs_reply";
-
-  return (
-    <article className="rounded-[1.375rem] border border-line bg-surface shadow-[0_3px_12px_#19263b06]">
-      <div className="space-y-3 px-5 pt-5 pb-4">
-        <StatusBadge status={consultation.status} />
-        <h3 className="text-xl font-semibold wrap-anywhere">{consultation.topic}</h3>
-        <p className="text-sm text-muted">
-          {needsReply ? "Консультант предложил вариант встречи" : "Время консультации"}
-        </p>
-        <AppointmentDetails appointment={appointment} />
-        {!needsReply && appointment.format === "online" && !appointment.location && (
-          <PendingLink email={consultation.email} />
-        )}
-      </div>
-      <div aria-hidden="true" className="relative flex h-3 items-center">
-        <span className="absolute -left-px size-3 rounded-r-full border border-l-0 border-line bg-canvas" />
-        <span className="mx-5 w-full border-t border-dashed border-line" />
-        <span className="absolute -right-px size-3 rounded-l-full border border-r-0 border-line bg-canvas" />
-      </div>
-      <div className="px-5 pt-3 pb-5">
-        <StudentLink href={consultationHref(consultation.id)}
-          className="grid min-h-12 place-items-center rounded-xl bg-brand-soft px-3 font-semibold text-brand-deep hover:bg-line">
-          {needsReply ? "Ответить консультанту" : "Детали встречи"}
-        </StudentLink>
-      </div>
-    </article>
-  );
-}
-
 export function ConsultationList({ consultations }: { consultations: Consultation[] }) {
   if (consultations.length === 0) {
     return <p className="rounded-2xl border border-dashed border-line p-5 text-muted">Здесь пока нет заявок.</p>;
