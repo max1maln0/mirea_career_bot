@@ -6,7 +6,7 @@ import { useState } from "react";
 import { optionsError, intervalError, intervalLabel, type Availability } from "../model/availability";
 import { AvailabilityFields } from "../ui/availability-fields";
 import { PendingLink, AppointmentDetails, StatusBadge } from "../ui/consultation-cards";
-import { formatLabels, isPastMeeting } from "../model/consultation";
+import { formatLabels, pastLabel, isPastMeeting } from "../model/consultation";
 import { useStudentConsultations } from "../model/provider";
 
 const panel = "space-y-4 rounded-[1.375rem] border border-line bg-surface p-5";
@@ -71,7 +71,7 @@ export function ConsultationDetail({ id }: { id: string }) {
       ) : (
         <>
           <header className="space-y-2">
-            {isPastMeeting(item) ? <p className="text-sm text-muted">Время встречи прошло</p> : <StatusBadge status={item.status} />}
+            {isPastMeeting(item) ? <p className="text-sm text-muted">{pastLabel(item)}</p> : <StatusBadge status={item.status} />}
             <h1 className="text-[clamp(2rem,9vw,2.75rem)] leading-tight font-bold tracking-[-0.045em]">{item.topic}</h1>
           </header>
 

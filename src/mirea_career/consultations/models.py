@@ -97,7 +97,9 @@ class Appointment(Interval):
 
 class Change(Model):
     version: int = Field(ge=1, strict=True)
-    action: Literal["cancel", "accept", "times", "confirm", "offer", "link"]
+    action: Literal["cancel", "accept", "times", "confirm", "offer", "link", "result"]
+    outcome: Literal["conducted", "no_show"] | None = None
+    note: str | None = Field(default=None, max_length=1000)
     reason: str | None = Field(default=None, max_length=500)
     link: str | None = Field(default=None, max_length=500)
     intervals: list[Interval] | None = Field(default=None, min_length=1, max_length=3)
@@ -105,6 +107,11 @@ class Change(Model):
 
     @model_validator(mode="after")
     def check_action(self) -> Self:
+        if (self.action == "result") != (self.outcome is not None):
+            raise ValueError("invalid outcome")
+        if self.note is not None and (self.action not in ("result", "cancel") or
+                any(not c.isprintable() and c not in "\r\n\t" for c in self.note)):
+            raise ValueError("invalid note")
         if self.reason is not None and (self.action != "cancel" or not any(c.isalpha() for c in self.reason)
                 or any(not c.isprintable() and c not in "\r\n\t" for c in self.reason)):
             raise ValueError("invalid reason")

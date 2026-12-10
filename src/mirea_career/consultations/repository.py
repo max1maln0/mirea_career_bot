@@ -47,7 +47,8 @@ class ConsultationRepository:
             row = db.execute("SELECT payload FROM consultations WHERE id=?", (key,)).fetchone()
             if not row:
                 raise Problem(404, "Заявка не найдена.")
-            return public(json.loads(row[0]))
+            item = json.loads(row[0])
+            return {**public(item), "staffNote": item.get("_note", "")}
 
     def create(self, user: int, request: Request):
         item = request.model_dump(mode="json", by_alias=True)

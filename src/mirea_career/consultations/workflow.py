@@ -21,13 +21,26 @@ def transition(item: dict, change: Change, user: int, staff: bool, others: Itera
     """Build the next state without mutating the previous snapshot."""
     item = item.copy()
     action = change.action
-    if staff and action not in ("confirm", "offer", "cancel", "link"):
+    if staff and action not in ("confirm", "offer", "cancel", "link", "result"):
         raise Problem(403, "Это действие доступно только студенту.")
-    if not staff and (action in ("confirm", "offer", "link") or change.reason is not None):
+    if not staff and (action in ("confirm", "offer", "link", "result") or change.note is not None or change.reason is not None):
         raise Problem(403, "Недостаточно прав.")
     if item["version"] != change.version or item["status"] == "cancelled":
         raise Problem(409, "Заявка изменилась. Проверьте актуальные данные.")
-    if action == "link":
+    meeting = item.get("meeting")
+    ended = (item["status"] == "scheduled" and meeting and not item.get("rescheduleOptions")
+             and meeting["date"] + meeting["to"] <= datetime.now(MOSCOW).strftime("%Y-%m-%d%H:%M"))
+    if item.get("outcome") and action != "result":
+        raise Problem(409, "Итог консультации уже сохранён.")
+    if ended and action != "result" and not (staff and action == "cancel"):
+        raise Problem(409, "Время встречи прошло.")
+    if change.note is not None and not ended:
+        raise Problem(409, "Встреча ещё не завершена.")
+    if action == "result":
+        if not ended:
+            raise Problem(409, "Указать итог можно только после окончания назначенной встречи.")
+        item.update(outcome=change.outcome, _note=change.note or "")
+    elif action == "link":
         meeting = item.get("meeting")
         if not meeting or meeting["format"] != "online":
             raise Problem(409, "Сначала назначьте онлайн-консультацию.")
@@ -41,6 +54,8 @@ def transition(item: dict, change: Change, user: int, staff: bool, others: Itera
             if not change.reason:
                 raise Problem(422, "Укажите причину отмены заявки.")
             item["cancellationReason"] = change.reason
+            if change.note:
+                item["_note"] = change.note
         if "meeting" in item:
             item["_cancelledMeeting"] = {k: v for k, v in item["meeting"].items() if k != "location"}
         for key in ("meeting", "_meeting", "proposal", "_proposal", "rescheduleOptions"):

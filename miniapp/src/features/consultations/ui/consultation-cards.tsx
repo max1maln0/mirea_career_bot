@@ -2,7 +2,7 @@ import { CalendarDays, ChevronRight, Clock3, MapPin, Video } from "lucide-react"
 import { StudentLink } from "@/components/student-link";
 import { useStudentConsultations } from "../model/provider";
 import {
-  isPastMeeting, consultationDate, consultationHref, formatLabels, primaryInterval, statusLabels,
+  pastLabel, isPastMeeting, consultationDate, consultationHref, formatLabels, primaryInterval, statusLabels,
   type Appointment, type Consultation, type ConsultationStatus,
 } from "../model/consultation";
 
@@ -117,7 +117,7 @@ export function ConsultationList({ consultations }: { consultations: Consultatio
               )}
               <div className="min-w-0 flex-1">
                 <h3 className="mb-1 leading-snug font-semibold wrap-anywhere">{consultation.topic}</h3>
-                {isPastMeeting(consultation) ? <span className="text-xs text-muted">Время встречи прошло</span>
+                {isPastMeeting(consultation) ? <span className="text-xs text-muted">{pastLabel(consultation)}</span>
                   : <StatusBadge status={consultation.status} />}
                 {interval && consultation.status !== "cancelled" && (
                   <p className="mt-1.5 flex items-center gap-1.5 text-sm text-muted">

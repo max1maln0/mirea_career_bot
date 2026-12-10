@@ -15,6 +15,7 @@ import { button, panel } from "./styles";
 const groups = ["В работу", "Ждём ответ", "Встречи", "Отмены"];
 
 function group(item: StaffSummary) {
+  if (isPastMeeting(item)) return 4;
   if (item.status === "cancelled") return 3;
   if (item.proposal) return 1;
   if (item.rescheduleOptions) return 0;
@@ -35,7 +36,8 @@ function Inbox({ archive }: { archive: boolean }) {
   const [selected, setSelected] = useState<Consultation>();
   const [opening, setOpening] = useState("");
   const current = consultations.find((item) => item.id === selected?.id);
-  const active = consultations.filter((item) => !isPastMeeting(item));
+  const active = consultations.filter((item) => !item.outcome);
+  const pending = active.filter(isPastMeeting).length;
   const items = active.filter((item) => group(item) === filter &&
     [item.fullName, item.group, item.topic].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
 
@@ -77,10 +79,10 @@ function Inbox({ archive }: { archive: boolean }) {
         <h1 className="text-4xl font-bold tracking-tight">Заявки студентов</h1>
       </header>
       <div className="grid grid-cols-2 gap-2">
-        {groups.map((label, index) => (
+        {[...groups, ...(pending || filter === 4 ? ["Указать итог"] : [])].map((label, index) => (
           <button key={label} aria-pressed={index === filter} onClick={() => setFilter(index)}
             className={"flex min-h-12 items-center justify-between rounded-2xl px-3 text-sm font-semibold " +
-              (index === filter ? "bg-brand text-white" : "border border-line bg-surface text-muted")}>
+              (index === 4 ? "col-span-2 " : "") + (index === filter ? "bg-brand text-white" : "border border-line bg-surface text-muted")}>
             {label}<span>{active.filter((item) => group(item) === index).length}</span>
           </button>
         ))}

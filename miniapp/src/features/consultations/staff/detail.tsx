@@ -5,7 +5,8 @@ import { useState } from "react";
 import { office } from "@contracts/options.json";
 import { AvailabilityDialog } from "../ui/availability-dialog";
 import { bookable, intervalError, intervalLabel, moscowNow } from "../model/availability";
-import { formatLabels, type Appointment, type Consultation } from "../model/consultation";
+import { ResultForm } from "./result-form";
+import { isPastMeeting, formatLabels, type Appointment, type Consultation } from "../model/consultation";
 import { useStaffConsultations } from "../model/provider";
 
 import { button, panel } from "./styles";
@@ -48,9 +49,10 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
         {item.meeting && <p>Назначено · {intervalLabel(item.meeting)} · {formatLabels[item.meeting.format]}<br/>{item.meeting.location}</p>}
         {item.proposal && <p className="text-attention">Ждём ответа студента · {intervalLabel(item.proposal)} · {formatLabels[item.proposal.format]}</p>}
       </section>
-      {archive && item.status !== "cancelled" ? <section className={panel}><h2 className="font-semibold">Предложенное время</h2>{options.map((slot) => <p key={slot.date + slot.from}>{intervalLabel(slot)}</p>)}</section> : item.status === "cancelled" ? (
+      {isPastMeeting(item) ? <ResultForm item={item} close={close} /> : archive && item.status !== "cancelled" ? <section className={panel}><h2 className="font-semibold">Предложенное время</h2>{options.map((slot) => <p key={slot.date + slot.from}>{intervalLabel(slot)}</p>)}</section> : item.status === "cancelled" ? (
         <section className={panel}>
           <h2 className="font-semibold">{item.cancellationReason ? "Причина отмены" : "Заявка отменена"}</h2>
+          {item.staffNote && <p className="text-sm text-muted">Для сотрудников · {item.staffNote}</p>}
           {item.cancellationReason && <p className="whitespace-pre-wrap">{item.cancellationReason}</p>}
         </section>
       ) : (

@@ -13,7 +13,8 @@ type Inbox = { demo: boolean; pilot?: boolean; channels?: string[] } & (
 );
 
 type StudentAction = { action: "cancel" | "accept" } | { action: "times"; intervals: Availability[] };
-type StaffAction = { action: "cancel"; reason: string } | { action: "link"; link: string } | { action: "confirm" | "offer"; appointment: Appointment };
+type StaffAction = { action: "result"; outcome: "conducted" | "no_show"; note: string }
+  | { action: "cancel"; reason: string; note?: string } | { action: "link"; link: string } | { action: "confirm" | "offer"; appointment: Appointment };
 
 type StoreValue = { channels: string[]; demo: boolean; busy: boolean } & (
   | {

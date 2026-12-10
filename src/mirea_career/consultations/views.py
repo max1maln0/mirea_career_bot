@@ -11,7 +11,7 @@ def public(item: dict) -> dict:
 
 
 def summary(item: dict) -> dict:
-    fields = ("id", "version", "status", "topic", "format", "intervals", "fullName", "group", "rescheduleOptions")
+    fields = ("id", "version", "status", "topic", "format", "intervals", "fullName", "group", "outcome", "rescheduleOptions")
     result = {key: item[key] for key in fields if key in item}
     created = submitted(item)
     result["submitted"] = created.isoformat(timespec="minutes") if created else None

@@ -22,6 +22,8 @@ export type Consultation = {
   topic: string;
   status: ConsultationStatus;
   cancellationReason?: string;
+  outcome?: "conducted" | "no_show";
+  staffNote?: string;
   format: ConsultationFormat;
   intervals: Availability[];
   proposal?: Appointment;
@@ -31,7 +33,7 @@ export type Consultation = {
 
 // The staff inbox intentionally excludes contacts, comments and meeting URLs.
 export type StaffSummary = Pick<Consultation,
-  "id" | "version" | "fullName" | "group" | "topic" | "status" | "format" | "intervals" | "rescheduleOptions"
+  "id" | "version" | "fullName" | "group" | "topic" | "outcome" | "status" | "format" | "intervals" | "rescheduleOptions"
 > & {
   submitted?: string | null;
   hasMeetingLink?: boolean;
@@ -39,7 +41,7 @@ export type StaffSummary = Pick<Consultation,
   meeting?: Omit<Appointment, "location">;
 };
 
-export type NewConsultation = Omit<Consultation, "version" | "status" | "cancellationReason" | "meeting" | "proposal" | "rescheduleOptions"> & { consent: boolean };
+export type NewConsultation = Omit<Consultation, "version" | "status" | "staffNote" | "outcome" | "cancellationReason" | "meeting" | "proposal" | "rescheduleOptions"> & { consent: boolean };
 
 export const statusLabels: Record<ConsultationStatus, string> = {
   needs_reply: "Нужен твой ответ",
@@ -84,6 +86,11 @@ export function consultationDate(date: string) {
 
 export function primaryInterval(consultation: Consultation): Availability | undefined {
   return consultation.proposal ?? consultation.meeting ?? consultation.intervals[0];
+}
+
+export function pastLabel(item: Consultation) {
+  return item.outcome === "conducted" ? "Консультация проведена" :
+    item.outcome === "no_show" ? "Неявка" : "Время встречи прошло";
 }
 
 export function isPastMeeting(item: StaffSummary) {

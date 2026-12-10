@@ -18,7 +18,7 @@ from mirea_career.api.server import app_for
 from mirea_career.consultations.archive import MIME
 from mirea_career.consultations.models import MOSCOW
 from mirea_career.consultations.repository import ConsultationRepository
-from tests.fixtures import TOKEN, sample_request, signed
+from tests.fixtures import MEETING, TOKEN, sample_request, signed
 
 
 class DashboardTests(AioHTTPTestCase):
@@ -78,6 +78,26 @@ class DashboardTests(AioHTTPTestCase):
                 private.send_document.assert_awaited_once()
                 self.assertEqual(private.send_document.await_args.args[0], 9)
                 self.assertTrue(private.send_document.await_args.kwargs["protect_content"])
+
+    async def test_result_access_time_and_privacy(self):
+        request = sample_request()
+        await self.call("/consultations", 1, request)
+        path = "/consultations?id=" + request["id"]
+        await self.call(path, 9, {"action": "confirm", "appointment": MEETING, "version": 1})
+        result = dict(action="result", version=2, outcome="conducted", note="private staff note")
+        await self.call(path, 1, result, 403)
+        await self.call(path, 9, result, 409)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("""UPDATE consultations SET payload=json_set(payload,'$.meeting.date','2024-01-15')""")
+        await self.call(path, 1, dict(action="cancel", version=2), 409)
+        summary = await (await self.call(path, 9, result)).json()
+        self.assertEqual(summary["outcome"], "conducted")
+        self.assertNotIn("private staff note", str(summary))
+        self.assertNotIn("private staff note", await (await self.call("/consultations", 1)).text())
+        self.assertEqual((await (await self.call(path, 9)).json())["staffNote"], result["note"])
+        await self.call(path, 9, result, 409)
+        await self.call(path, 9, dict(action="cancel", version=3, reason="Отмена"), 409)
+        await self.call(path, 9, {**result, "version": 3, "outcome": "no_show"})
 
     async def test_archive(self):
         request = {**sample_request(), "comment": '=HYPERLINK("https://example.org")'}
