@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowUpRight, Bell, ChevronRight, Mail, MessagesSquare, ShieldCheck, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Bell, ChevronRight, MessagesSquare, ShieldCheck, UserRound } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { StudentLink } from "@/components/student-link";
 import { useStudentConsultations } from "../model/provider";
@@ -23,10 +23,9 @@ export function ProfileScreen() {
   const name = student?.fullName || firstName;
   const telegram = channels.includes("telegram");
 
-  function edit(section: "data" | "alerts", focus?: string) {
+  function edit(section: "data" | "alerts") {
     setNotice(""); setError(""); setErrors({}); setDraft(profile); setSection(section);
     window.scrollTo(0, 0);
-    if (focus) requestAnimationFrame(() => document.getElementById("profile-" + focus)?.focus());
   }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -96,12 +95,16 @@ export function ProfileScreen() {
       </div>
     </section>
     {student && !profile.data && <p className="text-sm text-muted">Показаны данные из последней заявки.</p>}
-    <section className="space-y-2"><h2 className="text-xl font-semibold tracking-tight">Мои данные</h2>
-      <div className={box}>
-        <button className={row} onClick={() => edit("data")}><UserRound/>Личные данные<ChevronRight/></button>
-        <button className={row} onClick={() => edit("data","email")}><Mail/>Телефон и почта<ChevronRight/></button>
-      </div>
-    </section>
+    <div className={box}>
+      <button className={row + " py-3"} onClick={() => edit("data")}>
+        <UserRound/>
+        <span className="grid gap-0.5">
+          <span className="font-semibold">Личные данные</span>
+          <span className="text-[13px] text-muted">ФИО, учёба, телефон и почта</span>
+        </span>
+        <ChevronRight/>
+      </button>
+    </div>
     <section className="space-y-2"><h2 className="text-xl font-semibold tracking-tight">Моя карьера</h2>
       <div className={box}><StudentLink className={row} href="/consultations"><MessagesSquare/>Мои консультации<ChevronRight/></StudentLink></div>
     </section>
