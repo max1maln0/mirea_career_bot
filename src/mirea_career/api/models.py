@@ -1,10 +1,17 @@
+import itertools
 import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Literal, Self
-from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    field_validator,
+    model_validator,
+)
 
 MOSCOW = timezone(timedelta(hours=3))
 Clock = Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
@@ -36,7 +43,7 @@ class Options(Model):
     @classmethod
     def ordered(cls, values: list[Interval]) -> list[Interval]:
         values.sort(key=lambda slot: (slot.date, slot.start))
-        for a, b in zip(values, values[1:]):
+        for a, b in itertools.pairwise(values):
             if a.date == b.date and a.to > b.start:
                 raise ValueError("overlap")
         return values
@@ -70,20 +77,29 @@ class Appointment(Interval):
     @model_validator(mode="after")
     def check_location(self) -> Self:
         if self.format == "online":
-            url = urlsplit(self.location)
-            if url.scheme != "https" or not url.hostname or url.username or " " in self.location:
+            raw = self.location
+            if (not raw.startswith("https://") or "\\" in raw or "@" in raw[8:].split("/")[0]
+                    or any(ch.isspace() or not ch.isprintable() for ch in raw)):
                 raise ValueError("invalid meeting URL")
+            url = HttpUrl(raw)
+            if url.scheme != "https" or not url.host or url.username or url.password:
+                raise ValueError("invalid meeting URL")
+            self.location = str(url)
         return self
 
 
 class Change(Model):
     version: int = Field(ge=1, strict=True)
     action: Literal["cancel", "accept", "times", "confirm", "offer"]
-    intervals: list[Interval] | None = None
+    intervals: list[Interval] | None = Field(default=None, min_length=1, max_length=3)
     appointment: Appointment | None = None
 
     @model_validator(mode="after")
     def check_action(self) -> Self:
+        if self.action != "times" and self.intervals is not None:
+            raise ValueError("unexpected intervals")
+        if self.action not in ("offer", "confirm") and self.appointment is not None:
+            raise ValueError("unexpected appointment")
         if self.action == "times":
             self.intervals = Options.model_validate({"intervals": self.intervals}).intervals
         if self.action in ("offer", "confirm") and not self.appointment:

@@ -1,8 +1,12 @@
 import asyncio
+import json
+import re
+import sqlite3
 import time
+from urllib.parse import parse_qsl
 
-from aiohttp import web
 from aiogram.utils.web_app import safe_parse_webapp_init_data
+from aiohttp import web
 from pydantic import ValidationError
 
 from .models import Change, Request
@@ -11,6 +15,9 @@ from .store import Problem, Store
 
 def authenticate(token: str, raw: str) -> int:
     try:
+        fields = parse_qsl(raw, keep_blank_values=True, strict_parsing=True, max_num_fields=32)
+        if len(dict(fields)) != len(fields) or any("\n" in k or "\n" in v for k, v in fields):
+            raise ValueError("ambiguous init data")
         data = safe_parse_webapp_init_data(token, raw)
         age = time.time() - data.auth_date.timestamp()
         if data.user and -30 <= age <= 3600:
@@ -26,7 +33,9 @@ def app_for(store: Store, token: str, staff_ids: set[int], *, demo=False):
 
     async def handle(req: web.Request):
         try:
-            if req.headers.get("X-Mini-App") != "1":
+            if not re.fullmatch(r"(127\.0\.0\.1|localhost)(:[0-9]{1,5})?", req.headers.get("Host", "")):
+                raise Problem(403, "Нет доступа.")
+            if req.headers.get("X-Mini-App") != "1" or "Origin" in req.headers:
                 raise Problem(403, "Нет доступа.")
             user = 1 if demo else authenticate(token, req.headers.get("X-Telegram-Init-Data", ""))
             staff = req.query.get("staff") == "1"
@@ -37,7 +46,9 @@ def app_for(store: Store, token: str, staff_ids: set[int], *, demo=False):
                 items = await asyncio.to_thread(store.list, user, staff)
                 result = {"items": items, "canManage": allowed, "demo": demo}
             else:
-                body = await req.json()
+                if req.content_type != "application/json" or (req.charset or "utf-8").lower() != "utf-8":
+                    raise Problem(415, "Ожидается JSON в кодировке UTF-8.")
+                body = json.loads((await req.read()).decode("utf-8"))
                 key = req.query.get("id")
                 if key:
                     change = Change.model_validate(body)
@@ -47,6 +58,10 @@ def app_for(store: Store, token: str, staff_ids: set[int], *, demo=False):
                 else:
                     raise Problem(400, "Выберите заявку.")
             return web.json_response(result, headers={"Cache-Control": "no-store"})
+        except web.HTTPRequestEntityTooLarge:
+            return web.json_response({"error": "Слишком большой запрос."}, status=413)
+        except sqlite3.OperationalError:
+            return web.json_response({"error": "База временно недоступна. Повторите позже."}, status=503)
         except Problem as exc:
             return web.json_response({"error": str(exc)}, status=exc.status)
         except ValidationError as exc:

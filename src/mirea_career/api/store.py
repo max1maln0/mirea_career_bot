@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -89,6 +90,11 @@ class Store:
                     id TEXT PRIMARY KEY, owner INTEGER NOT NULL, payload TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS by_owner ON consultations(owner);
+                CREATE TABLE IF NOT EXISTS recent_requests (
+                    owner INTEGER NOT NULL, created INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS by_created ON recent_requests(created);
+                CREATE INDEX IF NOT EXISTS by_sender ON recent_requests(owner);
             """)
 
     def list(self, user: int, staff: bool):
@@ -110,6 +116,12 @@ class Store:
                 if previous == item:
                     return public(previous)
                 raise Problem(409, "Заявка уже существует. Проверьте список консультаций.")
+            now = int(time.time())
+            db.execute("DELETE FROM recent_requests WHERE created <= ?", (now - 600,))
+            count = db.execute("SELECT count(*) FROM recent_requests WHERE owner=?", (user,)).fetchone()[0]
+            if count >= 10:
+                raise Problem(429, "Слишком много заявок. Попробуйте через 10 минут.")
+            db.execute("INSERT INTO recent_requests VALUES (?, ?)", (user, now))
             db.execute("INSERT INTO consultations VALUES (?, ?, ?)", (item["id"], user, json.dumps(item)))
         return public(item)
 

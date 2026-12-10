@@ -5,6 +5,7 @@ from pathlib import Path
 from aiohttp import web
 
 from mirea_career.config import Settings
+
 from .server import app_for
 from .store import Store
 
