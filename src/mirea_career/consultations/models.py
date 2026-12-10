@@ -13,7 +13,7 @@ from pydantic import (
 
 from mirea_career.urls import checked_https
 
-from .validation import validate_student_field
+from .validation import OPTIONS, bookable, validate_student_field
 
 MOSCOW = timezone(timedelta(hours=3))
 Clock = Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
@@ -31,7 +31,8 @@ class Interval(Model):
 
     @model_validator(mode="after")
     def check_time(self) -> Self:
-        date.fromisoformat(self.date)
+        if not bookable(date.fromisoformat(self.date)):
+            raise ValueError("day off")
         now = datetime.now(MOSCOW).strftime("%Y-%m-%d %H:%M")
         if self.start >= self.to or f"{self.date} {self.start}" <= now:
             raise ValueError("invalid time")
@@ -53,8 +54,17 @@ class Options(Model):
 
 class Request(Options):
     id: UUID
+    consent: bool = Field(strict=True)
+
+    @field_validator("consent")
+    @classmethod
+    def require_consent(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("consent required")
+        return value
+
     fullName: str = Field(min_length=2, max_length=150)
-    phone: str = Field(max_length=24, pattern=r"^\+?[0-9 ()-]+$")
+    phone: str = Field(max_length=24, pattern=r"^\+?[0-9 ()\-\u00a0\u202f\u2010-\u2014\u2212]+$")
     email: str = Field(max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
     institute: Text
     group: str = Field(min_length=1, max_length=40)
@@ -71,12 +81,14 @@ class Request(Options):
 
 class Appointment(Interval):
     format: Literal["online", "in_person"]
-    location: str = Field(min_length=1, max_length=500)
+    location: str = Field(default="", max_length=500)
 
     @model_validator(mode="after")
     def check_location(self) -> Self:
         if self.format == "online":
             checked_https(self.location)
+        else:
+            self.location = OPTIONS["office"]
         return self
 
 

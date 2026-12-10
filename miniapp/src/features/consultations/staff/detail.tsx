@@ -2,7 +2,9 @@
 
 import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
-import { intervalError, intervalLabel, moscowNow } from "../model/availability";
+import { office } from "@contracts/options.json";
+import { AvailabilityDialog } from "../ui/availability-dialog";
+import { bookable, intervalError, intervalLabel } from "../model/availability";
 import { formatLabels, type Appointment, type Consultation } from "../model/consultation";
 import { useStaffConsultations } from "../model/provider";
 
@@ -16,6 +18,7 @@ export function StaffDetail({ item, close }: { item: Consultation; close: () => 
   const [time, setTime] = useState(options[0]);
   const [format, setFormat] = useState<Appointment["format"]>(item.format === "in_person" ? "in_person" : "online");
   const [location, setLocation] = useState("");
+  const [editing, setEditing] = useState(false);
   const [cancel, setCancel] = useState(false);
   const [error, setError] = useState("");
   const canConfirm = (!item.meeting || !!item.rescheduleOptions) &&
@@ -46,27 +49,24 @@ export function StaffDetail({ item, close }: { item: Consultation; close: () => 
             event.preventDefault();
             const problem = intervalError(time, []);
             if (problem) return setError(problem);
-            const appointment = { ...time, format, location: location.trim() };
+            const appointment = { ...time, format, location: format === "in_person" ? office : location.trim() };
             if (await change(item, { action: canConfirm ? "confirm" : "offer", appointment })) close();
           }}>
             <h2 className="text-lg font-semibold">{item.rescheduleOptions ? "Запрос на перенос" : "Варианты студента"}</h2>
             <p className="text-sm text-muted">{formatLabels[item.format]} · Время московское</p>
             <div className="grid gap-2">
-              {options.map((slot) => <button type="button" key={slot.date + slot.from}
+              {options.map((slot) => <button type="button" key={slot.date + slot.from} disabled={!bookable(slot.date)}
                 onClick={() => { setTime(slot); setError(""); }}
                 className="min-h-11 rounded-xl bg-brand-soft font-semibold text-brand-deep">{intervalLabel(slot)}</button>)}
             </div>
-            <label className="block text-sm font-semibold">Дата встречи
-              <input type="date" className={input} min={moscowNow().date} required value={time.date}
-                onChange={(e) => setTime({ ...time, date: e.target.value })} />
-            </label>
-            <div className="grid grid-cols-2 gap-3">
-              {(["from", "to"] as const).map((key) => (
-                <label key={key} className="min-w-0 text-sm font-semibold">{key === "from" ? "Начало" : "Конец"}
-                  <input type="time" required className={input} value={time[key]}
-                    onChange={(e) => setTime({ ...time, [key]: e.target.value })} />
-                </label>
-              ))}
+            <div className="grid gap-2">
+              <p className="text-sm font-semibold">Дата и время встречи</p>
+              <button type="button" className={input + " flex items-center justify-between gap-2"}
+                onClick={() => setEditing(true)}>
+                {intervalLabel(time)} <span className="text-sm font-semibold text-brand">Изменить</span>
+              </button>
+              {editing && <AvailabilityDialog initial={time} existing={[]} onClose={() => setEditing(false)}
+                onSave={(slot) => { setTime(slot); setEditing(false); setError(""); }} />}
             </div>
             <label className="block text-sm font-semibold">Формат
               <select className={input} value={format} onChange={(e) => {
@@ -75,12 +75,12 @@ export function StaffDetail({ item, close }: { item: Consultation; close: () => 
                 <option value="online">Онлайн</option><option value="in_person">Очно</option>
               </select>
             </label>
-            <label className="block text-sm font-semibold">{format === "online" ? "Ссылка на встречу" : "Адрес и аудитория"}
-              <input type={format === "online" ? "url" : "text"} required maxLength={500}
-                pattern={format === "online" ? "https://.+" : undefined}
-                placeholder={format === "online" ? "https://…" : "Корпус, этаж, кабинет"}
-                className={input} value={location} onChange={(e) => setLocation(e.target.value)} />
-            </label>
+            {format === "online" ? (
+              <label className="block text-sm font-semibold">Ссылка на встречу
+                <input type="url" required maxLength={500} pattern="https://.+" placeholder="https://…"
+                  className={input} value={location} onChange={(e) => setLocation(e.target.value)} />
+              </label>
+            ) : <p className="rounded-xl bg-canvas p-3 text-sm">Место встречи · {office}</p>}
             {error && <p role="alert" className="text-red-800">{error}</p>}
             {!canConfirm && <p className="text-sm text-muted">Сначала студенту нужно подтвердить новые условия.</p>}
             <button disabled={busy} className={button}>{canConfirm ? "Назначить встречу" : "Предложить вариант"}</button>

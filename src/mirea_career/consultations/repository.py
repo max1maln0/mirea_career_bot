@@ -45,16 +45,18 @@ class ConsultationRepository:
 
     def create(self, user: int, request: Request):
         item = request.model_dump(mode="json", by_alias=True)
+        item.pop("consent")  # Request requires an explicit true value.
         item.update(status="in_review", version=1, _owner=user)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT payload FROM consultations WHERE id=?", (item["id"],)).fetchone()
             if row:
                 previous = json.loads(row[0])
-                if previous == item:
+                if "_consent" in previous and previous == {**item, "_consent": previous["_consent"]}:
                     return public(previous)
                 raise Problem(409, "Заявка уже существует. Проверьте список консультаций.")
             now = int(time.time())
+            item["_consent"] = {"version": "pilot-v1", "acceptedAt": now}
             db.execute("DELETE FROM recent_requests WHERE created <= ?", (now - 600,))
             count = db.execute("SELECT count(*) FROM recent_requests WHERE owner=?", (user,)).fetchone()[0]
             if count >= 10:

@@ -14,17 +14,19 @@ function emailValid(value: string) {
     parts.every((part) => /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(part));
 }
 
-function phoneValid(value: string) {
-  const digits = value.replace(/\D/g, "").slice(-10);
-  return /^(?:(?:\+?7|8)[ -]?)?(?:\(\d{3}\)|\d{3})[ -]?\d{3}[ -]?\d{2}[ -]?\d{2}$/.test(value)
-    && digits[0] !== "0" && new Set(digits).size > 1;
+export function normalizePhone(value: string) {
+  const compact = value.trim().replace(/[ \u00a0\u202f\u2010-\u2014\u2212-]/g, "");
+  const match = compact.match(/^(?:\+?7|8)?\(?([0-9]{3})\)?([0-9]{7})$/);
+  if (!match || compact.includes("(") !== compact.includes(")")) return;
+  const digits = match[1] + match[2];
+  if (digits[0] !== "0" && new Set(digits).size > 1) return "+7" + digits;
 }
 
 export function readRequest(form: HTMLFormElement, intervals: Availability[]): NewConsultation {
   const data = new FormData(form);
   const read = (name: string) => String(data.get(name) ?? "").trim();
   return {
-    id: "", fullName: read("fullName").replace(/\s+/g, " "), email: read("email"), phone: read("phone"),
+    id: "", consent: data.has("consent"), fullName: read("fullName").replace(/\s+/g, " "), email: read("email"), phone: read("phone"),
     group: read("group").toUpperCase(), institute: read("institute"), course: read("course"),
     direction: read("direction"), topic: read("topic"), comment: read("comment"),
     format: read("format") as NewConsultation["format"], intervals,
@@ -39,7 +41,8 @@ export function validateRequest(request: NewConsultation): Errors {
     errors.fullName = "Укажи фамилию и имя буквами. Отчество добавь, если оно есть.";
   }
   if (!emailValid(email)) errors.email = "Укажи адрес почты, например student@example.org.";
-  if (!phoneValid(phone)) errors.phone = "Проверь номер. Пример +7 (999) 123-45-67.";
+  if (!request.consent) errors.consent = "Подтверди согласие на обработку персональных данных.";
+  if (!normalizePhone(phone)) errors.phone = "Проверь номер. Пример +7 (999) 123-45-67.";
   if (!institutes.includes(institute)) errors.institute = "Выбери институт.";
   if (!courses.includes(course)) errors.course = "Выбери курс.";
   if (!/^[А-ЯЁA-Z]{2,10}-\d{1,3}-\d{2}$/.test(group)) errors.group = "Пример группы — ИКБО-12-23.";

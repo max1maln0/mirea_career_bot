@@ -1,5 +1,6 @@
 import json
 import re
+from datetime import date, timedelta
 from importlib.resources import files
 
 from pydantic import ValidationInfo
@@ -7,6 +8,7 @@ from pydantic import ValidationInfo
 OPTIONS = json.loads(files("mirea_career.contracts").joinpath("options.json").read_text(encoding="utf-8"))
 CHOICES = {"course": "courses", "institute": "institutes", "topic": "topics"}
 MESSAGES = {
+    "consent": "Подтверди согласие на обработку персональных данных.",
     "fullName": "Укажи фамилию и имя буквами. Отчество добавь, если оно есть.",
     "email": "Укажи адрес почты, например student@example.org.",
     "phone": "Укажи номер из 10 цифр с кодом +7, 8 или без кода.",
@@ -18,10 +20,22 @@ MESSAGES = {
     "format": "Выбери формат встречи.",
     "comment": "Опиши вопрос для темы «Другое». Максимум 1000 символов.",
     "appointment": "Проверь дату, время и место встречи.",
-    "intervals": "Выбери от одного до трёх будущих интервалов без пересечений.",
+    "intervals": "Выбери от одного до трёх будущих интервалов в рабочие дни без пересечений.",
 }
 EMAIL_LOCAL = re.compile(r"[a-zA-Z0-9!#$%&'*+/=?^_\x60{|}~.-]{1,64}")
 DOMAIN_PART = re.compile(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?")
+
+
+def bookable(day: date) -> bool:
+    return (day.weekday() < 5 and day.isoformat()[5:] not in OPTIONS["holidays"]
+            and day.isoformat() not in OPTIONS["daysOff"])
+
+
+def next_bookable(day: date) -> date:
+    day += timedelta(days=1)
+    while not bookable(day):
+        day += timedelta(days=1)
+    return day
 
 
 def valid_email(value: str) -> bool:
@@ -40,10 +54,13 @@ def validate_student_field(value: str, info: ValidationInfo) -> str:
     if field in CHOICES:
         valid = value in OPTIONS[CHOICES[field]]
     elif field == "phone":
-        digits = re.sub(r"[^0-9]", "", value)
-        valid = (re.fullmatch(r"(?:(?:\+?7|8)[ -]?)?(?:\([0-9]{3}\)|[0-9]{3})[ -]?[0-9]{3}[ -]?[0-9]{2}[ -]?[0-9]{2}", value)
-                 and digits[-10] != "0" and len(set(digits[-10:])) > 1)
-        value = "+7" + digits[-10:]
+        compact = re.sub(r"[ \u00a0\u202f\u2010-\u2014\u2212-]", "", value)
+        match = re.fullmatch(r"(?:\+?7|8)?(\([0-9]{3}\)|[0-9]{3})([0-9]{7})", compact)
+        if not match:
+            raise ValueError(MESSAGES[field])
+        digits = match[1].strip("()") + match[2]
+        valid = digits[0] != "0" and len(set(digits)) > 1
+        value = "+7" + digits
     elif field == "email":
         valid = valid_email(value)
     elif field == "fullName":

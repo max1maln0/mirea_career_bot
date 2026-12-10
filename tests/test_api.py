@@ -35,6 +35,19 @@ class ApiTests(AioHTTPTestCase):
         self.assertEqual(response.status, status, data)
         return data
 
+    async def test_booking_rules(self):
+        for consent in (False, 1, "true", None):
+            await self.call({**self.body, "consent": consent}, status=422)
+        await self.call({k: v for k, v in self.body.items() if k != "consent"}, status=422)
+        for day in ("2030-01-01", "2030-01-12", "2030-01-13"):
+            await self.call({**self.body, "intervals": [{**SLOT, "date": day}]}, status=422)
+        item = await self.call({**self.body, "phone": "+7 (999) 123‑45‑67", "institute": "ИРИП"})
+        self.assertEqual(item["phone"], "+79991234567")
+        self.assertNotIn("_consent", item)
+        await self.call({"action": "offer", "version": 1, "appointment": {**MEETING, "date": "2030-05-09"}},
+                        user=9, staff=True, status=422)
+        await self.call({"action": "times", "version": 1, "intervals": [{**SLOT, "date": "2030-05-09"}]}, status=422)
+
     async def test_permissions(self):
         for raw in ("", signed(1) + "x", signed(1, 4000), signed(1, -600)):
             await self.call(auth=raw, status=401)
@@ -100,7 +113,7 @@ class ApiTests(AioHTTPTestCase):
             "fullName": [" ", "12345", "Иван", "Алексей 123", "Иванов -"],
             "phone": ["+70000000000", "123", "abcdef", "+8 999 111 22 33", "((9991234567"],
             "email": ["a@b", "..@example.org", "a@domain..ru", "a@-test.ru", "a@b@c.ru"],
-            "institute": ["", "левый институт"],
+            "institute": ["", "левый институт", "ИПТИП", "ИРИ"],
             "course": ["0 курс", "42"],
             "direction": ["*", "12.23", "123456", "09.03.03 <script>"],
             "group": ["42", "группа", "ИКБО-12", "XX--00"],

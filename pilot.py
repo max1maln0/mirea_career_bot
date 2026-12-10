@@ -6,7 +6,7 @@ import re
 import shutil
 from contextlib import AsyncExitStack
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -18,6 +18,7 @@ from mirea_career.bot.__main__ import run_bot
 from mirea_career.config import Settings
 from mirea_career.consultations.models import MOSCOW, Request
 from mirea_career.consultations.repository import ConsultationRepository
+from mirea_career.consultations.validation import next_bookable
 
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
@@ -30,9 +31,10 @@ def add_example(repo):
     if repo.list(0, False):
         return
     today = datetime.now(MOSCOW).date()
-    days = [today + timedelta(days=i) for i in range(1, 6) if (today + timedelta(days=i)).weekday() < 5]
+    first = next_bookable(today)
+    days = [first, next_bookable(first)]
     repo.create(0, Request.model_validate({
-        "id": str(uuid4()), "fullName": "Тестова Анна", "phone": "+79991234567",
+        "id": str(uuid4()), "consent": True, "fullName": "Тестова Анна", "phone": "+79991234567",
         "email": "student@example.org", "institute": "ИИТ", "group": "ИКБО-12-25",
         "course": "2 курс", "direction": "09.03.03 Прикладная информатика",
         "topic": "Поиск стажировки", "format": "any",

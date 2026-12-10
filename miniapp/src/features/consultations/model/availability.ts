@@ -1,3 +1,10 @@
+import { daysOff, holidays } from "@contracts/options.json";
+
+export function bookable(date: string) {
+  const day = new Date(date + "T00:00:00Z").getUTCDay();
+  return day >= 1 && day <= 5 && !holidays.includes(date.slice(5)) && !daysOff.includes(date);
+}
+
 export type Availability = {
   date: string;
   from: string;
@@ -41,6 +48,7 @@ export function intervalLabel({ date, from, to }: Availability): string {
 
 export function intervalError(interval: Availability, existing: Availability[]): string | undefined {
   const now = moscowNow();
+  if (!bookable(interval.date)) return "Выбери будний день без праздников и перенесённых выходных.";
   if (!interval.from || !interval.to) return "Укажи время начала и конца.";
   if (interval.date < now.date || (interval.date === now.date && interval.from <= now.time)) {
     return "Выбери время, которое ещё не прошло.";

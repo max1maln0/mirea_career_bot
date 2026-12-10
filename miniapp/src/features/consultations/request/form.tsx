@@ -11,7 +11,8 @@ import { FormError } from "../api/client";
 import { useStudentConsultations } from "../model/provider";
 import { courses, directions, institutes, topics } from "./options";
 
-import { readRequest, validateRequest, type Errors } from "./validation";
+import { office } from "@contracts/options.json";
+import { normalizePhone, readRequest, validateRequest, type Errors } from "./validation";
 
 const inputClass = "aria-invalid:border-red-600 aria-invalid:bg-red-50 min-h-12 min-w-0 w-full rounded-xl border border-line bg-canvas px-3 text-base text-ink placeholder:text-muted";
 const primaryButton = "flex min-h-14 w-full items-center justify-center rounded-2xl bg-brand px-4 font-semibold text-white hover:bg-brand-deep";
@@ -48,6 +49,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 export function RequestForm() {
   const [intervals, setIntervals] = useState<Availability[]>([]);
   const [errors, setErrors] = useState<Errors>({});
+  const [showOffice, setShowOffice] = useState(false);
   const [customTopic, setCustomTopic] = useState(false);
   const router = useRouter();
   const { createRequest, busy, demo } = useStudentConsultations();
@@ -63,6 +65,7 @@ export function RequestForm() {
   function updateField(form: HTMLFormElement, name: string, blur = false) {
     if (!name || review) return;
     const key = name as keyof NewConsultation;
+    if (name === "format") setShowOffice(new FormData(form).get("format") !== "online");
     if (!blur && !errors[key] && key !== "topic") return;
     const data = readRequest(form, intervals);
     const next = validateRequest(data);
@@ -92,7 +95,7 @@ export function RequestForm() {
     if (Object.keys(next).length) return showErrors(next);
     if (!review) {
       setErrors({});
-      setReview({ ...data, id: crypto.randomUUID(), phone: "+7" + data.phone.replace(/\D/g, "").slice(-10) });
+      setReview({ ...data, id: crypto.randomUUID(), phone: normalizePhone(data.phone)! });
       window.scrollTo(0, 0);
       return;
     }
@@ -145,7 +148,11 @@ export function RequestForm() {
             </Field>
             <Field name="phone" error={errors.phone} label="Телефон">
               <input className={inputClass} {...field("phone")} type="tel" autoComplete="tel"
-                placeholder="+7 (___) ___-__-__" maxLength={24} required
+                placeholder="+7 (999) 123-45-67" inputMode="tel" required
+                onBlur={(event) => {
+                  const number = normalizePhone(event.currentTarget.value);
+                  if (number) event.currentTarget.value = number;
+                }}
               />
             </Field>
             <Field name="institute" error={errors.institute} label="Институт">
@@ -190,6 +197,7 @@ export function RequestForm() {
                   </label>
                 ))}
               </div>
+              {showOffice && <p className="mt-2 text-sm text-muted">Очно · {office}</p>}
               {errors.format && <p role="alert" className="text-sm text-red-800">{errors.format}</p>}
             </fieldset>
             <Field name="comment" error={errors.comment} label={customTopic ? "Какой вопрос хочешь обсудить?" : "Комментарий (необязательно)"}>
@@ -198,7 +206,7 @@ export function RequestForm() {
             </Field>
           </Section>
 
-          <div id="availability-section" tabIndex={-1} className="scroll-mt-4">
+          <div aria-invalid={!!errors.intervals} id="availability-section" tabIndex={-1} className="scroll-mt-4">
             <Section title="Когда тебе удобно?">
               <p className="text-sm leading-relaxed text-muted">
                 Укажи до трёх интервалов по московскому времени. Консультант подтвердит встречу или предложит другой вариант.
@@ -208,11 +216,28 @@ export function RequestForm() {
             </Section>
           </div>
 
+          <section className="space-y-3 rounded-3xl border border-line bg-surface p-4 text-sm leading-relaxed">
+            <details>
+              <summary className="cursor-pointer font-semibold text-brand-deep">Согласие на обработку персональных данных</summary>
+              <p className="mt-2 text-muted">
+                Я разрешаю РТУ МИРЭА собирать, хранить, уточнять и использовать мой Telegram ID,
+                ФИО, контакты, сведения об обучении и данные заявки, чтобы Центр карьеры мог
+                связаться со мной, согласовать и провести консультацию.
+                Для отзыва согласия можно написать на <a href="mailto:career@mirea.ru" className="underline">career@mirea.ru</a>.
+              </p>
+            </details>
+            <label className="flex cursor-pointer items-start gap-3 py-1">
+              <input type="checkbox" {...field("consent")} required className="mt-0.5 size-5 shrink-0 accent-brand" />
+              Я даю согласие на обработку персональных данных
+            </label>
+            {errors.consent && <p id="consent-error" role="alert" className="text-red-800">{errors.consent}</p>}
+          </section>
         </fieldset>
         {review && (
           <div className="space-y-4 wrap-anywhere">
             <Section title={review.topic}>
               <p className="font-semibold text-brand-deep">{formatLabels[review.format]} · Время московское</p>
+              {review.format !== "online" && <p className="text-sm">Очно · {office}</p>}
               <ul className="grid gap-2">
                 {intervals.map((slot) => <li key={slot.date + slot.from} className="rounded-xl bg-brand-soft p-3 font-semibold">{intervalLabel(slot)}</li>)}
               </ul>

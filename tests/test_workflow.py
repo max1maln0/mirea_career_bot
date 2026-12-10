@@ -1,5 +1,8 @@
 import unittest
-from datetime import date, timedelta
+from datetime import date
+
+from tests.fixtures import SLOT
+from mirea_career.consultations.validation import OPTIONS, bookable
 
 from mirea_career.consultations.errors import Problem
 from mirea_career.consultations.models import Change
@@ -8,13 +11,18 @@ from mirea_career.consultations.workflow import transition
 
 class WorkflowTests(unittest.TestCase):
     def setUp(self):
-        day = str(date.today() + timedelta(days=2))
+        day = SLOT["date"]
         self.slot = {"date": day, "from": "10:00", "to": "11:00"}
         self.item = {
             "_owner": 1, "version": 1, "status": "in_review",
             "format": "online", "intervals": [self.slot],
         }
         self.meeting = {**self.slot, "format": "online", "location": "https://example.org/call"}
+
+    def test_calendar(self):
+        for day in ("2026-12-31", "2027-01-08", "2027-02-20", "2027-02-22", "2027-06-14", "2027-11-05"):
+            self.assertFalse(bookable(date.fromisoformat(day)))
+        self.assertTrue(bookable(date(2027, 1, 11)))
 
     def test_change_of_format_requires_consent(self):
         appointment = {**self.slot, "format": "in_person", "location": "Тестовый кабинет"}
@@ -27,7 +35,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(pending["status"], "needs_reply")
         self.assertEqual(self.item["status"], "in_review")
         accepted = transition(pending, Change(version=2, action="accept"), 1, False, [])
-        self.assertEqual(accepted["meeting"], appointment)
+        self.assertEqual(accepted["meeting"], {**appointment, "location": OPTIONS["office"]})
         self.assertEqual(accepted["_meeting"], 9)
         self.assertNotIn("meeting", pending)
 

@@ -3,12 +3,13 @@ import hashlib
 import hmac
 import json
 import time
-from datetime import date, timedelta
+from datetime import date
+from mirea_career.consultations.validation import next_bookable
 from urllib.parse import urlencode
 from uuid import uuid4
 
 TOKEN = uuid4().hex
-SLOT = {"date": str(date.today() + timedelta(days=3)), "from": "10:00", "to": "11:00"}
+SLOT = {"date": str(next_bookable(date.today())), "from": "10:00", "to": "11:00"}
 MEETING = {**SLOT, "format": "online", "location": "https://example.org/meet"}
 
 
@@ -25,7 +26,7 @@ def signed(user, age=0):
 
 def sample_request():
     return {
-        "id": str(uuid4()),
+        "id": str(uuid4()), "consent": True,
         "fullName": "Test Student",
         "email": "student@example.org",
         "phone": "+79991234567",

@@ -2,7 +2,7 @@
 
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { intervalError, moscowNow, readableDate, type Availability } from "../model/availability";
+import { bookable, intervalError, moscowNow, readableDate, type Availability } from "../model/availability";
 
 const weekdays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 const monthLabel = new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -96,7 +96,7 @@ export function AvailabilityDialog({ initial, existing, onSave, onClose }: Avail
                 const value = new Date(Date.UTC(year, monthIndex, day)).toISOString().slice(0, 10);
                 const selected = value === date;
                 return (
-                  <button key={value} type="button" disabled={value < today} aria-pressed={selected}
+                  <button key={value} type="button" disabled={value < today || !bookable(value)} aria-pressed={selected}
                     aria-current={value === today ? "date" : undefined}
                     aria-label={longDate.format(new Date(value + "T00:00:00Z"))}
                     onClick={() => { setDate(value); setError(undefined); }}
@@ -107,8 +107,9 @@ export function AvailabilityDialog({ initial, existing, onSave, onClose }: Avail
                 );
               })}
             </div>
-            <button type="button" disabled={!date || date < today} onClick={() => setStep("time")} className={primaryButton}>
-              {date && date >= today ? "Выбрать " + readableDate(date) : "Выбрать дату"}
+            <p className="text-sm text-muted">По выходным и праздникам консультаций нет.</p>
+            <button type="button" disabled={!date || date < today || !bookable(date)} onClick={() => setStep("time")} className={primaryButton}>
+              {date && date >= today && bookable(date) ? "Выбрать " + readableDate(date) : "Выбрать дату"}
             </button>
           </>
         ) : (

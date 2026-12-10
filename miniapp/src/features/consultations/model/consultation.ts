@@ -36,7 +36,7 @@ export type StaffSummary = Pick<Consultation,
   meeting?: Omit<Appointment, "location">;
 };
 
-export type NewConsultation = Omit<Consultation, "version" | "status" | "meeting" | "proposal" | "rescheduleOptions">;
+export type NewConsultation = Omit<Consultation, "version" | "status" | "meeting" | "proposal" | "rescheduleOptions"> & { consent: boolean };
 
 export const statusLabels: Record<ConsultationStatus, string> = {
   needs_reply: "Нужен твой ответ",
