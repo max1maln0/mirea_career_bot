@@ -78,6 +78,24 @@ async def wait_ready(url, process, seconds):
     raise RuntimeError("Сервис завершился до проверки готовности.")
 
 
+async def check_tunnel(url, process, changes):
+    """Probe only the small unauthenticated API response while the UI is loading."""
+    async with ClientSession(timeout=ClientTimeout(total=12)) as http:
+        for attempt in range(3):
+            if process.returncode is not None or not changes.empty():
+                return
+            try:
+                async with http.get(url + "/api/consultations", headers={"X-Mini-App": "1"},
+                                    allow_redirects=False) as response:
+                    if response.status == 401 and response.content_type == "application/json":
+                        return
+            except (ClientError, TimeoutError):
+                pass
+            if attempt < 2:
+                await asyncio.sleep(2)
+    raise RuntimeError("Туннель не ответил на три проверки.")
+
+
 async def ssh_tunnel(binary, stack):
     tunnel = await asyncio.create_subprocess_exec(
         binary, "-F", "none", "-T", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
@@ -181,13 +199,15 @@ class PilotLink:
                 async with AsyncExitStack() as stack:
                     url, tunnel, changes = await ssh_tunnel(binary, stack)
                     while url:
-                        await wait_ready(url, tunnel, 15 if not self.url else 7)
-                        if url != self.url:
+                        if url == self.url:
+                            await check_tunnel(url, tunnel, changes)
+                        else:
+                            await wait_ready(url, tunnel, 30)
                             self.url = url
                             self.changed.set()
                             print(f"HTTPS {url} | Telegram https://t.me/{username} /start", flush=True)
                         try:
-                            updated = await asyncio.wait_for(changes.get(), timeout=12)
+                            updated = await asyncio.wait_for(changes.get(), timeout=20)
                         except TimeoutError:
                             continue
                         if updated != url:
