@@ -1,3 +1,4 @@
+import hashlib
 import json
 import sqlite3
 import time
@@ -20,6 +21,10 @@ class ConsultationRepository:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS consultations (
                     id TEXT PRIMARY KEY, owner INTEGER NOT NULL, payload TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS resumes (
+                    request_id TEXT PRIMARY KEY REFERENCES consultations(id) ON DELETE CASCADE,
+                    content BLOB NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS link_outbox (
                     id INTEGER PRIMARY KEY AUTOINCREMENT, request_id TEXT NOT NULL,
@@ -54,8 +59,18 @@ class ConsultationRepository:
             item = json.loads(row[0])
             return {**public(item), "staffNote": item.get("_note", "")}
 
-    def create(self, user: int, request: Request):
+    def resume(self, user: int, staff: bool, key: str):
+        with closing(sqlite3.connect(self.path)) as db:
+            row = db.execute("""SELECT r.content FROM resumes r JOIN consultations c ON c.id=r.request_id
+                                WHERE c.id=? AND (c.owner=? OR ?)""", (key, user, staff)).fetchone()
+            if not row:
+                raise Problem(404, "Резюме не найдено.")
+            return row[0]
+
+    def create(self, user: int, request: Request, resume: bytes | None = None):
         item = request.model_dump(mode="json", by_alias=True)
+        if resume is not None:
+            item.update(hasResume=True, _resumeHash=hashlib.sha256(resume).hexdigest())
         item.pop("consent")  # Request requires an explicit true value.
         item.update(status="in_review", version=1, _owner=user)
         with closing(sqlite3.connect(self.path)) as db, db:
@@ -75,6 +90,8 @@ class ConsultationRepository:
                 raise Problem(429, "Слишком много заявок. Попробуйте через 10 минут.")
             db.execute("INSERT INTO recent_requests VALUES (?, ?)", (user, now))
             db.execute("INSERT INTO consultations VALUES (?, ?, ?)", (item["id"], user, json.dumps(item)))
+            if resume is not None:
+                db.execute("INSERT INTO resumes VALUES (?, ?)", (item["id"], resume))
         return public(item)
 
     def change(self, user: int, staff: bool, key: str, change: Change):

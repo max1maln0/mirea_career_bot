@@ -18,6 +18,7 @@ from mirea_career.cabinet import Cabinet, ProfileEdit, Vacancy
 from mirea_career.consultations.errors import Problem
 from mirea_career.consultations.models import Change, Request
 from mirea_career.consultations.repository import ConsultationRepository
+from mirea_career.consultations.resume import MAX_BODY, decode_resume
 from mirea_career.consultations.validation import MESSAGES
 from mirea_career.notifications import enable_notifications
 
@@ -43,7 +44,7 @@ async def read_json(req):
         raise Problem(413, "Слишком большой запрос.")
     if req.content_type != "application/json" or (req.charset or "utf-8").lower() != "utf-8":
         raise Problem(415, "Ожидается JSON в кодировке UTF-8.")
-    async with asyncio.timeout(30 if req.path == "/events" else 8):
+    async with asyncio.timeout(30 if req.path in ("/events", "/resume") else 8):
         raw = await req.read()
     body = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
                       parse_constant=reject_constant)
@@ -69,6 +70,8 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
     events = Events(store.path)
     cabinet = Cabinet(store.path)
     exports = RequestLimit(5)
+    uploads = RequestLimit(12)
+    parsing = asyncio.Semaphore(2)
     reads = RequestLimit(120)
     writes = RequestLimit(60)
 
@@ -97,6 +100,27 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
             key = keys[0] if keys else None
             if len(keys) > 1 or (key is not None and str(UUID(key)) != key):
                 raise Problem(400, "Некорректный номер заявки.")
+            if req.path == "/resume":
+                if req.method == "GET":
+                    if not key:
+                        raise Problem(400, "Укажите заявку.")
+                    content = await asyncio.to_thread(store.resume, user, staff, key)
+                    return web.Response(body=content, content_type="application/pdf", headers={
+                        "Content-Disposition": 'attachment; filename="resume.pdf"',
+                        "Content-Security-Policy": "sandbox",
+                    })
+                if staff or key:
+                    raise Problem(403, "Прикрепить резюме можно только при подаче заявки.")
+                uploads.check(user)
+                async with parsing:
+                    body = await read_json(req.clone(client_max_size=MAX_BODY))
+                    if not isinstance(body, dict):
+                        raise Problem(400, "Некорректный запрос.")
+                    encoded = body.pop("resume", None)
+                    request = Request.model_validate(body)
+                    pdf = await asyncio.to_thread(decode_resume, encoded)
+                    result = await asyncio.to_thread(store.create, user, request, pdf)
+                return web.json_response(result)
             if req.path == "/vacancies":
                 if not staff:
                     raise Problem(403, "Доступ только для сотрудников.")
@@ -207,6 +231,8 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                           handler_args={"auto_decompress": False})
     if notify and not demo:
         enable_notifications(app, store, token)
+    app.router.add_post("/resume", handle)
+    app.router.add_get("/resume", handle, allow_head=False)
     app.router.add_post("/profile", handle)
     app.router.add_get("/vacancies", handle, allow_head=False)
     app.router.add_post("/vacancies", handle)

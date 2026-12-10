@@ -4,7 +4,7 @@ function reject(status: number, error: string) {
   return Response.json({ error }, { status, headers: { "Cache-Control": "private, no-store" } });
 }
 
-export async function forward(request: NextRequest, resource: "events" | "consultations" | "archive" | "profile" | "vacancies") {
+export async function forward(request: NextRequest, resource: "events" | "consultations" | "archive" | "profile" | "vacancies" | "resume") {
   const host = request.headers.get("host") ?? "";
   const init = request.headers.get("x-telegram-init-data") ?? "";
   const demo = process.env.NODE_ENV === "development" && !init &&
@@ -21,7 +21,8 @@ export async function forward(request: NextRequest, resource: "events" | "consul
     return reject(401, "Откройте приложение через Telegram.");
   }
   if (request.headers.has("content-encoding")) return reject(415, "Сжатие запросов не поддерживается.");
-  const maxSize = resource === "events" ? 1450000 : 32768;
+  const resumeLimit = 4 * Math.ceil(5 * 1024 * 1024 / 3) + 32768;
+  const maxSize = resource === "resume" ? resumeLimit : resource === "events" ? 1450000 : 32768;
   if (Number(request.headers.get("content-length")) > maxSize) return reject(413, "Слишком большой запрос.");
   if (request.method === "POST" && request.headers.get("content-type")?.split(";")[0] !== "application/json") {
     return reject(415, "Ожидается JSON.");
@@ -44,9 +45,12 @@ export async function forward(request: NextRequest, resource: "events" | "consul
     });
     const type = response.headers.get("content-type") ?? "";
     if (response.ok && ((resource === "archive" && type === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") ||
+        (resource === "resume" && type === "application/pdf") ||
         (resource === "events" && type === "image/webp"))) {
       return new Response(response.body, { headers: {
         "Content-Type": type, "Cache-Control": "private, no-store",
+        ...(resource === "resume" ? { "Content-Disposition": "attachment; filename=resume.pdf",
+          "Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff" } : {}),
         ...(resource === "archive" ? { "Content-Disposition": "attachment; filename=consultations.xlsx" } : {}),
       } });
     }

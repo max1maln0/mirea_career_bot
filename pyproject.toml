@@ -15,6 +15,7 @@ dependencies = [
     "python-dotenv>=1.0,<2",
     "XlsxWriter>=3.2.5,<4",
     "Pillow>=12.2,<14",
+    "pikepdf>=10.18.4,<11",
 ]
 
 [tool.setuptools.packages.find]
