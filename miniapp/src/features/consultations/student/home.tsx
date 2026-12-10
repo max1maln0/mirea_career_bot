@@ -2,12 +2,12 @@
 
 import { CalendarPlus, GraduationCap } from "lucide-react";
 import Link from "next/link";
-import { ConsultationList, ConsultationTicket } from "./consultation-cards";
-import { isPastMeeting, sortConsultations } from "./consultation";
-import { useConsultations } from "./consultation-store";
+import { ConsultationList, ConsultationTicket } from "../ui/consultation-cards";
+import { isPastMeeting, sortConsultations } from "../model/consultation";
+import { useStudentConsultations } from "../model/provider";
 
 export function HomeScreen() {
-  const { consultations, ready, demo } = useConsultations();
+  const { consultations, demo } = useStudentConsultations();
   const active = sortConsultations(consultations.filter((item) => item.status !== "cancelled" && !isPastMeeting(item)));
   const featured = active.find((item) => item.status === "needs_reply")
     ?? active.find((item) => item.status === "scheduled");
@@ -47,7 +47,7 @@ export function HomeScreen() {
         {active.length ? "Новая заявка" : "Подать заявку"}
       </Link>
 
-      {!ready ? <p role="status" className="text-muted">Загружаем консультации…</p> : rest.length > 0 ? (
+      {rest.length > 0 ? (
         <section aria-labelledby="consultations-heading" className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 id="consultations-heading" className="text-xl font-semibold tracking-tight">Мои консультации</h2>

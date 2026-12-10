@@ -23,6 +23,9 @@
     "paths": {
       "@/*": [
         "./src/*"
+      ],
+      "@contracts/*": [
+        "../src/mirea_career/contracts/*"
       ]
     },
     "allowJs": true,

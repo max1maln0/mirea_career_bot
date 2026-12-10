@@ -1,0 +1,101 @@
+"use client";
+
+import { ChevronRight, Search } from "lucide-react";
+import { useState } from "react";
+import { intervalLabel } from "../model/availability";
+import { type Consultation, type StaffSummary } from "../model/consultation";
+import { useStaffConsultations } from "../model/provider";
+
+import { StaffDetail } from "./detail";
+import { button, panel } from "./styles";
+
+const groups = ["В работу", "Ждём ответ", "Встречи", "Отмены"];
+
+function group(item: StaffSummary) {
+  if (item.status === "cancelled") return 3;
+  if (item.proposal) return 1;
+  if (item.rescheduleOptions) return 0;
+  return item.meeting ? 2 : 0;
+}
+
+export function StaffScreen() {
+  const { consultations, demo, openStaffRequest } = useStaffConsultations();
+  const [filter, setFilter] = useState(0);
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<Consultation>();
+  const [opening, setOpening] = useState("");
+  const current = consultations.find((item) => item.id === selected?.id);
+  const items = consultations.filter((item) => group(item) === filter &&
+    [item.fullName, item.group, item.topic].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
+
+  function close() {
+    setSelected(undefined);
+    window.scrollTo(0, 0);
+  }
+
+  async function open(id: string) {
+    setOpening(id);
+    const data = await openStaffRequest(id);
+    setOpening("");
+    if (data) {
+      setSelected(data);
+      window.scrollTo(0, 0);
+    }
+  }
+
+  if (selected && current) {
+    if (current.version > selected.version) return (
+      <main className={panel}>
+        <p role="status">Данные заявки изменились. Проверьте новую версию перед ответом.</p>
+        <button className={button} disabled={!!opening} onClick={() => void open(selected.id)}>Обновить заявку</button>
+        <button className="min-h-11 w-full" onClick={close}>К заявкам</button>
+      </main>
+    );
+    return <StaffDetail key={selected.id + selected.version} item={selected} close={close} />;
+  }
+  return (
+    <main className="space-y-5">
+      <header>
+        <p className="mb-1 text-sm font-semibold text-brand">Кабинет сотрудника{demo && " · Тест"}</p>
+        <h1 className="text-4xl font-bold tracking-tight">Заявки студентов</h1>
+      </header>
+      <div className="grid grid-cols-2 gap-2">
+        {groups.map((label, index) => (
+          <button key={label} aria-pressed={index === filter} onClick={() => setFilter(index)}
+            className={"flex min-h-12 items-center justify-between rounded-2xl px-3 text-sm font-semibold " +
+              (index === filter ? "bg-brand text-white" : "border border-line bg-surface text-muted")}>
+            {label}<span>{consultations.filter((item) => group(item) === index).length}</span>
+          </button>
+        ))}
+      </div>
+      <label className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 text-muted">
+        <Search size={18} />
+        <input type="search" aria-label="Поиск заявок" placeholder="ФИО, группа или тема" value={search}
+          onChange={(event) => setSearch(event.target.value)} className="min-h-12 min-w-0 grow text-ink"/>
+      </label>
+      {!items.length ? (
+        <p className="rounded-xl border border-dashed border-line p-5 text-muted">{search ? "Ничего не найдено" : "Здесь пока нет заявок"}</p>
+      ) : (
+        <ul className="space-y-3">
+          {items.map((item) => {
+            const next = item.proposal ?? item.rescheduleOptions?.[0] ?? item.meeting ?? item.intervals[0];
+            return (
+              <li key={item.id}>
+                <button disabled={!!opening} aria-busy={opening === item.id} onClick={() => void open(item.id)}
+                  className="flex w-full items-center gap-2 rounded-2xl border border-line bg-surface p-4 text-left hover:border-brand">
+                  <span className="min-w-0 grow space-y-1 wrap-anywhere">
+                    <span className="block text-sm text-muted">{item.fullName} · {item.group}</span>
+                    <strong className="block">{item.topic}</strong>
+                    {item.rescheduleOptions && <span className="block text-sm font-semibold text-attention">Запрошен перенос</span>}
+                    <span className="block text-sm text-brand">{intervalLabel(next)}</span>
+                  </span>
+                  <ChevronRight size={18} className="shrink-0 text-muted" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </main>
+  );
+}

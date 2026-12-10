@@ -2,7 +2,7 @@ import Script from "next/script";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { BottomNav } from "@/components/bottom-nav";
-import { ConsultationProvider } from "@/features/consultations/consultation-store";
+import { ConsultationProvider } from "@/features/consultations/model/provider";
 import "./globals.css";
 
 export const metadata: Metadata = {

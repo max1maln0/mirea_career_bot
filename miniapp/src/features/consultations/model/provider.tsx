@@ -2,63 +2,34 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import type { Errors } from "./request-validation";
+import { AccessError, api, FormError } from "../api/client";
 import type { Availability } from "./availability";
-import type { Appointment, Consultation, NewConsultation } from "./consultation";
+import type { Appointment, Consultation, NewConsultation, StaffSummary } from "./consultation";
 
-type Inbox = { items: Consultation[]; role: "student" | "staff"; demo: boolean };
-type Action = { action: "cancel" | "accept" }
-  | { action: "times"; intervals: Availability[] }
-  | { action: "confirm" | "offer"; appointment: Appointment };
+type Inbox = { demo: boolean } & (
+  | { role: "student"; items: Consultation[] }
+  | { role: "staff"; items: StaffSummary[] }
+);
 
-type ConsultationStore = {
-  consultations: Consultation[];
-  ready: boolean;
-  demo: boolean;
-  busy: boolean;
-  openStaffRequest: (id: string) => Promise<Consultation | undefined>;
-  createRequest: (request: NewConsultation) => Promise<Consultation | undefined>;
-  change: (item: Consultation, action: Action) => Promise<boolean>;
-};
+type StudentAction = { action: "cancel" | "accept" } | { action: "times"; intervals: Availability[] };
+type StaffAction = { action: "cancel" } | { action: "confirm" | "offer"; appointment: Appointment };
 
-declare global {
-  interface Window {
-    Telegram?: { WebApp?: { initData: string; ready: () => void } };
-  }
-}
+type StoreValue = { demo: boolean; busy: boolean } & (
+  | {
+      role: "student";
+      consultations: Consultation[];
+      createRequest: (request: NewConsultation) => Promise<Consultation | undefined>;
+      change: (item: Consultation, action: StudentAction) => Promise<boolean>;
+    }
+  | {
+      role: "staff";
+      consultations: StaffSummary[];
+      openStaffRequest: (id: string) => Promise<Consultation | undefined>;
+      change: (item: Consultation, action: StaffAction) => Promise<boolean>;
+    }
+);
 
-const Store = createContext<ConsultationStore | null>(null);
-
-class AccessError extends Error {}
-
-export class FormError extends Error {
-  constructor(public fields: Errors) {
-    super("Проверь данные заявки.");
-  }
-}
-
-async function api<T>(staff?: boolean, body?: unknown, id?: string): Promise<T> {
-  const query = new URLSearchParams();
-  if (staff !== undefined) query.set("staff", staff ? "1" : "0");
-  if (id) query.set("id", id);
-  const response = await fetch("/api/consultations?" + query, {
-    method: body ? "POST" : "GET",
-    headers: {
-      "X-Mini-App": "1",
-      "X-Telegram-Init-Data": window.Telegram?.WebApp?.initData ?? "",
-      "Content-Type": "application/json",
-    },
-    body: body ? JSON.stringify(body) : undefined,
-    cache: "no-store",
-  });
-  const data = await response.json();
-  if (response.status === 401 || response.status === 403) throw new AccessError(data.error);
-  if (response.status === 422 && !id && data.fields && Object.keys(data.fields).length) {
-    throw new FormError(data.fields);
-  }
-  if (!response.ok) throw new Error(data.error);
-  return data;
-}
+const Store = createContext<StoreValue | null>(null);
 
 export function ConsultationProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -103,17 +74,22 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
     };
   }, [load]);
 
-  async function save(body: unknown, id?: string) {
+  async function save<T extends StaffSummary>(send: () => Promise<T>) {
     if (saving.current) return;
     saving.current = true;
     generation.current++;
     setBusy(true);
     setError("");
     try {
-      const item = await api<Consultation>(staff, body, id);
-      setInbox((prev) => prev && ({
-        ...prev, items: [item, ...prev.items.filter((entry) => entry.id !== item.id)],
-      }));
+      const item = await send();
+      setInbox((prev) => {
+        if (!prev) return prev;
+        if (prev.role === "staff") {
+          return { ...prev, items: [item, ...prev.items.filter((entry) => entry.id !== item.id)] };
+        }
+        if (!isFullRequest(item)) return prev;
+        return { ...prev, items: [item, ...prev.items.filter((entry) => entry.id !== item.id)] };
+      });
       return item;
     } catch (e) {
       if (e instanceof FormError) throw e;
@@ -143,26 +119,33 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
     );
   }
 
+  const common = { busy, demo: inbox.demo };
+  const value: StoreValue = inbox.role === "student" ? {
+    ...common, role: "student", consultations: inbox.items,
+    createRequest: (request) => save(() => api<Consultation>(false, request)),
+    change: async (item, action) => !!await save(() =>
+      api<Consultation>(false, { ...action, version: item.version }, item.id)),
+  } : {
+    ...common, role: "staff", consultations: inbox.items,
+    openStaffRequest: async (id) => {
+      try {
+        return await api<Consultation>(true, undefined, id);
+      } catch (e) {
+        if (e instanceof AccessError) setInbox(undefined);
+        setError(message(e));
+      }
+    },
+    change: async (item, action) => !!await save(() =>
+      api<StaffSummary>(true, { ...action, version: item.version }, item.id)),
+  };
+
   return (
-    <Store.Provider value={{
-      consultations: inbox?.items ?? [], ready: !!inbox, busy,
-      demo: inbox.demo,
-      openStaffRequest: async (id) => {
-        try {
-          return await api<Consultation>(true, undefined, id);
-        } catch (e) {
-          if (e instanceof AccessError) setInbox(undefined);
-          setError(message(e));
-        }
-      },
-      createRequest: (request) => save(request),
-      change: async (item, action) => !!await save({ ...action, version: item.version }, item.id),
-    }}>
+    <Store.Provider value={value}>
       {(loadError || error) && (
         <div className="fixed inset-x-3 top-3 z-40 mx-auto max-w-md rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900 shadow-md" role="alert">
           {loadError || error}
           <button className="ml-3 min-h-10 font-semibold underline" onClick={() => void load()}>Обновить</button>
-          {inbox && !loadError && <button className="ml-3 min-h-10" onClick={() => setError("")}>Закрыть</button>}
+          {!loadError && <button className="ml-3 min-h-10" onClick={() => setError("")}>Закрыть</button>}
         </div>
       )}
       {children}
@@ -175,8 +158,18 @@ function message(error: unknown) {
     ? error.message : "Не удалось связаться с сервером. Проверьте соединение.";
 }
 
-export function useConsultations() {
+function isFullRequest(item: StaffSummary): item is Consultation {
+  return "email" in item;
+}
+
+export function useStudentConsultations() {
   const value = useContext(Store);
-  if (!value) throw new Error("ConsultationProvider is missing.");
+  if (value?.role !== "student") throw new Error("Student view requires a student session.");
+  return value;
+}
+
+export function useStaffConsultations() {
+  const value = useContext(Store);
+  if (value?.role !== "staff") throw new Error("Staff view requires a staff session.");
   return value;
 }

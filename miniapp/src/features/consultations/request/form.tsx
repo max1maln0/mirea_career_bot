@@ -4,13 +4,14 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
-import { AvailabilityFields } from "./availability-fields";
-import { intervalLabel, type Availability } from "./availability";
-import { consultationHref, formatLabels, type ConsultationFormat, type NewConsultation } from "./consultation";
-import { FormError, useConsultations } from "./consultation-store";
-import { courses, directions, institutes, topics } from "./request-options";
+import { AvailabilityFields } from "../ui/availability-fields";
+import { intervalLabel, type Availability } from "../model/availability";
+import { consultationHref, formatLabels, type ConsultationFormat, type NewConsultation } from "../model/consultation";
+import { FormError } from "../api/client";
+import { useStudentConsultations } from "../model/provider";
+import { courses, directions, institutes, topics } from "./options";
 
-import { readRequest, validateRequest, type Errors } from "./request-validation";
+import { readRequest, validateRequest, type Errors } from "./validation";
 
 const inputClass = "aria-invalid:border-red-600 aria-invalid:bg-red-50 min-h-12 min-w-0 w-full rounded-xl border border-line bg-canvas px-3 text-base text-ink placeholder:text-muted";
 const primaryButton = "flex min-h-14 w-full items-center justify-center rounded-2xl bg-brand px-4 font-semibold text-white hover:bg-brand-deep";
@@ -49,7 +50,7 @@ export function RequestForm() {
   const [errors, setErrors] = useState<Errors>({});
   const [customTopic, setCustomTopic] = useState(false);
   const router = useRouter();
-  const { createRequest, ready, busy, demo } = useConsultations();
+  const { createRequest, busy, demo } = useStudentConsultations();
   const [review, setReview] = useState<NewConsultation>();
 
   function field(name: keyof NewConsultation) {
@@ -85,7 +86,7 @@ export function RequestForm() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!ready || busy) return;
+    if (busy) return;
     const data = review ?? readRequest(event.currentTarget, intervals);
     const next = validateRequest(data);
     if (Object.keys(next).length) return showErrors(next);
@@ -230,7 +231,7 @@ export function RequestForm() {
             <p className="text-sm text-muted">Встреча появится в расписании после согласования с консультантом.</p>
           </div>
         )}
-        <button type="submit" disabled={!ready || busy} className={primaryButton}>
+        <button type="submit" disabled={busy} className={primaryButton}>
           {busy ? "Отправляем…" : review ? "Отправить заявку" : "Проверить заявку"}
         </button>
       </form>

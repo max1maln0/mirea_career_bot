@@ -3,7 +3,7 @@
 import { CalendarPlus, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { AvailabilityDialog } from "./availability-dialog";
-import { intervalLabel, maxIntervals, type Availability } from "./availability";
+import { intervalLabel, maxIntervals, type Availability } from "../model/availability";
 
 const intervalAction = "grid size-10 shrink-0 place-items-center rounded-xl text-brand-deep hover:bg-surface";
 

@@ -28,6 +28,14 @@ export type Consultation = {
   rescheduleOptions?: Availability[];
 };
 
+// The staff inbox intentionally excludes contacts, comments and meeting URLs.
+export type StaffSummary = Pick<Consultation,
+  "id" | "version" | "fullName" | "group" | "topic" | "status" | "format" | "intervals" | "rescheduleOptions"
+> & {
+  proposal?: Omit<Appointment, "location">;
+  meeting?: Omit<Appointment, "location">;
+};
+
 export type NewConsultation = Omit<Consultation, "version" | "status" | "meeting" | "proposal" | "rescheduleOptions">;
 
 export const statusLabels: Record<ConsultationStatus, string> = {

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { ConsultationDetail } from "@/features/consultations/consultation-detail";
+import { ConsultationDetail } from "@/features/consultations/student/detail";
 
 export const metadata: Metadata = { title: "Заявка · Карьера РТУ МИРЭА" };
 

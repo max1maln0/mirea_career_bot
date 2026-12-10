@@ -1,1 +1,1 @@
-export { StaffScreen as default } from "@/features/consultations/staff-screen";
+export { StaffScreen as default } from "@/features/consultations/staff/inbox";

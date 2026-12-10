@@ -3,11 +3,11 @@
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { intervalError, intervalLabel, type Availability } from "./availability";
-import { AvailabilityFields } from "./availability-fields";
-import { AppointmentDetails, StatusBadge } from "./consultation-cards";
-import { formatLabels, isPastMeeting } from "./consultation";
-import { useConsultations } from "./consultation-store";
+import { intervalError, intervalLabel, type Availability } from "../model/availability";
+import { AvailabilityFields } from "../ui/availability-fields";
+import { AppointmentDetails, StatusBadge } from "../ui/consultation-cards";
+import { formatLabels, isPastMeeting } from "../model/consultation";
+import { useStudentConsultations } from "../model/provider";
 
 const panel = "space-y-4 rounded-[1.375rem] border border-line bg-surface p-5";
 const primary = "min-h-12 w-full rounded-xl bg-brand px-4 font-semibold text-white hover:bg-brand-deep";
@@ -22,7 +22,7 @@ function TimesList({ times }: { times: Availability[] }) {
 }
 
 export function ConsultationDetail({ id }: { id: string }) {
-  const { consultations, ready, change, busy } = useConsultations();
+  const { consultations, change, busy } = useStudentConsultations();
   const [mode, setMode] = useState<"view" | "change" | "cancel">("view");
   const [times, setTimes] = useState<Availability[]>([]);
   const [error, setError] = useState<string>();
@@ -57,7 +57,7 @@ export function ConsultationDetail({ id }: { id: string }) {
         <ArrowLeft className="size-4" aria-hidden="true" /> Мои консультации
       </Link>
 
-      {!ready ? <p role="status" className="text-muted">Загружаем заявку…</p> : !item ? (
+      {!item ? (
         <section className={panel}>
           <h1 className="text-2xl font-semibold">Заявка не найдена</h1>
           <p className="text-muted">Проверь, что открыл приложение с нужного аккаунта.</p>

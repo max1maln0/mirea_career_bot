@@ -3,7 +3,7 @@ import Link from "next/link";
 import {
   isPastMeeting, consultationDate, consultationHref, formatLabels, primaryInterval, statusLabels,
   type Appointment, type Consultation, type ConsultationStatus,
-} from "./consultation";
+} from "../model/consultation";
 
 const badgeStyles: Record<ConsultationStatus, string> = {
   needs_reply: "bg-attention-soft text-attention",

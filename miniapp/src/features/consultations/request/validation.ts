@@ -1,6 +1,6 @@
-import { courses, institutes, topics } from "./request-options";
-import type { NewConsultation } from "./consultation";
-import { intervalError, maxIntervals, type Availability } from "./availability";
+import { courses, institutes, topics } from "./options";
+import type { NewConsultation } from "../model/consultation";
+import { intervalError, maxIntervals, type Availability } from "../model/availability";
 
 export type Errors = Partial<Record<keyof NewConsultation, string>>;
 
