@@ -216,22 +216,20 @@ export function RequestForm() {
             </Section>
           </div>
 
-          <section className="space-y-3 rounded-3xl border border-line bg-surface p-4 text-sm leading-relaxed">
-            <details>
-              <summary className="cursor-pointer font-semibold text-brand-deep">Согласие на обработку персональных данных</summary>
-              <p className="mt-2 text-muted">
-                Я разрешаю РТУ МИРЭА собирать, хранить, уточнять и использовать мой Telegram ID,
-                ФИО, контакты, сведения об обучении и данные заявки, чтобы Центр карьеры мог
-                связаться со мной, согласовать и провести консультацию.
-                Для отзыва согласия можно написать на <a href="mailto:career@mirea.ru" className="underline">career@mirea.ru</a>.
-              </p>
-            </details>
-            <label className="flex cursor-pointer items-start gap-3 py-1">
-              <input type="checkbox" {...field("consent")} required className="mt-0.5 size-5 shrink-0 accent-brand" />
-              Я даю согласие на обработку персональных данных
-            </label>
+          <div className="space-y-1 text-sm leading-relaxed">
+            <div className="flex items-start gap-3 px-1 py-2">
+              <input type="checkbox" {...field("consent")} required aria-labelledby="consent-label"
+                className="mt-0.5 size-5 shrink-0 cursor-pointer accent-brand" />
+              <span id="consent-label">
+                <label htmlFor="consent" className="cursor-pointer">Даю согласие на </label>
+                <a href="https://www.mirea.ru/docs/256610/" target="_blank" rel="noopener noreferrer"
+                  className="font-medium text-brand-deep underline underline-offset-2">
+                  обработку персональных данных
+                </a>
+              </span>
+            </div>
             {errors.consent && <p id="consent-error" role="alert" className="text-red-800">{errors.consent}</p>}
-          </section>
+          </div>
         </fieldset>
         {review && (
           <div className="space-y-4 wrap-anywhere">
