@@ -9,6 +9,8 @@ description = "Telegram-бот Центра карьеры РТУ МИРЭА"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "aiohttp>=3.12,<4",
+    "pydantic>=2.10,<3",
     "aiogram>=3.26,<4",
     "python-dotenv>=1.0,<2",
 ]
