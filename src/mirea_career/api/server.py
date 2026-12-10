@@ -20,14 +20,18 @@ def authenticate(token: str, raw: str) -> int:
             raise ValueError("ambiguous init data")
         data = safe_parse_webapp_init_data(token, raw)
         age = time.time() - data.auth_date.timestamp()
-        if data.user and -30 <= age <= 3600:
+        if data.user and 0 < data.user.id < 2**53 and -30 <= age <= 3600:
             return data.user.id
     except (ValueError, OverflowError, RecursionError):
         pass
     raise Problem(401, "Откройте мини-приложение заново через Telegram.")
 
 
-def app_for(store: Store, token: str, staff_ids: set[int], *, demo=False):
+def app_for(store: Store, token: str, staff_ids: set[int], *, demo=False, demo_staff=False):
+    if demo and (token or staff_ids):
+        raise ValueError("Demo cannot use Telegram credentials")
+    if demo_staff and not demo:
+        raise ValueError("Staff simulation requires demo mode")
     if not demo and not token:
         raise ValueError("BOT_TOKEN required")
 
@@ -37,18 +41,23 @@ def app_for(store: Store, token: str, staff_ids: set[int], *, demo=False):
                 raise Problem(403, "Нет доступа.")
             if req.headers.get("X-Mini-App") != "1" or "Origin" in req.headers:
                 raise Problem(403, "Нет доступа.")
-            user = 1 if demo else authenticate(token, req.headers.get("X-Telegram-Init-Data", ""))
-            staff = req.query.get("staff") == "1"
-            allowed = demo or user in staff_ids
-            if staff and not allowed:
-                raise Problem(403, "Доступ только для сотрудников.")
+            if demo:
+                user = 2 if demo_staff else 1
+                staff = demo_staff
+            else:
+                user = authenticate(token, req.headers.get("X-Telegram-Init-Data", ""))
+                staff = user in staff_ids
+            # A client may assert its expected role, never select it.
+            expected = req.query.getall("staff", [])
+            if expected and expected != [str(int(staff))]:
+                raise Problem(403, "Этот раздел недоступен для вашей роли.")
             if req.method == "GET" and req.query.get("id"):
                 if not staff:
                     raise Problem(403, "Доступ только для сотрудников.")
                 result = await asyncio.to_thread(store.staff_detail, req.query["id"])
             elif req.method == "GET":
                 items = await asyncio.to_thread(store.list, user, staff)
-                result = {"items": items, "canManage": allowed, "demo": demo}
+                result = {"items": items, "role": "staff" if staff else "student", "demo": demo}
             else:
                 if req.content_type != "application/json" or (req.charset or "utf-8").lower() != "utf-8":
                     raise Problem(415, "Ожидается JSON в кодировке UTF-8.")
@@ -60,7 +69,7 @@ def app_for(store: Store, token: str, staff_ids: set[int], *, demo=False):
                 elif not staff:
                     result = await asyncio.to_thread(store.create, user, Request.model_validate(body))
                 else:
-                    raise Problem(400, "Выберите заявку.")
+                    raise Problem(403, "Сотрудник не может создавать заявки студента.")
             return web.json_response(result, headers={"Cache-Control": "no-store"})
         except web.HTTPRequestEntityTooLarge:
             return web.json_response({"error": "Слишком большой запрос."}, status=413)

@@ -1,7 +1,6 @@
 "use client";
 
 import { ArrowLeft, ChevronRight, Search } from "lucide-react";
-import Link from "next/link";
 import { useState } from "react";
 import { intervalError, intervalLabel, moscowNow } from "./availability";
 import { formatLabels, type Appointment, type Consultation } from "./consultation";
@@ -56,9 +55,6 @@ export function StaffScreen() {
   }
   return (
     <main className="space-y-5">
-      <Link href="/" className="inline-flex min-h-10 items-center gap-2 font-semibold text-brand">
-        <ArrowLeft size={18} /> Главная
-      </Link>
       <header>
         <p className="mb-1 text-sm font-semibold text-brand">Кабинет сотрудника{demo && " · Тест"}</p>
         <h1 className="text-4xl font-bold tracking-tight">Заявки студентов</h1>

@@ -1,4 +1,5 @@
 """Run the isolated local Mini App and demo API together."""
+import argparse
 import asyncio
 import shutil
 from pathlib import Path
@@ -13,11 +14,14 @@ APP = ROOT / "miniapp"
 
 
 async def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--staff", action="store_true", help="Use the local staff account instead of a student")
+    args = parser.parse_args()
     node = shutil.which("node")
     next_cli = APP / "node_modules/next/dist/bin/next"
     if not node or not next_cli.exists():
         raise SystemExit("Установите Node.js и выполните npm.cmd ci в папке miniapp.")
-    app = app_for(Store(ROOT / "data/demo.sqlite3"), "", set(), demo=True)
+    app = app_for(Store(ROOT / "data/demo.sqlite3"), "", set(), demo=True, demo_staff=args.staff)
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     try:
@@ -41,4 +45,6 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         pass
     except OSError as exc:
+        if getattr(exc, "winerror", None) == 10048 or exc.errno == 10048:
+            raise SystemExit("Порт 8011 занят. Остановите предыдущий запуск через Ctrl+C.") from None
         raise SystemExit(f"Не удалось запустить приложение. {exc}") from None

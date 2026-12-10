@@ -12,6 +12,7 @@ const tabs = [
 
 export function BottomNav() {
   const pathname = usePathname();
+  if (pathname === "/staff") return null;
 
   return (
     <nav aria-label="Основная навигация"

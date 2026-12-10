@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from aiohttp.test_utils import AioHTTPTestCase
 
+from mirea_career.api.__main__ import parse_staff_ids
 from mirea_career.api.server import app_for
 from mirea_career.api.store import Store
 
@@ -214,3 +215,52 @@ class ApiTests(AioHTTPTestCase):
             if status == 200:
                 self.assertEqual(response.headers["Cache-Control"], "no-store")
                 self.assertEqual((await response.json())["comment"], "private notes")
+
+    async def test_exclusive_signed_roles(self):
+        for user, role in [(1, "student"), (9, "staff")]:
+            response = await self.client.get(
+                "/consultations", headers={"X-Mini-App": "1", "X-Telegram-Init-Data": signed(user)}
+            )
+            self.assertEqual((await response.json())["role"], role)
+        await self.call(user=9, staff=False, status=403)
+        await self.call(self.body, user=9, staff=True, status=403)
+        await self.call(self.body, user=9, staff=False, status=403)
+        await self.call({**self.body, "role": "staff"}, status=422)
+        await self.call(auth=signed(1).replace("%3A+1", "%3A+9"), staff=True, status=401)
+        await self.call(auth=signed(0), status=401)
+        response = await self.client.get(
+            "/consultations?staff=0&staff=1",
+            headers={"X-Mini-App": "1", "X-Telegram-Init-Data": signed(1)},
+        )
+        self.assertEqual(response.status, 403)
+
+    def test_staff_settings(self):
+        self.assertEqual(parse_staff_ids(""), set())
+        self.assertEqual(parse_staff_ids("9, 12,9"), {9, 12})
+        for bad in ["@name", "-1", "0", "2e4", "1.5"]:
+            with self.assertRaises(ValueError):
+                parse_staff_ids(bad)
+        with self.assertRaises(ValueError):
+            app_for(Store(self.path), TOKEN, {9}, demo_staff=True)
+        with self.assertRaises(ValueError):
+            app_for(Store(self.path), TOKEN, {9}, demo=True)
+
+
+class DemoTests(AioHTTPTestCase):
+    staff = False
+
+    async def get_application(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        return app_for(Store(Path(directory.name) / "demo.sqlite3"), "", set(), demo=True, demo_staff=self.staff)
+
+    async def test_cannot_switch_by_url(self):
+        headers = {"X-Mini-App": "1", "X-Telegram-Init-Data": signed(9)}
+        response = await self.client.get("/consultations", headers=headers)
+        self.assertEqual((await response.json())["role"], "staff" if self.staff else "student")
+        response = await self.client.get("/consultations?staff=" + str(int(not self.staff)), headers=headers)
+        self.assertEqual(response.status, 403)
+
+
+class StaffDemoTests(DemoTests):
+    staff = True

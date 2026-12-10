@@ -1,13 +1,13 @@
 "use client";
 
-import { BriefcaseBusiness, CalendarPlus, ChevronRight, GraduationCap } from "lucide-react";
+import { CalendarPlus, GraduationCap } from "lucide-react";
 import Link from "next/link";
 import { ConsultationList, ConsultationTicket } from "./consultation-cards";
 import { isPastMeeting, sortConsultations } from "./consultation";
 import { useConsultations } from "./consultation-store";
 
 export function HomeScreen() {
-  const { consultations, ready, demo, canManage } = useConsultations();
+  const { consultations, ready, demo } = useConsultations();
   const active = sortConsultations(consultations.filter((item) => item.status !== "cancelled" && !isPastMeeting(item)));
   const featured = active.find((item) => item.status === "needs_reply")
     ?? active.find((item) => item.status === "scheduled");
@@ -70,11 +70,6 @@ export function HomeScreen() {
         </section>
       )}
       {active.length > 0 && <p className="text-sm text-muted">Время указано по Москве.</p>}
-      {canManage && (
-        <Link href="/staff" className="flex min-h-14 items-center gap-3 rounded-2xl border border-line bg-surface px-4 font-semibold text-brand-deep">
-          <BriefcaseBusiness size={19} aria-hidden="true" /> Кабинет сотрудника <ChevronRight className="ml-auto" size={18} aria-hidden="true" />
-        </Link>
-      )}
     </main>
   );
 }

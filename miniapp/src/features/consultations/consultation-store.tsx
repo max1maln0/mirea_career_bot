@@ -1,11 +1,11 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import type { Availability } from "./availability";
 import type { Appointment, Consultation, NewConsultation } from "./consultation";
 
-type Inbox = { items: Consultation[]; canManage: boolean; demo: boolean };
+type Inbox = { items: Consultation[]; role: "student" | "staff"; demo: boolean };
 type Action = { action: "cancel" | "accept" }
   | { action: "times"; intervals: Availability[] }
   | { action: "confirm" | "offer"; appointment: Appointment };
@@ -14,7 +14,6 @@ type ConsultationStore = {
   consultations: Consultation[];
   ready: boolean;
   demo: boolean;
-  canManage: boolean;
   busy: boolean;
   openStaffRequest: (id: string) => Promise<Consultation | undefined>;
   createRequest: (request: NewConsultation) => Promise<Consultation | undefined>;
@@ -31,8 +30,9 @@ const Store = createContext<ConsultationStore | null>(null);
 
 class AccessError extends Error {}
 
-async function api<T>(staff: boolean, body?: unknown, id?: string): Promise<T> {
-  const query = new URLSearchParams({ staff: staff ? "1" : "0" });
+async function api<T>(staff?: boolean, body?: unknown, id?: string): Promise<T> {
+  const query = new URLSearchParams();
+  if (staff !== undefined) query.set("staff", staff ? "1" : "0");
   if (id) query.set("id", id);
   const response = await fetch("/api/consultations?" + query, {
     method: body ? "POST" : "GET",
@@ -51,11 +51,8 @@ async function api<T>(staff: boolean, body?: unknown, id?: string): Promise<T> {
 }
 
 export function ConsultationProvider({ children }: { children: ReactNode }) {
+  const router = useRouter();
   const staff = usePathname() === "/staff";
-  return <InboxProvider key={String(staff)} staff={staff}>{children}</InboxProvider>;
-}
-
-function InboxProvider({ children, staff }: { children: ReactNode; staff: boolean }) {
   const [inbox, setInbox] = useState<Inbox>();
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
@@ -67,7 +64,7 @@ function InboxProvider({ children, staff }: { children: ReactNode; staff: boolea
     if (saving.current || document.hidden) return;
     const ticket = ++generation.current;
     try {
-      const data = await api<Inbox>(staff);
+      const data = await api<Inbox>();
       if (ticket !== generation.current) return;
       setInbox(data);
       setLoadError("");
@@ -77,7 +74,12 @@ function InboxProvider({ children, staff }: { children: ReactNode; staff: boolea
       if (e instanceof AccessError) setInbox(undefined);
       setLoadError(message(e));
     }
-  }, [staff]);
+  }, []);
+
+  const wrongRoute = inbox && (inbox.role === "staff") !== staff;
+  useEffect(() => {
+    if (wrongRoute) router.replace(staff ? "/" : "/staff");
+  }, [wrongRoute, router, staff]);
 
   useEffect(() => {
     window.Telegram?.WebApp?.ready();
@@ -113,10 +115,27 @@ function InboxProvider({ children, staff }: { children: ReactNode; staff: boolea
     void load(true);
   }
 
+  if (!inbox || wrongRoute) {
+    const problem = loadError || error;
+    return (
+      <main className="mx-auto grid min-h-dvh max-w-md content-center gap-4 px-6 text-center">
+        <h1 className="text-2xl font-bold">Карьера РТУ МИРЭА</h1>
+        {problem ? (
+          <>
+            <p role="alert" className="text-muted">{problem}</p>
+            <button className="min-h-12 rounded-xl bg-brand font-semibold text-white" onClick={() => void load()}>
+              Повторить
+            </button>
+          </>
+        ) : <p role="status" className="text-muted">Открываем личный кабинет…</p>}
+      </main>
+    );
+  }
+
   return (
     <Store.Provider value={{
       consultations: inbox?.items ?? [], ready: !!inbox, busy,
-      demo: !!inbox?.demo, canManage: !!inbox?.canManage,
+      demo: inbox.demo,
       openStaffRequest: async (id) => {
         try {
           return await api<Consultation>(true, undefined, id);
