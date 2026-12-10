@@ -12,6 +12,7 @@ from pydantic import Field, ValidationError
 
 from .consultations.errors import Problem
 from .consultations.models import MOSCOW, Clock, Model
+from .consultations.validation import OPTIONS
 from .urls import checked_https
 
 
@@ -86,9 +87,14 @@ class Events:
         item = event.model_dump(mode="json", exclude={"photo"})
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            previous = db.execute("SELECT version, cover FROM events WHERE id=?", (item["id"],)).fetchone()
+            previous = db.execute("SELECT version, cover, payload FROM events WHERE id=?", (item["id"],)).fetchone()
             if event.version != (previous[0] if previous else 0):
                 raise Problem(409, "Мероприятие изменилось. Откройте его заново.")
+            # Previously saved free-text venues may be kept unchanged on that event only.
+            if event.place not in OPTIONS["eventPlaces"] and (
+                not previous or json.loads(previous[2])["place"] != event.place
+            ):
+                raise Problem(422, "Выберите место проведения из списка.")
             if previous and event.photo is None:
                 photo = previous[1]
             item.update(hasPhoto=bool(photo), version=event.version + 1)

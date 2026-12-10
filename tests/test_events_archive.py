@@ -35,10 +35,31 @@ class DashboardTests(AioHTTPTestCase):
         self.assertEqual(response.headers["Cache-Control"], "no-store")
         return response
 
+    async def test_event_venues_and_legacy_edit(self):
+        event = dict(id=str(uuid4()), version=0, title="Лекция", time="12:00",
+                     date=str(datetime.now(MOSCOW).date() + timedelta(days=3)), description="О карьере",
+                     published=True)
+        for place in ("", "Случайный адрес", "А-322"):
+            await self.call("/events", 9, dict(event, place=place), 422)
+        for place in ("Проспект Вернадского, 78", "Проспект Вернадского, 86",
+                      "Улица Малая Пироговская, 1", "Улица Стромынка, 20", "Онлайн"):
+            await self.call("/events", 9, dict(event, place=place))
+            event["version"] += 1
+            items = await (await self.call("/events", 1)).json()
+            self.assertEqual(items[0]["place"], place)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("""UPDATE events SET payload=json_set(payload,'$.place','Старый адрес')""")
+        await self.call("/events", 9, dict(event, place="Другой адрес"), 422)
+        await self.call("/events", 9, dict(event, place="Старый адрес", title="Обновлённая лекция"))
+        event["version"] += 1
+        await self.call("/events", 9, dict(event, place="Онлайн"))
+        event["version"] += 1
+        await self.call("/events", 9, dict(event, place="Старый адрес"), 422)
+
     async def test_publication(self):
         buf = BytesIO()
         Image.new("RGB", (400, 200)).save(buf, "PNG")
-        event = dict(id=str(uuid4()), version=0, title="День карьеры", place="А-322", time="12:00",
+        event = dict(id=str(uuid4()), version=0, title="День карьеры", place="Проспект Вернадского, 78", time="12:00",
                      date=str(datetime.now(MOSCOW).date() + timedelta(days=2)), description="Встреча с работодателями",
                      published=False, photo=base64.b64encode(buf.getvalue()).decode())
         path = "/events?id=" + event["id"]

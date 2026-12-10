@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { eventPlaces } from "@contracts/options.json";
 import { ArrowLeft, Plus } from "lucide-react";
 import { button, panel } from "../consultations/staff/styles";
 import { moscowNow } from "../consultations/model/availability";
@@ -70,8 +71,13 @@ function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) =
           <label className="min-w-0">Дата<input name="date" type="date" className={field} required value={date} onChange={(e) => setDate(e.target.value)} /></label>
           <label className="min-w-0">Время (МСК)<input name="time" type="time" className={field} required defaultValue={item?.time} /></label>
         </div>
-        <label className="block">Где пройдёт<input name="place" className={field} required minLength={2} maxLength={200}
-          placeholder="Корпус и аудитория или онлайн" defaultValue={item?.place} /></label>
+        <label className="block">Где пройдёт
+          <select name="place" className={field} required defaultValue={item?.place ?? ""}>
+            <option value="" disabled>Выберите место</option>
+            {item && !eventPlaces.includes(item.place) && <option value={item.place}>{item.place}</option>}
+            {eventPlaces.map(place => <option key={place} value={place}>{place}</option>)}
+          </select>
+        </label>
         <label className="block">Описание<textarea name="description" className={field + " py-3"} required rows={5} minLength={3}
           placeholder="Что узнают участники и кому будет полезно" maxLength={2500} defaultValue={item?.description} /></label>
         <label className="block">Ссылка на регистрацию · по желанию<input type="url" pattern="https://.+" name="url" className={field}
