@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import Script from "next/script";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
@@ -17,12 +18,13 @@ export const viewport: Viewport = {
   themeColor: "#f3f5f8",
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html lang="ru">
       <head>
         {process.env.NODE_ENV === "production" && (
-          <Script src="https://telegram.org/js/telegram-web-app.js?65" strategy="beforeInteractive" />
+          <Script nonce={nonce} src="https://telegram.org/js/telegram-web-app.js?65" strategy="beforeInteractive" />
         )}
       </head>
       <body className="font-sans antialiased">

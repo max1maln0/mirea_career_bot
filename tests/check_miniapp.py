@@ -75,6 +75,33 @@ class MiniAppCheck(IsolatedAsyncioTestCase):
             self.assertEqual(response.status, expected, data)
             return data
 
+    async def test_browser_boundary(self):
+        nonces = set()
+        for _ in range(2):
+            async with self.http.get(BASE + "/request", headers={"x-nonce": "forged"}) as page:
+                policy = page.headers["Content-Security-Policy"]
+                scripts = policy.split("script-src ", 1)[1].split(";")[0]
+                self.assertNotIn("unsafe-inline", scripts)
+                self.assertNotIn("unsafe-eval", scripts)
+                nonce = scripts.split("'nonce-", 1)[1].split("'")[0]
+                self.assertNotEqual(nonce, "forged")
+                self.assertIn('nonce="' + nonce + '"', await page.text())
+                nonces.add(nonce)
+        self.assertEqual(len(nonces), 2)
+        headers = {"X-Mini-App": "1", "X-Telegram-Init-Data": signed(1)}
+        for suffix, extra, status in [
+            ("?staff=0&staff=1", {}, 400), ("?id=", {}, 400),
+            ("", {"Sec-Fetch-Site": "cross-site"}, 403), ("", {"Content-Encoding": "gzip"}, 415),
+        ]:
+            async with self.http.post(BASE + "/api/consultations" + suffix, json=sample_request(),
+                                      headers={**headers, **extra}) as response:
+                self.assertEqual(response.status, status)
+                self.assertIn("no-store", response.headers["Cache-Control"])
+        async with self.http.post(BASE + "/api/consultations", json={"body": "X" * 34000},
+                                  headers=headers) as response:
+            self.assertEqual(response.status, 413)
+        self.assertEqual((await self.call(1))["items"], [])
+
     async def test_consultation(self):
         await self.call(None, expected=401)
         await self.call(1, role="1", expected=403)

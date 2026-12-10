@@ -1,5 +1,9 @@
 import { NextRequest } from "next/server";
 
+function reject(status: number, error: string) {
+  return Response.json({ error }, { status, headers: { "Cache-Control": "private, no-store" } });
+}
+
 async function proxy(request: NextRequest) {
   const host = request.headers.get("host") ?? "";
   const init = request.headers.get("x-telegram-init-data") ?? "";
@@ -8,22 +12,29 @@ async function proxy(request: NextRequest) {
   const site = request.headers.get("sec-fetch-site");
   if ((site && site !== "same-origin") || request.headers.get("x-mini-app") !== "1" ||
       (demo && site !== "same-origin")) {
-    return Response.json({ error: "Нет доступа." }, { status: 403 });
+    return reject(403, "Нет доступа.");
+  }
+  if (init.length > 8192 || (process.env.NODE_ENV === "development" && !demo)) {
+    return reject(403, "Нет доступа.");
   }
   if (!demo && !init) {
-    return Response.json({ error: "Откройте приложение через Telegram." }, { status: 401 });
+    return reject(401, "Откройте приложение через Telegram.");
   }
+  if (request.headers.has("content-encoding")) return reject(415, "Сжатие запросов не поддерживается.");
+  if (Number(request.headers.get("content-length")) > 32768) return reject(413, "Слишком большой запрос.");
   if (request.method === "POST" && request.headers.get("content-type")?.split(";")[0] !== "application/json") {
-    return Response.json({ error: "Ожидается JSON." }, { status: 415 });
+    return reject(415, "Ожидается JSON.");
   }
   const url = new URL("http://127.0.0.1:" + (demo ? "8011" : "8010") + "/consultations");
   for (const key of ["id", "staff"]) {
-    const value = request.nextUrl.searchParams.get(key);
-    if (value) url.searchParams.set(key, value);
+    const values = request.nextUrl.searchParams.getAll(key);
+    if (values.length > 1 || values[0] === "") return reject(400, "Некорректный параметр запроса.");
+    if (values.length) url.searchParams.set(key, values[0]);
   }
   try {
     const response = await fetch(url, {
       method: request.method,
+      redirect: "error",
       headers: { "Content-Type": "application/json", "X-Mini-App": "1", "X-Telegram-Init-Data": init },
       body: request.method === "POST" ? request.body : undefined,
       ...{ duplex: "half" },
@@ -35,7 +46,7 @@ async function proxy(request: NextRequest) {
       status: response.status, headers: { "Cache-Control": "private, no-store" },
     });
   } catch {
-    return Response.json({ error: "Сервер недоступен. Попробуйте ещё раз." }, { status: 503 });
+    return reject(503, "Сервер недоступен. Попробуйте ещё раз.");
   }
 }
 

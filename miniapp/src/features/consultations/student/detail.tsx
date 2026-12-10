@@ -13,6 +13,15 @@ const panel = "space-y-4 rounded-[1.375rem] border border-line bg-surface p-5";
 const primary = "min-h-12 w-full rounded-xl bg-brand px-4 font-semibold text-white hover:bg-brand-deep";
 const secondary = "min-h-12 w-full rounded-xl border border-line px-4 font-semibold text-brand-deep hover:bg-brand-soft";
 
+function meetingLink(value: string) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === "https:" && !url.username && !url.password && !/[\s\\]/.test(value)) return url.href;
+  } catch {
+    // Older records can contain malformed URLs.
+  }
+}
+
 function TimesList({ times }: { times: Availability[] }) {
   return (
     <ul className="space-y-1">
@@ -29,6 +38,7 @@ export function ConsultationDetail({ id }: { id: string }) {
   const item = consultations.find((entry) => entry.id === id);
   const proposal = item?.status === "needs_reply" ? item.proposal : undefined;
   const meeting = item?.meeting;
+  const link = meeting?.format === "online" ? meetingLink(meeting.location) : undefined;
   const canChange = item && item.status !== "cancelled" && !isPastMeeting(item);
 
   function startChange() {
@@ -93,7 +103,7 @@ export function ConsultationDetail({ id }: { id: string }) {
               <p className="text-sm text-muted">Московское время</p>
               <p className="text-sm text-muted">
                 {meeting.format === "online"
-                  ? <a href={meeting.location} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand underline">Подключиться к встрече ↗</a>
+                  ? link ? <a href={link} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand underline">Подключиться к встрече ↗</a> : "Уточни ссылку у консультанта."
                   : meeting.location}
               </p>
               {item.rescheduleOptions && (
