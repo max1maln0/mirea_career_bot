@@ -66,6 +66,29 @@ class ResumeTests(AioHTTPTestCase):
         detail = await self.call(9, "/consultations?id=" + data["id"])
         self.assertTrue((await detail.json())["hasResume"])
 
+    async def test_pdf_open_actions_and_manual_links(self):
+        def document(target, automatic):
+            buf = BytesIO()
+            with pikepdf.Pdf.new() as pdf:
+                page = pdf.add_blank_page()
+                action = pdf.make_indirect(pikepdf.Dictionary(S=pikepdf.Name.URI, URI=target))
+                if automatic:
+                    pdf.Root.OpenAction = action
+                else:
+                    page.Annots = [pikepdf.Dictionary(Subtype=pikepdf.Name.Link, Rect=[0, 0, 50, 20], A=action)]
+                pdf.save(buf)
+            return encoded(buf.getvalue())
+
+        data = sample_request()
+        for target, automatic in [("https://example.org", True), ("http://127.0.0.1", False),
+                                  ("javascript:void(0)", False)]:
+            await self.call(1, "/resume", dict(data, resume=document(target, automatic)), 422)
+        await self.call(1, "/resume", dict(data, resume=document("https://example.org/work", False)))
+
+    async def test_large_nested_payload_rejected_before_file_validation(self):
+        await self.call(1, "/resume", {"resume": [[]] * 20000}, 413)
+        self.assertEqual((await (await self.call(1, "/consultations")).json())["items"], [])
+
     async def test_invalid_files_leave_no_application(self):
         request = sample_request()
         for value in ["", "!", encoded(b"%PDF-1.7 invalid %%EOF"), encoded(pdf_bytes(active=True)),

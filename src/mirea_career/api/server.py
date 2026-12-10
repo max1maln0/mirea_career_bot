@@ -46,6 +46,10 @@ async def read_json(req):
         raise Problem(415, "Ожидается JSON в кодировке UTF-8.")
     async with asyncio.timeout(30 if req.path in ("/events", "/resume") else 8):
         raw = await req.read()
+    # Large bodies are only for base64 uploads. Bound JSON container allocation
+    # before parsing a payload made up of millions of tiny arrays or fields.
+    if len(raw) > 32768 and sum(raw.count(c) for c in (b"[", b"{", b",")) > 32768:
+        raise Problem(413, "Слишком сложная структура запроса.")
     body = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
                       parse_constant=reject_constant)
     return body

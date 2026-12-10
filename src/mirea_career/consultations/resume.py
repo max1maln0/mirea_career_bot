@@ -4,6 +4,7 @@ from io import BytesIO
 
 import pikepdf
 
+from ..urls import checked_https
 from .errors import Problem
 
 MAX_BYTES = 5 * 1024 * 1024
@@ -23,9 +24,23 @@ def check_object(obj, depth=0):
             raise ValueError("active content")
         if str(obj.get("/S", "")) in ACTIONS:
             raise ValueError("unsafe action")
-        uri = obj.get("/URI")
-        if isinstance(uri, pikepdf.String) and not str(uri).lower().startswith(("https:", "http:", "mailto:", "tel:")):
-            raise ValueError("unsupported URI")
+        # Permit a document's initial page/zoom, never an action on opening.
+        initial = obj.get("/OpenAction")
+        if initial is not None and not isinstance(initial, pikepdf.Array):
+            if (not isinstance(initial, pikepdf.Dictionary) or initial.get("/S") != pikepdf.Name.GoTo
+                    or "/Next" in initial):
+                raise ValueError("automatic action")
+        if obj.get("/S") == pikepdf.Name.URI:
+            uri = obj.get("/URI")
+            if not isinstance(uri, pikepdf.String):
+                raise ValueError("missing URI")
+            target = str(uri)
+            if not target.isprintable() or any(char.isspace() for char in target):
+                raise ValueError("unsafe URI")
+            if target.lower().startswith(("http://", "https://")):
+                checked_https("https://" + target.split("://", 1)[1])
+            elif not target.lower().startswith(("mailto:", "tel:")):
+                raise ValueError("unsupported URI")
         children = (value for _, value in obj.items())
     elif isinstance(obj, pikepdf.Array):
         children = obj
