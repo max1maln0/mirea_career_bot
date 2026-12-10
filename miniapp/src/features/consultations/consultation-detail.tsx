@@ -6,7 +6,7 @@ import { useState } from "react";
 import { intervalError, intervalLabel, type Availability } from "./availability";
 import { AvailabilityFields } from "./availability-fields";
 import { AppointmentDetails, StatusBadge } from "./consultation-cards";
-import { formatLabels } from "./consultation";
+import { formatLabels, isPastMeeting } from "./consultation";
 import { useConsultations } from "./consultation-store";
 
 const panel = "space-y-4 rounded-[1.375rem] border border-line bg-surface p-5";
@@ -29,7 +29,7 @@ export function ConsultationDetail({ id }: { id: string }) {
   const item = consultations.find((entry) => entry.id === id);
   const proposal = item?.status === "needs_reply" ? item.proposal : undefined;
   const meeting = item?.meeting;
-  const canChange = item && item.status !== "cancelled";
+  const canChange = item && item.status !== "cancelled" && !isPastMeeting(item);
 
   function startChange() {
     if (!item) return;
@@ -52,7 +52,7 @@ export function ConsultationDetail({ id }: { id: string }) {
   }
 
   return (
-    <main className="space-y-5">
+    <main className="space-y-5 wrap-anywhere">
       <Link href="/consultations" className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-brand-deep">
         <ArrowLeft className="size-4" aria-hidden="true" /> Мои консультации
       </Link>
@@ -65,13 +65,13 @@ export function ConsultationDetail({ id }: { id: string }) {
       ) : (
         <>
           <header className="space-y-2">
-            <StatusBadge status={item.status} />
+            {isPastMeeting(item) ? <p className="text-sm text-muted">Время встречи прошло</p> : <StatusBadge status={item.status} />}
             <h1 className="text-[clamp(2rem,9vw,2.75rem)] leading-tight font-bold tracking-[-0.045em]">{item.topic}</h1>
           </header>
 
           {proposal && (
             <section className={panel} aria-label="Предложение консультанта">
-              <h2 className="text-xl font-semibold">Консультант предложил время</h2>
+              <h2 className="text-xl font-semibold">Предложение консультанта</h2>
               <AppointmentDetails appointment={proposal} />
               {proposal.format === "in_person" && <p>{proposal.location}</p>}
               {meeting && <p className="text-sm text-brand">Пока ты не подтвердишь перенос, прежняя встреча остаётся в силе.</p>}
@@ -81,14 +81,14 @@ export function ConsultationDetail({ id }: { id: string }) {
                   const problem = intervalError(proposal, []);
                   if (problem) setError("Это время уже прошло. Предложи другие варианты.");
                   else { void change(item, { action: "accept" }); setError(undefined); }
-                }}>Подтвердить время</button>
+                }}>Подтвердить встречу</button>
               )}
             </section>
           )}
 
           {meeting && (
             <section className={panel} aria-label="Назначенная встреча">
-              <h2 className="text-xl font-semibold">Назначенная встреча</h2>
+              <h2 className="text-xl font-semibold">{isPastMeeting(item) ? "Прошедшая встреча" : "Назначенная встреча"}</h2>
               <AppointmentDetails appointment={meeting} />
               <p className="text-sm text-muted">Московское время</p>
               <p className="text-sm text-muted">
@@ -116,7 +116,7 @@ export function ConsultationDetail({ id }: { id: string }) {
             <p className="rounded-xl border border-line bg-surface p-4 text-muted">По этой заявке встреча не состоится.</p>
           )}
 
-          {mode === "change" ? (
+          {canChange && mode === "change" ? (
             <section className={panel} aria-labelledby="replace-times">
               <h2 id="replace-times" className="text-xl font-semibold">Предложить другое время</h2>
               <p className="text-sm text-muted">До трёх вариантов по московскому времени.</p>
@@ -148,7 +148,7 @@ export function ConsultationDetail({ id }: { id: string }) {
             </button>
           )}
 
-          {mode === "cancel" && (
+          {canChange && mode === "cancel" && (
             <section className={panel}>
               <h2 className="text-lg font-semibold">Отменить заявку?</h2>
               {meeting && <p className="text-sm text-muted">Назначенная встреча тоже будет отменена.</p>}

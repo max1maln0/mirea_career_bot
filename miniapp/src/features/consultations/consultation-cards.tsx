@@ -1,7 +1,7 @@
 import { CalendarDays, ChevronRight, Clock3, MapPin, Video } from "lucide-react";
 import Link from "next/link";
 import {
-  consultationDate, consultationHref, formatLabels, primaryInterval, statusLabels,
+  isPastMeeting, consultationDate, consultationHref, formatLabels, primaryInterval, statusLabels,
   type Appointment, type Consultation, type ConsultationStatus,
 } from "./consultation";
 
@@ -56,9 +56,9 @@ export function ConsultationTicket({ consultation }: { consultation: Consultatio
     <article className="rounded-[1.375rem] border border-line bg-surface shadow-[0_3px_12px_#19263b06]">
       <div className="space-y-3 px-5 pt-5 pb-4">
         <StatusBadge status={consultation.status} />
-        <h3 className="text-xl font-semibold">{consultation.topic}</h3>
+        <h3 className="text-xl font-semibold wrap-anywhere">{consultation.topic}</h3>
         <p className="text-sm text-muted">
-          {needsReply ? "Консультант предложил другое время" : "Время консультации"}
+          {needsReply ? "Консультант предложил вариант встречи" : "Время консультации"}
         </p>
         <AppointmentDetails appointment={appointment} />
       </div>
@@ -99,8 +99,9 @@ export function ConsultationList({ consultations }: { consultations: Consultatio
                 </div>
               )}
               <div className="min-w-0 flex-1">
-                <h3 className="mb-1 leading-snug font-semibold">{consultation.topic}</h3>
-                <StatusBadge status={consultation.status} />
+                <h3 className="mb-1 leading-snug font-semibold wrap-anywhere">{consultation.topic}</h3>
+                {isPastMeeting(consultation) ? <span className="text-xs text-muted">Время встречи прошло</span>
+                  : <StatusBadge status={consultation.status} />}
                 {interval && consultation.status !== "cancelled" && (
                   <p className="mt-1.5 flex items-center gap-1.5 text-sm text-muted">
                     <Clock3 className="size-3.5 shrink-0" aria-hidden="true" />

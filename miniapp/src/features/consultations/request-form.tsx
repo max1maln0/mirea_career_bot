@@ -69,9 +69,22 @@ export function RequestForm() {
 
   return (
     <main className="space-y-5">
-      <Link href="/" className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-brand-deep">
-        <ArrowLeft className="size-4" aria-hidden="true" /> Главная
-      </Link>
+      <div className="flex items-center justify-between text-sm font-semibold text-brand-deep">
+        {review ? (
+          <button type="button" disabled={busy} onClick={() => setReview(undefined)} className="inline-flex min-h-10 items-center gap-2">
+            <ArrowLeft size={16} aria-hidden="true" /> К форме
+          </button>
+        ) : (
+          <Link href="/" className="inline-flex min-h-10 items-center gap-2">
+            <ArrowLeft size={16} aria-hidden="true" /> Главная
+          </Link>
+        )}
+        <span>Шаг {review ? 2 : 1} из 2</span>
+      </div>
+      <div className="flex gap-1.5" aria-hidden="true">
+        <div className="h-1 flex-1 rounded-full bg-brand" />
+        <div className={"h-1 flex-1 rounded-full " + (review ? "bg-brand" : "bg-line")} />
+      </div>
 
       <header>
         <h1 className="text-4xl font-bold tracking-[-0.045em]">{review ? "Проверь заявку" : "Новая заявка"}</h1>
@@ -165,7 +178,7 @@ export function RequestForm() {
         {review && (
           <div className="space-y-4 wrap-anywhere">
             <Section title={review.topic}>
-              <p className="font-semibold text-brand-deep">{formatLabels[review.format]} · Москва</p>
+              <p className="font-semibold text-brand-deep">{formatLabels[review.format]} · Время московское</p>
               <ul className="grid gap-2">
                 {intervals.map((slot) => <li key={slot.date + slot.from} className="rounded-xl bg-brand-soft p-3 font-semibold">{intervalLabel(slot)}</li>)}
               </ul>

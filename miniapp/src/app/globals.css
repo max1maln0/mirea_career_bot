@@ -31,3 +31,38 @@ a:focus-visible {
   outline: 2px solid var(--color-brand);
   outline-offset: 3px;
 }
+
+html {
+  scroll-padding-block: 1rem calc(7rem + env(safe-area-inset-bottom));
+}
+
+button:not(:disabled), summary, select {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: .6;
+}
+
+input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+  background: var(--color-surface);
+}
+
+input, select, textarea, button, a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button, a {
+  touch-action: manipulation;
+}
+
+button:active:not(:disabled), a:active {
+  filter: brightness(.95);
+}
+
+body:has(dialog[open]) {
+  overflow: hidden;
+}

@@ -1,4 +1,4 @@
-import type { Availability } from "./availability";
+import { moscowNow, type Availability } from "./availability";
 
 export type ConsultationStatus = "needs_reply" | "in_review" | "scheduled" | "cancelled";
 export type ConsultationFormat = "online" | "in_person" | "any";
@@ -73,6 +73,12 @@ export function consultationDate(date: string) {
 
 export function primaryInterval(consultation: Consultation): Availability | undefined {
   return consultation.proposal ?? consultation.meeting ?? consultation.intervals[0];
+}
+
+export function isPastMeeting(item: Consultation) {
+  if (item.status !== "scheduled" || !item.meeting || item.rescheduleOptions) return false;
+  const now = moscowNow();
+  return item.meeting.date + item.meeting.to <= now.date + now.time;
 }
 
 export function sortConsultations(consultations: Consultation[]) {

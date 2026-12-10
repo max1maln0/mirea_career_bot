@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { CalendarPlus } from "lucide-react";
 import { ConsultationList } from "./consultation-cards";
-import { sortConsultations } from "./consultation";
+import { isPastMeeting, sortConsultations } from "./consultation";
 import { useConsultations } from "./consultation-store";
 
 export function ConsultationsScreen() {
   const { consultations, ready } = useConsultations();
-  const active = sortConsultations(consultations.filter((item) => item.status !== "cancelled"));
+  const active = sortConsultations(consultations.filter((item) => item.status !== "cancelled" && !isPastMeeting(item)));
+  const past = consultations.filter(isPastMeeting);
   const cancelled = consultations.filter((item) => item.status === "cancelled");
 
   return (
@@ -26,6 +27,12 @@ export function ConsultationsScreen() {
             <h2 id="active-heading" className="text-xl font-semibold">Активные</h2>
             <ConsultationList consultations={active} />
           </section>
+          {past.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-xl font-semibold">Прошедшие</h2>
+              <ConsultationList consultations={past} />
+            </section>
+          )}
           {cancelled.length > 0 && (
             <section aria-labelledby="cancelled-heading" className="space-y-3">
               <h2 id="cancelled-heading" className="text-xl font-semibold">Отменённые</h2>
