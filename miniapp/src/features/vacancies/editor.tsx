@@ -1,6 +1,7 @@
 "use client";
 
-import { Archive, ArchiveRestore, ArrowLeft, Pencil, Plus, RefreshCw, Search } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, Pencil, Plus, RefreshCw } from "lucide-react";
+import { SearchField } from "@/components/search-field";
 import { useEffect, useState, type FormEvent } from "react";
 import { Switcher } from "@/components/switcher";
 import { resource } from "../consultations/api/client";
@@ -103,10 +104,8 @@ export function VacancyEditor() {
       id: crypto.randomUUID(), version: 0, title: "", company: "", kind: "internship", mode: "office", salary: "", city: "", description: "", url: "", archived: false,
     })}><Plus size={19}/>Добавить вакансию</button>
     <Switcher labels={["Черновики", "Архив"]} second={archive} change={v => { setArchive(v); setNotice(""); setQuery(""); }}/>
-    <label className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 text-muted">
-      <Search size={18}/><input type="search" aria-label="Поиск вакансий" className="min-h-12 min-w-0 grow text-ink" placeholder="Должность, компания или город"
-        value={query} onChange={e => setQuery(e.target.value)}/>
-    </label>
+    <SearchField label="Поиск вакансий" placeholder="Должность, компания или город" value={query}
+      onChange={setQuery} />
     {error && <p role="alert" className="text-red-800">{error}</p>}
     {notice && <p role="status" className="text-success">{notice}</p>}
     {loading && <p role="status">Загрузка…</p>}

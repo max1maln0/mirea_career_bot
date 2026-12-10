@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronRight, Download, Search, SlidersHorizontal, X } from "lucide-react";
+import { ChevronRight, Download, SlidersHorizontal, X } from "lucide-react";
+import { SearchField } from "@/components/search-field";
 import { useEffect, useState } from "react";
 import { resource } from "../api/client";
 import { moscowNow } from "../model/availability";
@@ -101,12 +102,8 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
       </button>))}
       <button disabled={pending} className="min-h-9 text-sm font-semibold text-brand" onClick={reset}>Сбросить всё</button>
     </div>}
-    <div className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3">
-      <Search size={18} className="text-muted"/>
-      <input type="search" aria-label="Поиск в архиве" placeholder="ФИО, группа или тема" maxLength={100}
-        className="min-h-12 min-w-0 grow" disabled={pending} value={query}
-        onChange={e => { setQuery(e.target.value); setLimit(30); setError(""); setSent(""); }}/>
-    </div>
+    <SearchField label="Поиск в архиве" placeholder="ФИО, группа или тема" value={query} maxLength={100} disabled={pending}
+      onChange={value => { setQuery(value); setLimit(30); setError(""); setSent(""); }} />
     {problem ? <section role="alert" className={panel}><p>{problem}</p>
       <button className={button} onClick={() => setRetry(n => n + 1)}>Обновить список</button></section> :
     <section className={panel} aria-busy={!report}>

@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronRight, Search } from "lucide-react";
+import { ChevronRight } from "lucide-react";
+import { SearchField } from "@/components/search-field";
 import { usePathname } from "next/navigation";
 import { VacancyEditor } from "@/features/vacancies/editor";
 import { StaffCalendar } from "@/features/events/editor";
@@ -89,11 +90,8 @@ function Inbox({ archive }: { archive: boolean }) {
           </button>
         ))}
       </div>
-      <label className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 text-muted">
-        <Search size={18} />
-        <input type="search" aria-label="Поиск заявок" placeholder="ФИО, группа или тема" value={search}
-          onChange={(event) => setSearch(event.target.value)} className="min-h-12 min-w-0 grow text-ink"/>
-      </label>
+      <SearchField label="Поиск заявок" placeholder="ФИО, группа или тема" value={search}
+        onChange={setSearch} />
       {!items.length ? (
         <p className="rounded-xl border border-dashed border-line p-5 text-muted">{search ? "Ничего не найдено" : "Здесь пока нет заявок"}</p>
       ) : (

@@ -51,6 +51,22 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
   background: var(--color-surface);
 }
 
+/* The search row provides the focus indicator for the icon and input together. */
+.search-field input:focus {
+  outline: none;
+  background: transparent;
+}
+
+.search-field input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+@media (forced-colors: active) {
+  .search-field:focus-within {
+    outline: 2px solid Highlight;
+  }
+}
+
 input, select, textarea, button, a {
   -webkit-tap-highlight-color: transparent;
 }
