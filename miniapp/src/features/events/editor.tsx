@@ -5,10 +5,20 @@ import { eventPlaces } from "@contracts/options.json";
 import { ArrowLeft, Plus } from "lucide-react";
 import { button, panel } from "../consultations/staff/styles";
 import { moscowNow } from "../consultations/model/availability";
-import { Calendar, Cover } from "./calendar";
+import { Calendar } from "./calendar";
+import { Cover } from "./cover";
 import { useEvents, type CareerEvent, type Draft } from "./store";
 
 const field = "mt-1 min-h-12 w-full min-w-0 rounded-xl border border-line bg-canvas px-3 text-base font-normal";
+
+function original(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1]);
+    reader.onerror = reader.onabort = () => reject(new Error("Не удалось прочитать обложку."));
+    reader.readAsDataURL(file);
+  });
+}
 
 async function prepare(file: File) {
   if (file.size > 12 * 1024 * 1024 || !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
@@ -16,17 +26,24 @@ async function prepare(file: File) {
   }
   const bitmap = await createImageBitmap(file);
   try {
+    // Let the server encode the original once whenever it fits the upload budget.
+    if (file.size <= 1_050_000 && bitmap.width * bitmap.height <= 8_000_000) {
+      return { data: await original(file), type: file.type };
+    }
     const canvas = document.createElement("canvas");
-    const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const ctx = canvas.getContext("2d")!;
+    ctx.imageSmoothingQuality = "high";
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const data = canvas.toDataURL("image/jpeg", 0.8).split(",")[1];
-    if (!data || data.length > 1400000) throw new Error("Выберите изображение меньшего размера.");
-    return data;
+    for (const quality of [0.92, 0.82, 0.72]) {
+      const data = canvas.toDataURL("image/jpeg", quality).split(",")[1];
+      if (data && data.length <= 1_400_000) return { data, type: "image/jpeg" };
+    }
+    throw new Error("Выберите изображение меньшего размера.");
   } finally {
     bitmap.close();
   }
@@ -35,7 +52,7 @@ async function prepare(file: File) {
 function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) => void }) {
   const { save } = useEvents();
   const [id] = useState(() => item?.id ?? crypto.randomUUID());
-  const [photo, setPhoto] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<{ data: string; type: string } | null | "">(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [date, setDate] = useState(item?.date ?? moscowNow().date);
@@ -47,7 +64,7 @@ function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) =
     const read = (key: string) => String(values.get(key) ?? "").trim();
     const published = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") !== "hide";
     const data: Draft = { id, version: item?.version ?? 0, title: read("title"), description: read("description"),
-      date, time: read("time"), place: read("place"), url: read("url"), published, photo };
+      date, time: read("time"), place: read("place"), url: read("url"), published, photo: photo ? photo.data : photo };
     setBusy(true);
     setError("");
     try {
@@ -82,7 +99,7 @@ function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) =
           placeholder="Что узнают участники и кому будет полезно" maxLength={2500} defaultValue={item?.description} /></label>
         <label className="block">Ссылка на регистрацию · по желанию<input type="url" pattern="https://.+" name="url" className={field}
           maxLength={500} placeholder="https://…" defaultValue={item?.url} /></label>
-        {photo ? <img alt="Предпросмотр" src={"data:image/jpeg;base64," + photo} className="max-h-52 w-full rounded-xl object-contain"/> :
+        {photo ? <img alt="Предпросмотр" src={"data:" + photo.type + ";base64," + photo.data} className="max-h-52 w-full rounded-xl object-contain"/> :
           item && photo === null && <Cover item={item}/>}
         <label className="block">Обложка · по желанию
           <input type="file" accept="image/jpeg,image/png,image/webp"

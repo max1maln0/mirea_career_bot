@@ -1,41 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { CalendarDays, Clock3, ChevronLeft, ChevronRight, ArrowUpRight, MapPin } from "lucide-react";
 import { Switcher } from "@/components/switcher";
 import { StudentLink } from "@/components/student-link";
 import { moscowNow } from "../consultations/model/availability";
-import { resource } from "../consultations/api/client";
+import { Cover, EventSkeleton } from "./cover";
 import { useEvents, type CareerEvent } from "./store";
 
 const label = new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric", timeZone: "UTC" });
 const dateLabel = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", weekday: "short", timeZone: "UTC" });
-
-export function Cover({ item }: { item: CareerEvent }) {
-  const [url, setUrl] = useState("");
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!item.hasPhoto || !ref.current) return;
-    let disposed = false;
-    let src = "";
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return;
-      observer.disconnect();
-      void resource("/api/events?id=" + encodeURIComponent(item.id)).then((r) => r.blob()).then((blob) => {
-        if (!disposed) {
-          src = URL.createObjectURL(blob);
-          setUrl(src);
-        }
-      }).catch(() => {});
-    }, { rootMargin: "160px" });
-    observer.observe(ref.current);
-    return () => { disposed = true; observer.disconnect(); if (src) URL.revokeObjectURL(src); };
-  }, [item.id, item.hasPhoto, item.version]);
-  if (!item.hasPhoto) return null;
-  return <div ref={ref} className="grid aspect-[2/1] place-items-center overflow-hidden bg-brand-soft">
-    {url ? <img src={url} alt="" className="size-full object-contain" /> : <CalendarDays className="text-brand" />}
-  </div>;
-}
 
 function Card({ item, edit, feed }: { item: CareerEvent; edit?: (item: CareerEvent) => void; feed?: boolean }) {
   return (
@@ -68,7 +42,7 @@ function Card({ item, edit, feed }: { item: CareerEvent; edit?: (item: CareerEve
 }
 
 export function Upcoming() {
-  const { items } = useEvents();
+  const { items, loaded, error, reload } = useEvents();
   const now = moscowNow();
   const next = items.find((item) => item.published && item.date + item.time >= now.date + now.time);
   return (
@@ -79,7 +53,9 @@ export function Upcoming() {
           Все <ChevronRight size={17} />
         </StudentLink>
       </div>
-      {next ? <StudentLink href="/events" className="flex items-center gap-3 rounded-[1.375rem] border border-line bg-surface p-3">
+      {!loaded ? <EventSkeleton compact/> : error && !next ?
+        <button className="min-h-12 text-sm text-brand" onClick={reload}>{error} Повторить</button> :
+        next ? <StudentLink href="/events" className="flex items-center gap-3 rounded-[1.375rem] border border-line bg-surface p-3">
         <span className="grid size-19 shrink-0 place-content-center rounded-xl bg-linear-to-br from-brand-deep to-brand text-center text-white">
           <strong className="text-2xl">{next.date.slice(-2)}</strong>
           <span className="text-xs uppercase">{new Date(next.date).toLocaleDateString("ru-RU", { month: "short", timeZone: "UTC" })}</span>
@@ -139,11 +115,11 @@ export function Calendar({ edit, initialMonth }: { edit?: (item: CareerEvent) =>
         </div>
       </section>
       {error && <button onClick={reload} className="text-sm text-brand">{error} Повторить</button>}
-      <div className="flex items-center justify-between gap-2">
+      {loaded && <div className="flex items-center justify-between gap-2">
         <h2 className="font-semibold">{chosen ? dateLabel.format(new Date(chosen)) : "За месяц"} · {entries.length}</h2>
         {chosen && <button className="min-h-10 text-sm font-semibold text-brand" onClick={() => setChosen("")}>Весь месяц</button>}
-      </div>
-      {!loaded && <p role="status">Загружаем календарь…</p>}
+      </div>}
+      {!loaded && <EventSkeleton/>}
       {loaded && !error && !entries.length && <p className="rounded-2xl bg-surface p-4 text-sm text-muted">
         На эти даты мероприятий пока нет.
         {next && <button className="mt-3 block font-semibold text-brand" onClick={() => {
@@ -165,7 +141,7 @@ export function StudentEvents() {
     <Switcher labels={["Ближайшие", "Календарь"]} second={calendar} change={setCalendar}/>
     {calendar ? <Calendar initialMonth={upcoming[0]?.date.slice(0, 7)}/> : <>
       {error && <button onClick={reload} className="text-sm text-brand">{error} Повторить</button>}
-      {!loaded && <p role="status">Загружаем события…</p>}
+      {!loaded && <EventSkeleton/>}
       {loaded && !error && !upcoming.length && <p className="rounded-2xl border border-line bg-surface p-4 text-muted">Ближайших мероприятий пока нет.</p>}
       {upcoming.map((item, i) => <section className="space-y-3" key={item.id}>
         {upcoming[i - 1]?.date !== item.date && <h2 className="text-xl font-semibold tracking-tight">

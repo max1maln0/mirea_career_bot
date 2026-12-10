@@ -35,10 +35,12 @@ def cover(data: str) -> bytes:
         with Image.open(BytesIO(raw), formats=["JPEG", "PNG", "WEBP"]) as image:
             if image.width * image.height > 8_000_000 or getattr(image, "is_animated", False):
                 raise ValueError
-            image.thumbnail((1280, 1280))
-            clean = ImageOps.exif_transpose(image).convert("RGB")
+            image.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+            clean = ImageOps.exif_transpose(image)
+            clean = clean.convert("RGBA" if clean.has_transparency_data else "RGB")
+            clean.info.clear()
             buffer = BytesIO()
-            clean.save(buffer, format="WEBP", quality=82)
+            clean.save(buffer, format="WEBP", quality=84, method=5)
             return buffer.getvalue()
     except (ValueError, OSError, SyntaxError, Image.DecompressionBombError) as exc:
         raise Problem(422, "Не удалось прочитать обложку. Выберите другое фото.") from exc

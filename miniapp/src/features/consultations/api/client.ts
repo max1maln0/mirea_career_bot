@@ -23,7 +23,7 @@ export function encodeResume(file: File) {
   });
 }
 
-export async function resource(url: string, body?: unknown) {
+export async function resource(url: string, body?: unknown, signal?: AbortSignal) {
   const response = await fetch(url, {
     method: body ? "POST" : "GET",
     headers: {
@@ -32,7 +32,7 @@ export async function resource(url: string, body?: unknown) {
       "Content-Type": "application/json",
     },
     body: body ? JSON.stringify(body) : undefined,
-    cache: "no-store",
+    cache: "no-store", signal,
   });
   if (!response.ok) {
     const data = await response.clone().json().catch(() => ({}));

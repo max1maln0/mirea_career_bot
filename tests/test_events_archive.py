@@ -15,6 +15,7 @@ from aiohttp.test_utils import AioHTTPTestCase
 from PIL import Image
 
 from mirea_career.api.server import app_for
+from mirea_career.events import cover
 from mirea_career.consultations.archive import MIME
 from mirea_career.consultations.models import MOSCOW
 from mirea_career.consultations.repository import ConsultationRepository
@@ -55,6 +56,19 @@ class DashboardTests(AioHTTPTestCase):
         await self.call("/events", 9, dict(event, place="Онлайн"))
         event["version"] += 1
         await self.call("/events", 9, dict(event, place="Старый адрес"), 422)
+
+    def test_cover_size_orientation_and_metadata(self):
+        for size, expected in [((2400, 1200), (1200, 600)), ((800, 1600), (600, 1200)), ((400, 300), (400, 300))]:
+            buf = BytesIO()
+            img = Image.new("RGBA", size, (30, 80, 170, 120))
+            exif = Image.Exif()
+            exif[270] = "private metadata"
+            img.save(buf, format="PNG", exif=exif)
+            with Image.open(BytesIO(cover(base64.b64encode(buf.getvalue()).decode()))) as result:
+                self.assertEqual(result.format, "WEBP")
+                self.assertEqual(result.size, expected)
+                self.assertEqual(result.getpixel((0, 0))[3], 120)
+                self.assertFalse(result.getexif())
 
     async def test_publication(self):
         buf = BytesIO()

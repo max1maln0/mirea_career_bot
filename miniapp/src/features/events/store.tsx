@@ -11,6 +11,7 @@ export type Draft = Omit<CareerEvent, "hasPhoto"> & { photo?: string | null };
 
 type Calendar = {
   items: CareerEvent[]; error: string; loaded: boolean;
+  loadCover: (id: string, version: number, signal: AbortSignal, retry: boolean) => Promise<Blob>;
   reload: () => void; save: (event: Draft) => Promise<void>;
 };
 
@@ -23,6 +24,23 @@ export function EventsProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState("");
   const revision = useRef(0);
   const loading = useRef(false);
+
+  // Cache only within this authenticated session. Never put private covers in browser storage.
+  const covers = useRef(new Map<string, Blob>());
+  const loadCover = useCallback(async (id: string, version: number, signal: AbortSignal, retry: boolean) => {
+    const key = id + ":" + version;
+    const cache = covers.current;
+    const hit = cache.get(key);
+    if (hit && !retry) return hit;
+    const response = await resource("/api/events?id=" + encodeURIComponent(id), undefined, signal);
+    const blob = await response.blob();
+    if (blob.type !== "image/webp" || !blob.size) throw new Error("Не удалось загрузить афишу.");
+    if (!signal.aborted) {
+      if (cache.size >= 8) cache.delete(cache.keys().next().value!);
+      cache.set(key, blob);
+    }
+    return blob;
+  }, []);
 
   const reload = useCallback(async () => {
     if (document.hidden || loading.current) return;
@@ -59,7 +77,7 @@ export function EventsProvider({ children }: { children: ReactNode }) {
     setError("");
   }
 
-  return <Context.Provider value={{ items, loaded, error, reload, save }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ items, loaded, error, reload, save, loadCover }}>{children}</Context.Provider>;
 }
 
 export function useEvents() {
