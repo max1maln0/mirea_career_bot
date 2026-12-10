@@ -3,6 +3,7 @@
 import { ArrowLeft } from "lucide-react";
 import { StudentLink } from "@/components/student-link";
 import { useState, type FormEvent, type ReactNode } from "react";
+import { ResumePicker } from "../ui/resume";
 import { AvailabilityFields } from "../ui/availability-fields";
 import { intervalLabel, type Availability } from "../model/availability";
 import { consultationHref, formatLabels, type ConsultationFormat, type NewConsultation } from "../model/consultation";
@@ -46,6 +47,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
+  const [resume, setResume] = useState<File>();
   const [intervals, setIntervals] = useState<Availability[]>([]);
   const [errors, setErrors] = useState<Errors>({});
   const [showOffice, setShowOffice] = useState(false);
@@ -98,7 +100,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
       return;
     }
     try {
-      const item = await createRequest(review);
+      const item = await createRequest(review, resume);
       if (item) {
         onSubmitted();
         if (location.pathname === "/request") {
@@ -170,6 +172,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
               <textarea className={inputClass + " resize-y py-3"} {...field("comment")} rows={3} required={customTopic}
                 maxLength={1000} placeholder="Например, хочу разобрать резюме перед стажировкой" />
             </Field>
+            <ResumePicker file={resume} change={setResume}/>
           </Section>
 
           <div aria-invalid={!!errors.intervals} id="availability-section" tabIndex={-1} className="scroll-mt-4">
@@ -205,6 +208,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
               <ul className="grid gap-2">
                 {intervals.map((slot) => <li key={slot.date + slot.from} className="rounded-xl bg-brand-soft p-3 font-semibold">{intervalLabel(slot)}</li>)}
               </ul>
+              {resume && <p className="rounded-xl bg-canvas p-3 text-sm">Резюме · {resume.name}</p>}
               {review.comment && <p className="whitespace-pre-wrap">{review.comment}</p>}
             </Section>
             <Section title="Данные студента">

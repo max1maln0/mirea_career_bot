@@ -27,7 +27,7 @@ type StoreValue = { channels: string[]; demo: boolean; busy: boolean } & (
       firstName: string;
       profile: Profile;
       saveProfile: (edit: Edit) => Promise<void>;
-      createRequest: (request: NewConsultation) => Promise<Consultation | undefined>;
+      createRequest: (request: NewConsultation, attachment?: File) => Promise<Consultation | undefined>;
       change: (item: Consultation, action: StudentAction) => Promise<boolean>;
     }
   | {
@@ -152,7 +152,7 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
         setBusy(false);
       }
     },
-    createRequest: (request) => save(() => api<Consultation>(false, request)),
+    createRequest: (request, attachment) => save(() => api<Consultation>(false, request, undefined, attachment)),
     change: async (item, action) => !!await save(() =>
       api<Consultation>(false, { ...action, version: item.version }, item.id)),
   } : {

@@ -2,6 +2,7 @@
 
 import { ArrowLeft } from "lucide-react";
 import { StudentLink } from "@/components/student-link";
+import { ResumeDownload } from "../ui/resume";
 import { useState } from "react";
 import { optionsError, intervalError, intervalLabel, type Availability } from "../model/availability";
 import { AvailabilityFields } from "../ui/availability-fields";
@@ -75,6 +76,7 @@ export function ConsultationDetail({ id }: { id: string }) {
             <h1 className="text-[clamp(2rem,9vw,2.75rem)] leading-tight font-bold tracking-[-0.045em]">{item.topic}</h1>
           </header>
 
+          {item.hasResume && <ResumeDownload id={item.id}/>}
           {proposal && (
             <section className={panel} aria-label="Предложение консультанта">
               <h2 className="text-xl font-semibold">Предложение консультанта</h2>

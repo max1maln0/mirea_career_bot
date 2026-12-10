@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowLeft } from "lucide-react";
+import { ResumeDownload } from "../ui/resume";
 import { useState } from "react";
 import { office } from "@contracts/options.json";
 import { AvailabilityDialog } from "../ui/availability-dialog";
@@ -45,6 +46,7 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
           <a href={"tel:" + item.phone}>{item.phone}</a>
           <a href={"mailto:" + encodeURIComponent(item.email)}>{item.email}</a>
         </div>
+        {item.hasResume && <ResumeDownload id={item.id}/>}
         {item.comment && <p className="rounded-xl bg-canvas p-3 whitespace-pre-wrap">{item.comment}</p>}
         {item.meeting && <p>Назначено · {intervalLabel(item.meeting)} · {formatLabels[item.meeting.format]}<br/>{item.meeting.location}</p>}
         {item.proposal && <p className="text-attention">Ждём ответа студента · {intervalLabel(item.proposal)} · {formatLabels[item.proposal.format]}</p>}
