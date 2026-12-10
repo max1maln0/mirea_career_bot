@@ -1,0 +1,54 @@
+export type Availability = {
+  date: string;
+  from: string;
+  to: string;
+};
+
+const moscowClock = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Moscow",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+const displayDate = new Intl.DateTimeFormat("ru-RU", {
+  day: "numeric",
+  month: "long",
+  timeZone: "UTC",
+});
+
+export const maxIntervals = 3;
+
+export function moscowNow() {
+  const parts = moscowClock.formatToParts(new Date());
+  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value;
+  return {
+    date: [get("year"), get("month"), get("day")].join("-"),
+    time: [get("hour"), get("minute")].join(":"),
+  };
+}
+
+export function readableDate(date: string): string {
+  return displayDate.format(new Date(date + "T00:00:00Z"));
+}
+
+export function intervalLabel({ date, from, to }: Availability): string {
+  return readableDate(date) + " · " + from + "–" + to;
+}
+
+export function intervalError(interval: Availability, existing: Availability[]): string | undefined {
+  const now = moscowNow();
+  if (!interval.from || !interval.to) return "Укажи время начала и конца.";
+  if (interval.date < now.date || (interval.date === now.date && interval.from <= now.time)) {
+    return "Выбери время, которое ещё не прошло.";
+  }
+  if (interval.from >= interval.to) return "Время окончания должно быть позже начала.";
+  if (existing.some((other) =>
+    other.date === interval.date && interval.from < other.to && other.from < interval.to
+  )) {
+    return "Этот интервал пересекается с уже добавленным.";
+  }
+}

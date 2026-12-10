@@ -1,4 +1,5 @@
 import { CalendarPlus, GraduationCap } from "lucide-react";
+import Link from "next/link";
 import { ConsultationList, ConsultationTicket } from "./consultation-cards";
 import type { Consultation } from "./consultation";
 
@@ -31,10 +32,10 @@ export function HomeScreen({ consultations }: HomeScreenProps) {
           </p>
         </div>
 
-        <button type="button" disabled className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand px-4 text-lg font-semibold text-white">
+        <Link href="/request" className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand px-4 text-lg font-semibold text-white hover:bg-brand-deep">
           <CalendarPlus className="size-5" aria-hidden="true" />
           Подать заявку
-        </button>
+        </Link>
       </header>
 
       {featured && (
