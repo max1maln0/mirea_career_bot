@@ -1,16 +1,17 @@
+"use client";
+
 import { CalendarPlus, GraduationCap } from "lucide-react";
 import Link from "next/link";
 import { ConsultationList, ConsultationTicket } from "./consultation-cards";
-import type { Consultation } from "./consultation";
+import { sortConsultations } from "./consultation";
+import { useConsultations } from "./consultation-store";
 
-type HomeScreenProps = {
-  consultations: Consultation[];
-};
-
-export function HomeScreen({ consultations }: HomeScreenProps) {
-  const featured = consultations.find(({ status }) => status === "needs_reply")
-    ?? consultations.find(({ status }) => status === "scheduled");
-  const rest = consultations.filter(({ id }) => id !== featured?.id);
+export function HomeScreen() {
+  const { consultations, ready } = useConsultations();
+  const active = sortConsultations(consultations.filter((item) => item.status !== "cancelled"));
+  const featured = active.find((item) => item.status === "needs_reply")
+    ?? active.find((item) => item.status === "scheduled");
+  const rest = active.filter(({ id }) => id !== featured?.id).slice(0, 2);
 
   return (
     <main className="space-y-8">
@@ -48,8 +49,11 @@ export function HomeScreen({ consultations }: HomeScreenProps) {
       )}
 
       <section aria-labelledby="consultations-heading" className="space-y-3">
-        <h2 id="consultations-heading" className="text-xl font-semibold tracking-tight">Мои консультации</h2>
-        <ConsultationList consultations={rest} />
+        <div className="flex items-center justify-between gap-2">
+          <h2 id="consultations-heading" className="text-xl font-semibold tracking-tight">Мои консультации</h2>
+          <Link href="/consultations" className="shrink-0 text-sm font-semibold text-brand-deep underline underline-offset-4">Все заявки</Link>
+        </div>
+        {ready ? <ConsultationList consultations={rest} /> : <p role="status" className="text-muted">Загружаем консультации…</p>}
         <p className="text-sm text-muted">Время московское. На экране демо-заявки.</p>
       </section>
     </main>

@@ -1,0 +1,165 @@
+"use client";
+
+import { ArrowLeft } from "lucide-react";
+import Link from "next/link";
+import { useState } from "react";
+import { intervalError, intervalLabel, type Availability } from "./availability";
+import { AvailabilityFields } from "./availability-fields";
+import { AppointmentDetails, StatusBadge } from "./consultation-cards";
+import { formatLabels } from "./consultation";
+import { useConsultations } from "./consultation-store";
+
+const panel = "space-y-4 rounded-[1.375rem] border border-line bg-surface p-5";
+const primary = "min-h-12 w-full rounded-xl bg-brand px-4 font-semibold text-white hover:bg-brand-deep";
+const secondary = "min-h-12 w-full rounded-xl border border-line px-4 font-semibold text-brand-deep hover:bg-brand-soft";
+
+function TimesList({ times }: { times: Availability[] }) {
+  return (
+    <ul className="space-y-1">
+      {times.map((time) => <li key={time.date + time.from}>{intervalLabel(time)}</li>)}
+    </ul>
+  );
+}
+
+export function ConsultationDetail({ id }: { id: string }) {
+  const { consultations, ready, acceptProposal, proposeTimes, cancelRequest } = useConsultations();
+  const [mode, setMode] = useState<"view" | "change" | "cancel">("view");
+  const [times, setTimes] = useState<Availability[]>([]);
+  const [error, setError] = useState<string>();
+  const item = consultations.find((entry) => entry.id === id);
+  const proposal = item?.status === "needs_reply" ? item.proposal : undefined;
+  const meeting = item?.status === "scheduled" ? item.meeting : undefined;
+  const canChange = item && item.status !== "cancelled";
+
+  function startChange() {
+    if (!item) return;
+    setTimes(item.rescheduleOptions ?? (item.status === "scheduled" ? [] : item.intervals));
+    setError(undefined);
+    setMode("change");
+  }
+
+  function saveChanges() {
+    if (!times.length) {
+      setError("Добавь хотя бы один удобный интервал.");
+      return;
+    }
+    const problem = times.map((time, index) => intervalError(time, times.filter((_, other) => index !== other))).find(Boolean);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    proposeTimes(id, times);
+    setMode("view");
+  }
+
+  return (
+    <main className="space-y-5">
+      <Link href="/consultations" className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-brand-deep">
+        <ArrowLeft className="size-4" aria-hidden="true" /> Мои консультации
+      </Link>
+
+      {!ready ? <p role="status" className="text-muted">Загружаем заявку…</p> : !item ? (
+        <section className={panel}>
+          <h1 className="text-2xl font-semibold">Заявка не найдена</h1>
+          <p className="text-muted">Демо-заявки доступны в браузере, где их создали.</p>
+        </section>
+      ) : (
+        <>
+          <header className="space-y-2">
+            <StatusBadge status={item.status} />
+            <h1 className="text-[clamp(2rem,9vw,2.75rem)] leading-tight font-bold tracking-[-0.045em]">{item.topic}</h1>
+          </header>
+
+          {proposal && (
+            <section className={panel} aria-label="Предложение консультанта">
+              <h2 className="text-xl font-semibold">Консультант предложил время</h2>
+              <AppointmentDetails appointment={proposal} />
+              <p className="text-sm text-muted">Московское время</p>
+              {mode === "view" && (
+                <button type="button" className={primary} onClick={() => {
+                  const problem = intervalError(proposal, []);
+                  if (problem) setError("Это время уже прошло. Предложи другие варианты.");
+                  else { acceptProposal(id); setError(undefined); }
+                }}>Подтвердить время</button>
+              )}
+            </section>
+          )}
+
+          {meeting && (
+            <section className={panel} aria-label="Назначенная встреча">
+              <h2 className="text-xl font-semibold">Назначенная встреча</h2>
+              <AppointmentDetails appointment={meeting} />
+              <p className="text-sm text-muted">Московское время</p>
+              <p className="text-sm text-muted">
+                {meeting.format === "online"
+                  ? "Ссылка для подключения появится в карточке встречи."
+                  : "Пр-т Вернадского, 78, аудитория А-322."}
+              </p>
+              {item.rescheduleOptions && (
+                <aside className="space-y-2 rounded-xl bg-brand-soft p-3 text-sm">
+                  <p className="font-semibold">Запрошен перенос</p>
+                  <p>Текущая встреча в силе до согласования нового времени.</p>
+                  <TimesList times={item.rescheduleOptions} />
+                </aside>
+              )}
+            </section>
+          )}
+
+          {item.status === "in_review" && (
+            <p role="status" className="rounded-xl border border-line bg-brand-soft p-4 text-brand-deep">
+              Ждём ответа Центра карьеры. Встреча ещё не назначена.
+            </p>
+          )}
+
+          {item.status === "cancelled" && (
+            <p className="rounded-xl border border-line bg-surface p-4 text-muted">По этой заявке встреча не состоится.</p>
+          )}
+
+          {mode === "change" ? (
+            <section className={panel} aria-labelledby="replace-times">
+              <h2 id="replace-times" className="text-xl font-semibold">Предложить другое время</h2>
+              <p className="text-sm text-muted">До трёх вариантов по московскому времени.</p>
+              <AvailabilityFields intervals={times} onChange={(next) => { setTimes(next); setError(undefined); }} />
+              {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+              <button type="button" className={primary} onClick={saveChanges}>Сохранить варианты</button>
+              <button type="button" className={secondary} onClick={() => { setMode("view"); setError(undefined); }}>Назад к заявке</button>
+            </section>
+          ) : (
+            <section className={panel} aria-labelledby="request-details">
+              <h2 id="request-details" className="text-xl font-semibold">Детали заявки</h2>
+              <div className="space-y-2 text-sm">
+                <p><span className="font-semibold">Предпочтительный формат:</span> {formatLabels[item.format]}</p>
+                <p className="font-semibold">Твои интервалы</p>
+                <TimesList times={item.intervals} />
+              </div>
+              {mode === "view" && error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+              {canChange && mode === "view" && (
+                <button type="button" className={secondary} onClick={startChange}>
+                  {meeting ? "Запросить перенос" : proposal ? "Предложить другое время" : "Изменить удобное время"}
+                </button>
+              )}
+            </section>
+          )}
+
+          {canChange && mode === "view" && (
+            <button type="button" className="min-h-11 px-3 font-semibold text-red-800" onClick={() => setMode("cancel")}>
+              Отменить заявку
+            </button>
+          )}
+
+          {mode === "cancel" && (
+            <section className={panel}>
+              <h2 className="text-lg font-semibold">Отменить заявку?</h2>
+              {meeting && <p className="text-sm text-muted">Назначенная встреча тоже будет отменена.</p>}
+              <button type="button" className="min-h-12 w-full rounded-xl bg-red-800 px-4 font-semibold text-white"
+                onClick={() => { cancelRequest(id); setMode("view"); setError(undefined); }}>Да, отменить</button>
+              <button type="button" className={secondary} onClick={() => setMode("view")}>Оставить заявку</button>
+            </section>
+          )}
+
+          <p className="text-sm text-muted">Демо-режим. Изменения видны в этом браузере.</p>
+        </>
+      )}
+    </main>
+  );
+}

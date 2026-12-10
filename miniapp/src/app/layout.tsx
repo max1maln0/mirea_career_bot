@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { BottomNav } from "@/components/bottom-nav";
+import { ConsultationProvider } from "@/features/consultations/consultation-store";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -19,10 +20,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="ru">
       <body className="font-sans antialiased">
-        <div className="mx-auto min-h-dvh max-w-[30rem] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-[calc(1.25rem+env(safe-area-inset-top))] sm:px-5">
-          {children}
-        </div>
-        <BottomNav />
+        <ConsultationProvider>
+          <div className="mx-auto min-h-dvh max-w-[30rem] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-[calc(1.25rem+env(safe-area-inset-top))] sm:px-5">
+            {children}
+          </div>
+          <BottomNav />
+        </ConsultationProvider>
       </body>
     </html>
   );

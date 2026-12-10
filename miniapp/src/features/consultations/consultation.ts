@@ -1,21 +1,30 @@
-export type ConsultationStatus = "needs_reply" | "in_review" | "scheduled";
+import type { Availability } from "./availability";
+
+export type ConsultationStatus = "needs_reply" | "in_review" | "scheduled" | "cancelled";
 export type ConsultationFormat = "online" | "in_person" | "any";
+
+export type Appointment = Availability & {
+  format: Exclude<ConsultationFormat, "any">;
+};
 
 export type Consultation = {
   id: string;
   topic: string;
   status: ConsultationStatus;
   format: ConsultationFormat;
-  date: string;
-  from: string;
-  to: string;
-  extraIntervals?: number;
+  intervals: Availability[];
+  proposal?: Appointment;
+  meeting?: Appointment;
+  rescheduleOptions?: Availability[];
 };
+
+export type NewConsultation = Pick<Consultation, "topic" | "format" | "intervals">;
 
 export const statusLabels: Record<ConsultationStatus, string> = {
   needs_reply: "Нужен твой ответ",
   in_review: "На рассмотрении",
   scheduled: "Встреча назначена",
+  cancelled: "Отменена",
 };
 
 export const formatLabels: Record<ConsultationFormat, string> = {
@@ -24,11 +33,19 @@ export const formatLabels: Record<ConsultationFormat, string> = {
   any: "Любой",
 };
 
+const statusOrder: Record<ConsultationStatus, number> = {
+  needs_reply: 0,
+  scheduled: 1,
+  in_review: 2,
+  cancelled: 3,
+};
+
 const shortDate = new Intl.DateTimeFormat("ru-RU", {
   day: "numeric",
   month: "short",
   timeZone: "Europe/Moscow",
 });
+
 const weekday = new Intl.DateTimeFormat("ru-RU", {
   weekday: "short",
   timeZone: "Europe/Moscow",
@@ -42,4 +59,22 @@ export function consultationDate(date: string) {
     month: parts.find(({ type }) => type === "month")?.value.replace(".", ""),
     weekday: weekday.format(atNoon),
   };
+}
+
+export function primaryInterval(consultation: Consultation): Availability | undefined {
+  return consultation.meeting ?? consultation.proposal ?? consultation.intervals[0];
+}
+
+export function sortConsultations(consultations: Consultation[]) {
+  return [...consultations].sort((a, b) => {
+    const difference = statusOrder[a.status] - statusOrder[b.status];
+    if (difference || a.status !== "scheduled") return difference;
+    const first = primaryInterval(a);
+    const second = primaryInterval(b);
+    return (first?.date + " " + first?.from).localeCompare(second?.date + " " + second?.from);
+  });
+}
+
+export function consultationHref(id: string) {
+  return "/consultations/" + encodeURIComponent(id);
 }
