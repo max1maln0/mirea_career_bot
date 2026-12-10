@@ -8,10 +8,11 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    HttpUrl,
     field_validator,
     model_validator,
 )
+
+from mirea_career.urls import checked_https
 
 MOSCOW = timezone(timedelta(hours=3))
 Clock = Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
@@ -77,14 +78,7 @@ class Appointment(Interval):
     @model_validator(mode="after")
     def check_location(self) -> Self:
         if self.format == "online":
-            raw = self.location
-            if (not raw.startswith("https://") or "\\" in raw or "@" in raw[8:].split("/")[0]
-                    or any(ch.isspace() or not ch.isprintable() for ch in raw)):
-                raise ValueError("invalid meeting URL")
-            url = HttpUrl(raw)
-            if url.scheme != "https" or not url.host or url.username or url.password:
-                raise ValueError("invalid meeting URL")
-            self.location = str(url)
+            checked_https(self.location)
         return self
 
 
