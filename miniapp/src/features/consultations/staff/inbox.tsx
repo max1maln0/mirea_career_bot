@@ -2,6 +2,7 @@
 
 import { ChevronRight, Search } from "lucide-react";
 import { usePathname } from "next/navigation";
+import { VacancyEditor } from "@/features/vacancies/editor";
 import { StaffCalendar } from "@/features/events/editor";
 import { Archive } from "./archive";
 import { useState } from "react";
@@ -24,6 +25,7 @@ function group(item: StaffSummary) {
 
 export function StaffScreen() {
   const path = usePathname();
+  if (path === "/staff/vacancies") return <VacancyEditor />;
   if (path === "/staff/calendar") return <StaffCalendar />;
   return <Inbox key={path} archive={path === "/staff/archive"} />;
 }
