@@ -15,6 +15,7 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 from mirea_career.api.server import app_for
 from mirea_career.bot.__main__ import run_bot
+from mirea_career.bot.handlers.start import router
 from mirea_career.config import Settings
 from mirea_career.consultations.models import MOSCOW, Request
 from mirea_career.consultations.repository import ConsultationRepository
@@ -95,15 +96,56 @@ async def ssh_tunnel(binary, stack):
         else:
             raise RuntimeError("Не удалось получить адрес от localhost.run.")
 
+    changes = asyncio.Queue()
+
     async def drain():
-        async for _ in tunnel.stdout:
-            pass
+        async for line in tunnel.stdout:
+            match = re.search(rb"https://[a-z0-9-]+\.(?:app\.)?lhr\.life\b", line)
+            if match:
+                changes.put_nowait(match[0].decode())
+        changes.put_nowait(None)
 
     reader = asyncio.create_task(drain())
     stack.callback(reader.cancel)
-    print("HTTPS", url, flush=True)
-    await wait_ready(url, tunnel, 60)
-    return url, tunnel
+    return url, tunnel, changes
+
+
+class PilotLink:
+    """Inject the currently verified URL into each menu without restarting polling."""
+
+    def __init__(self, settings):
+        self.settings = settings
+        self.url = None
+
+    async def __call__(self, handler, event, data):
+        if not self.url:
+            await event.answer("Стенд переподключается. Повтори /start через несколько секунд.")
+            return
+        data["settings"] = replace(self.settings, mini_app_url=self.url)
+        return await handler(event, data)
+
+    async def maintain(self, binary, username):
+        while True:
+            try:
+                async with AsyncExitStack() as stack:
+                    url, tunnel, changes = await ssh_tunnel(binary, stack)
+                    while url:
+                        await wait_ready(url, tunnel, 15 if not self.url else 7)
+                        if url != self.url:
+                            self.url = url
+                            print(f"HTTPS {url} | Telegram https://t.me/{username} /start", flush=True)
+                        try:
+                            updated = await asyncio.wait_for(changes.get(), timeout=12)
+                        except TimeoutError:
+                            continue
+                        if updated != url:
+                            self.url = None
+                            url = updated
+            except (TimeoutError, RuntimeError, OSError, ClientError):
+                print("Туннель недоступен, повторяю подключение.", flush=True)
+            finally:
+                self.url = None
+            await asyncio.sleep(2)
 
 
 async def wait_stop():
@@ -136,10 +178,11 @@ async def launch(example):
         )
         stack.push_async_callback(stop_process, frontend)
         await wait_ready(LOCAL, frontend, 20)
-        url, tunnel = await ssh_tunnel(binary, stack)
-        print(f"Telegram https://t.me/{me.username} /start", flush=True)
+        link = PilotLink(settings)
+        router.message.middleware(link)
+        router.callback_query.middleware(link)
         tasks = [asyncio.create_task(coro) for coro in (
-            run_bot(replace(settings, mini_app_url=url)), frontend.wait(), tunnel.wait(), wait_stop(),
+            run_bot(settings), frontend.wait(), link.maintain(binary, me.username), wait_stop(),
         )]
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
