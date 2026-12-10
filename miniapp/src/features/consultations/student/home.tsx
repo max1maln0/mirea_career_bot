@@ -2,6 +2,7 @@
 
 import { CalendarPlus, GraduationCap } from "lucide-react";
 import Link from "next/link";
+import { Team } from "./team";
 import { ConsultationList, ConsultationTicket } from "../ui/consultation-cards";
 import { isPastMeeting, sortConsultations } from "../model/consultation";
 import { useStudentConsultations } from "../model/provider";
@@ -70,6 +71,7 @@ export function HomeScreen() {
         </section>
       )}
       {active.length > 0 && <p className="text-sm text-muted">Время указано по Москве.</p>}
+      <Team />
     </main>
   );
 }
