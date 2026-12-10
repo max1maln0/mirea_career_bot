@@ -131,7 +131,7 @@ export function RequestForm() {
         </p>
       </header>
 
-      {demo && <p className="rounded-xl bg-attention-soft p-3 text-sm text-attention">Тестовый режим. Используй вымышленные данные. Заявку увидят в локальном кабинете сотрудника.</p>}
+      {demo && <p className="rounded-xl bg-attention-soft p-3 text-sm text-attention">Тестовый режим. Используй вымышленные данные. Заявку увидит сотрудник тестового стенда.</p>}
       <form method="post" noValidate onSubmit={submit} className="space-y-5"
         onBlur={(e) => updateField(e.currentTarget, e.target.getAttribute("name") ?? "", true)}
         onChange={(e) => updateField(e.currentTarget, e.target.getAttribute("name") ?? "")}>

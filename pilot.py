@@ -1,0 +1,170 @@
+"""Temporary Telegram pilot. Only the production Next.js server crosses the tunnel."""
+import argparse
+import asyncio
+import os
+import re
+import shutil
+from contextlib import AsyncExitStack
+from dataclasses import replace
+from datetime import datetime, timedelta
+from pathlib import Path
+from uuid import uuid4
+
+from aiogram import Bot
+from aiohttp import ClientError, ClientSession, ClientTimeout, web
+
+from mirea_career.api.server import app_for
+from mirea_career.bot.__main__ import run_bot
+from mirea_career.config import Settings
+from mirea_career.consultations.models import MOSCOW, Request
+from mirea_career.consultations.repository import ConsultationRepository
+
+ROOT = Path(__file__).resolve().parent
+APP = ROOT / "miniapp"
+DATA = ROOT / "data"
+STOP = DATA / "pilot.stop"
+LOCAL = "http://127.0.0.1:3212"
+
+
+def add_example(repo):
+    if repo.list(0, False):
+        return
+    today = datetime.now(MOSCOW).date()
+    days = [today + timedelta(days=i) for i in range(1, 6) if (today + timedelta(days=i)).weekday() < 5]
+    repo.create(0, Request.model_validate({
+        "id": str(uuid4()), "fullName": "Тестова Анна", "phone": "+79991234567",
+        "email": "student@example.org", "institute": "ИИТ", "group": "ИКБО-12-25",
+        "course": "2 курс", "direction": "09.03.03 Прикладная информатика",
+        "topic": "Поиск стажировки", "format": "any",
+        "comment": "Учебный пример. Хочу подготовиться к первой стажировке в аналитике. Контакты вымышленные.",
+        "intervals": [
+            {"date": str(days[0]), "from": "10:00", "to": "12:00"},
+            {"date": str(days[1]), "from": "14:00", "to": "15:00"},
+        ],
+    }))
+
+
+def child_environment():
+    return {key: value for key, value in os.environ.items()
+            if key.upper() not in {"BOT_TOKEN", "STAFF_TELEGRAM_IDS", "MINI_APP_URL"}}
+
+
+async def stop_process(process):
+    if process.returncode is None:
+        process.terminate()
+        await process.wait()
+
+
+async def wait_ready(url, process, seconds):
+    async with ClientSession(timeout=ClientTimeout(total=6)) as http:
+        async with asyncio.timeout(seconds):
+            while process.returncode is None:
+                try:
+                    async with http.get(url, allow_redirects=False) as page:
+                        if page.status == 200 and "telegram-web-app.js" in await page.text():
+                            async with http.get(url + "/api/consultations", headers={"X-Mini-App": "1"}) as api:
+                                if api.status == 401:
+                                    return
+                except (ClientError, TimeoutError):
+                    pass
+                await asyncio.sleep(1)
+    raise RuntimeError("Сервис завершился до проверки готовности.")
+
+
+async def ssh_tunnel(binary, stack):
+    tunnel = await asyncio.create_subprocess_exec(
+        binary, "-F", "none", "-T", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
+        "-o", "IdentityFile=none", "-o", "IdentityAgent=none", "-o", "ForwardAgent=no",
+        "-o", "ExitOnForwardFailure=yes", "-o", "ConnectTimeout=15",
+        "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3",
+        "-o", "StrictHostKeyChecking=accept-new", "-o", "UserKnownHostsFile=data/pilot_known_hosts",
+        "-R", "80:127.0.0.1:3212", "nokey@localhost.run", cwd=ROOT, env=child_environment(),
+        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+    )
+    stack.push_async_callback(stop_process, tunnel)
+    async with asyncio.timeout(40):
+        async for line in tunnel.stdout:
+            match = re.search(rb"https://[a-z0-9-]+\.(?:app\.)?lhr\.life\b", line)
+            if match:
+                url = match[0].decode()
+                break
+            if b"failed" in line.lower() or b"permission denied (" in line.lower():
+                print(line.decode(errors="replace").strip()[:200], flush=True)
+        else:
+            raise RuntimeError("Не удалось получить адрес от localhost.run.")
+
+    async def drain():
+        async for _ in tunnel.stdout:
+            pass
+
+    reader = asyncio.create_task(drain())
+    stack.callback(reader.cancel)
+    print("HTTPS", url, flush=True)
+    await wait_ready(url, tunnel, 60)
+    return url, tunnel
+
+
+async def wait_stop():
+    while not STOP.exists():
+        await asyncio.sleep(1)
+
+
+async def launch(example):
+    settings = Settings.load()
+    binary = shutil.which("ssh")
+    node = shutil.which("node")
+    if not node or not binary or not (APP / ".next/BUILD_ID").exists():
+        raise SystemExit("Нужны node, ssh и npm.cmd --prefix miniapp run build.")
+    async with Bot(token=settings.bot_token) as bot:
+        me = await bot.get_me()
+        if (await bot.get_webhook_info()).url:
+            raise SystemExit("Для бота уже настроен webhook.")
+    repo = ConsultationRepository(DATA / "pilot.sqlite3")
+    runner = web.AppRunner(app_for(repo, settings.bot_token, settings.staff_ids, pilot=True), access_log=None)
+    async with AsyncExitStack() as stack:
+        await runner.setup()
+        stack.push_async_callback(runner.cleanup)
+        await web.TCPSite(runner, "127.0.0.1", 8010).start()
+        STOP.unlink(missing_ok=True)
+        if example:
+            add_example(repo)
+        frontend = await asyncio.create_subprocess_exec(
+            node, "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", "3212", cwd=APP,
+            env=child_environment(),
+        )
+        stack.push_async_callback(stop_process, frontend)
+        await wait_ready(LOCAL, frontend, 20)
+        url, tunnel = await ssh_tunnel(binary, stack)
+        print(f"Telegram https://t.me/{me.username} /start", flush=True)
+        tasks = [asyncio.create_task(coro) for coro in (
+            run_bot(replace(settings, mini_app_url=url)), frontend.wait(), tunnel.wait(), wait_stop(),
+        )]
+        try:
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--example", action="store_true", help="Create one fictitious request on first use")
+    parser.add_argument("--stop", action="store_true", help="Stop the pilot started from this checkout")
+    args = parser.parse_args()
+    if args.stop:
+        DATA.mkdir(exist_ok=True)
+        STOP.touch()
+    else:
+        try:
+            asyncio.run(launch(args.example))
+        except KeyboardInterrupt:
+            pass
+        except TimeoutError:
+            raise SystemExit("Стенд не ответил вовремя. Проверьте сеть и повторите запуск.") from None
+        except OSError as exc:
+            if exc.errno in (98, 10048):
+                raise SystemExit("Порт занят. Проверьте, не запущен ли уже стенд или API.") from None
+            raise

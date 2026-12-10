@@ -15,7 +15,7 @@ from mirea_career.consultations.validation import MESSAGES
 from .auth import authenticate
 
 
-def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[int], *, demo=False, demo_staff=False):
+def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[int], *, demo=False, demo_staff=False, pilot=False):
     if demo and (token or staff_ids):
         raise ValueError("Demo cannot use Telegram credentials")
     if demo_staff and not demo:
@@ -45,7 +45,7 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                 result = await asyncio.to_thread(store.staff_detail, req.query["id"])
             elif req.method == "GET":
                 items = await asyncio.to_thread(store.list, user, staff)
-                result = {"items": items, "role": "staff" if staff else "student", "demo": demo}
+                result = {"items": items, "role": "staff" if staff else "student", "demo": demo, "pilot": pilot}
             else:
                 if req.content_type != "application/json" or (req.charset or "utf-8").lower() != "utf-8":
                     raise Problem(415, "Ожидается JSON в кодировке UTF-8.")

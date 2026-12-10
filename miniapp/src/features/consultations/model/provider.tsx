@@ -6,7 +6,7 @@ import { AccessError, api, FormError } from "../api/client";
 import type { Availability } from "./availability";
 import type { Appointment, Consultation, NewConsultation, StaffSummary } from "./consultation";
 
-type Inbox = { demo: boolean } & (
+type Inbox = { demo: boolean; pilot?: boolean } & (
   | { role: "student"; items: Consultation[] }
   | { role: "staff"; items: StaffSummary[] }
 );
@@ -119,7 +119,7 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
     );
   }
 
-  const common = { busy, demo: inbox.demo };
+  const common = { busy, demo: inbox.demo || !!inbox.pilot };
   const value: StoreValue = inbox.role === "student" ? {
     ...common, role: "student", consultations: inbox.items,
     createRequest: (request) => save(() => api<Consultation>(false, request)),
