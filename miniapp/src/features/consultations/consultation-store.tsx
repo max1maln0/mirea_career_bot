@@ -1,90 +1,131 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { intervalError, maxIntervals, type Availability } from "./availability";
-import type { Consultation, NewConsultation } from "./consultation";
-import { createDemoConsultations } from "./demo-data";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
+import type { Availability } from "./availability";
+import type { Appointment, Consultation, NewConsultation } from "./consultation";
 
-const storageKey = "mirea-career:demo-consultations:v1";
+type Inbox = { items: Consultation[]; canManage: boolean; demo: boolean };
+type Action = { action: "cancel" | "accept" }
+  | { action: "times"; intervals: Availability[] }
+  | { action: "confirm" | "offer"; appointment: Appointment };
 
 type ConsultationStore = {
   consultations: Consultation[];
   ready: boolean;
-  createRequest: (request: NewConsultation) => string;
-  acceptProposal: (id: string) => void;
-  proposeTimes: (id: string, times: Availability[]) => void;
-  cancelRequest: (id: string) => void;
+  demo: boolean;
+  canManage: boolean;
+  busy: boolean;
+  createRequest: (request: NewConsultation) => Promise<Consultation | undefined>;
+  change: (item: Consultation, action: Action) => Promise<boolean>;
 };
+
+declare global {
+  interface Window {
+    Telegram?: { WebApp?: { initData: string; ready: () => void } };
+  }
+}
 
 const Store = createContext<ConsultationStore | null>(null);
 
+async function api<T>(staff: boolean, body?: unknown, id?: string): Promise<T> {
+  const query = new URLSearchParams({ staff: staff ? "1" : "0" });
+  if (id) query.set("id", id);
+  const response = await fetch("/api/consultations?" + query, {
+    method: body ? "POST" : "GET",
+    headers: {
+      "X-Mini-App": "1",
+      "X-Telegram-Init-Data": window.Telegram?.WebApp?.initData ?? "",
+      "Content-Type": "application/json",
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    cache: "no-store",
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+}
+
 export function ConsultationProvider({ children }: { children: ReactNode }) {
-  const [consultations, setConsultations] = useState<Consultation[]>([]);
-  const [ready, setReady] = useState(false);
+  const staff = usePathname() === "/staff";
+  return <InboxProvider key={String(staff)} staff={staff}>{children}</InboxProvider>;
+}
+
+function InboxProvider({ children, staff }: { children: ReactNode; staff: boolean }) {
+  const [inbox, setInbox] = useState<Inbox>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const generation = useRef(0);
+
+  const load = useCallback(async (silent = false) => {
+    if (saving.current || document.hidden) return;
+    const ticket = ++generation.current;
+    try {
+      const data = await api<Inbox>(staff);
+      if (ticket !== generation.current) return;
+      setInbox(data);
+      if (!silent) setError("");
+    } catch (e) {
+      if (ticket === generation.current) setError(message(e));
+    }
+  }, [staff]);
 
   useEffect(() => {
-    let initial = createDemoConsultations();
+    window.Telegram?.WebApp?.ready();
+    void load();
+    const refresh = () => void load(true);
+    document.addEventListener("visibilitychange", refresh);
+    const timer = window.setInterval(refresh, 20000);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [load]);
+
+  async function save(body: unknown, id?: string) {
+    if (saving.current) return;
+    saving.current = true;
+    generation.current++;
+    setBusy(true);
+    setError("");
     try {
-      const stored = window.localStorage.getItem(storageKey);
-      const parsed = stored ? JSON.parse(stored) : null;
-      if (Array.isArray(parsed) && parsed.every((item) =>
-        item && typeof item.id === "string" && typeof item.topic === "string" && Array.isArray(item.intervals)
-      )) initial = parsed;
-    } catch {
-      // The demo works in memory if the browser blocks storage.
+      const item = await api<Consultation>(staff, body, id);
+      setInbox((prev) => prev && ({
+        ...prev, items: [item, ...prev.items.filter((entry) => entry.id !== item.id)],
+      }));
+      return item;
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      saving.current = false;
+      setBusy(false);
     }
-    setConsultations(initial);
-    setReady(true);
-  }, []);
-
-  useEffect(() => {
-    if (!ready) return;
-    try {
-      window.localStorage.setItem(storageKey, JSON.stringify(consultations));
-    } catch {
-      // Storage is optional for this demo.
-    }
-  }, [consultations, ready]);
-
-  function createRequest(request: NewConsultation) {
-    const id = crypto.randomUUID();
-    setConsultations((current) => [{ ...request, id, status: "in_review" }, ...current]);
-    return id;
-  }
-
-  function update(id: string, change: (item: Consultation) => Consultation) {
-    setConsultations((current) => current.map((item) => item.id === id ? change(item) : item));
-  }
-
-  function acceptProposal(id: string) {
-    update(id, (item) => {
-      if (item.status !== "needs_reply" || !item.proposal || intervalError(item.proposal, [])) return item;
-      return { ...item, status: "scheduled", meeting: item.proposal, proposal: undefined };
-    });
-  }
-
-  function proposeTimes(id: string, times: Availability[]) {
-    if (!times.length || times.length > maxIntervals || times.some((time, index) =>
-      intervalError(time, times.filter((_, other) => index !== other))
-    )) return;
-    update(id, (item) => {
-      if (item.status === "cancelled") return item;
-      if (item.status === "scheduled") return { ...item, rescheduleOptions: times };
-      return { ...item, status: "in_review", intervals: times, proposal: undefined };
-    });
-  }
-
-  function cancelRequest(id: string) {
-    update(id, (item) => ({
-      ...item, status: "cancelled", proposal: undefined, meeting: undefined, rescheduleOptions: undefined,
-    }));
+    void load(true);
   }
 
   return (
-    <Store.Provider value={{ consultations, ready, createRequest, acceptProposal, proposeTimes, cancelRequest }}>
+    <Store.Provider value={{
+      consultations: inbox?.items ?? [], ready: !!inbox, busy,
+      demo: !!inbox?.demo, canManage: !!inbox?.canManage,
+      createRequest: (request) => save(request),
+      change: async (item, action) => !!await save({ ...action, version: item.version }, item.id),
+    }}>
+      {error && (
+        <div className="fixed inset-x-3 top-3 z-40 mx-auto max-w-md rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900 shadow-md" role="alert">
+          {error}
+          <button className="ml-3 min-h-10 font-semibold underline" onClick={() => void load()}>Обновить</button>
+          {inbox && <button className="ml-3 min-h-10" onClick={() => setError("")}>Закрыть</button>}
+        </div>
+      )}
       {children}
     </Store.Provider>
   );
+}
+
+function message(error: unknown) {
+  return error instanceof Error && /[а-я]/i.test(error.message)
+    ? error.message : "Не удалось связаться с сервером. Проверьте соединение.";
 }
 
 export function useConsultations() {

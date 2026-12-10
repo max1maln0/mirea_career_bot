@@ -4,11 +4,21 @@ export type ConsultationStatus = "needs_reply" | "in_review" | "scheduled" | "ca
 export type ConsultationFormat = "online" | "in_person" | "any";
 
 export type Appointment = Availability & {
+  location: string;
   format: Exclude<ConsultationFormat, "any">;
 };
 
 export type Consultation = {
   id: string;
+  version: number;
+  fullName: string;
+  phone: string;
+  email: string;
+  course: string;
+  group: string;
+  institute: string;
+  direction: string;
+  comment: string;
   topic: string;
   status: ConsultationStatus;
   format: ConsultationFormat;
@@ -18,7 +28,7 @@ export type Consultation = {
   rescheduleOptions?: Availability[];
 };
 
-export type NewConsultation = Pick<Consultation, "topic" | "format" | "intervals">;
+export type NewConsultation = Omit<Consultation, "version" | "status" | "meeting" | "proposal" | "rescheduleOptions">;
 
 export const statusLabels: Record<ConsultationStatus, string> = {
   needs_reply: "Нужен твой ответ",
@@ -62,7 +72,7 @@ export function consultationDate(date: string) {
 }
 
 export function primaryInterval(consultation: Consultation): Availability | undefined {
-  return consultation.meeting ?? consultation.proposal ?? consultation.intervals[0];
+  return consultation.proposal ?? consultation.meeting ?? consultation.intervals[0];
 }
 
 export function sortConsultations(consultations: Consultation[]) {

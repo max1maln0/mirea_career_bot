@@ -32,7 +32,7 @@ export function ConsultationsScreen() {
               <ConsultationList consultations={cancelled} />
             </section>
           )}
-          <p className="text-sm text-muted">Время московское. Демо-режим.</p>
+          <p className="text-sm text-muted">Время указано по Москве.</p>
         </>
       ) : <p role="status" className="text-muted">Загружаем консультации…</p>}
     </main>

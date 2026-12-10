@@ -88,7 +88,7 @@ export function ConsultationList({ consultations }: { consultations: Consultatio
         const interval = primaryInterval(consultation);
         const date = interval ? consultationDate(interval.date) : null;
         const more = consultation.status === "in_review" ? consultation.intervals.length - 1 : 0;
-        const format = consultation.meeting?.format ?? consultation.proposal?.format ?? consultation.format;
+        const format = consultation.proposal?.format ?? consultation.meeting?.format ?? consultation.format;
         return (
           <li key={consultation.id}>
             <Link href={consultationHref(consultation.id)} className="flex items-start gap-3 rounded-[1.375rem] p-3.5 hover:bg-canvas/60">

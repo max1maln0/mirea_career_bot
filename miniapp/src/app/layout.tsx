@@ -1,3 +1,4 @@
+import Script from "next/script";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { BottomNav } from "@/components/bottom-nav";
@@ -19,6 +20,11 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="ru">
+      <head>
+        {process.env.NODE_ENV === "production" && (
+          <Script src="https://telegram.org/js/telegram-web-app.js?65" strategy="beforeInteractive" />
+        )}
+      </head>
       <body className="font-sans antialiased">
         <ConsultationProvider>
           <div className="mx-auto min-h-dvh max-w-[30rem] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-[calc(1.25rem+env(safe-area-inset-top))] sm:px-5">

@@ -7,7 +7,7 @@ import { sortConsultations } from "./consultation";
 import { useConsultations } from "./consultation-store";
 
 export function HomeScreen() {
-  const { consultations, ready } = useConsultations();
+  const { consultations, ready, demo, canManage } = useConsultations();
   const active = sortConsultations(consultations.filter((item) => item.status !== "cancelled"));
   const featured = active.find((item) => item.status === "needs_reply")
     ?? active.find((item) => item.status === "scheduled");
@@ -39,6 +39,12 @@ export function HomeScreen() {
         </Link>
       </header>
 
+      {canManage && (
+        <Link href="/staff" className="flex min-h-12 items-center justify-between rounded-2xl border border-line bg-surface px-4 font-semibold text-brand-deep">
+          Кабинет сотрудника <span aria-hidden="true">→</span>
+        </Link>
+      )}
+      {demo && <p className="text-sm text-muted">Тестовая база на этом компьютере. Используй вымышленные данные.</p>}
       {featured && (
         <section aria-labelledby="featured-heading" className="space-y-3">
           <h2 id="featured-heading" className="text-xl font-semibold tracking-tight">
@@ -54,7 +60,7 @@ export function HomeScreen() {
           <Link href="/consultations" className="shrink-0 text-sm font-semibold text-brand-deep underline underline-offset-4">Все заявки</Link>
         </div>
         {ready ? <ConsultationList consultations={rest} /> : <p role="status" className="text-muted">Загружаем консультации…</p>}
-        <p className="text-sm text-muted">Время московское. На экране демо-заявки.</p>
+        <p className="text-sm text-muted">Время указано по Москве.</p>
       </section>
     </main>
   );

@@ -22,13 +22,13 @@ function TimesList({ times }: { times: Availability[] }) {
 }
 
 export function ConsultationDetail({ id }: { id: string }) {
-  const { consultations, ready, acceptProposal, proposeTimes, cancelRequest } = useConsultations();
+  const { consultations, ready, change, busy } = useConsultations();
   const [mode, setMode] = useState<"view" | "change" | "cancel">("view");
   const [times, setTimes] = useState<Availability[]>([]);
   const [error, setError] = useState<string>();
   const item = consultations.find((entry) => entry.id === id);
   const proposal = item?.status === "needs_reply" ? item.proposal : undefined;
-  const meeting = item?.status === "scheduled" ? item.meeting : undefined;
+  const meeting = item?.meeting;
   const canChange = item && item.status !== "cancelled";
 
   function startChange() {
@@ -38,7 +38,7 @@ export function ConsultationDetail({ id }: { id: string }) {
     setMode("change");
   }
 
-  function saveChanges() {
+  async function saveChanges() {
     if (!times.length) {
       setError("Добавь хотя бы один удобный интервал.");
       return;
@@ -48,8 +48,7 @@ export function ConsultationDetail({ id }: { id: string }) {
       setError(problem);
       return;
     }
-    proposeTimes(id, times);
-    setMode("view");
+    if (item && await change(item, { action: "times", intervals: times })) setMode("view");
   }
 
   return (
@@ -61,7 +60,7 @@ export function ConsultationDetail({ id }: { id: string }) {
       {!ready ? <p role="status" className="text-muted">Загружаем заявку…</p> : !item ? (
         <section className={panel}>
           <h1 className="text-2xl font-semibold">Заявка не найдена</h1>
-          <p className="text-muted">Демо-заявки доступны в браузере, где их создали.</p>
+          <p className="text-muted">Проверь, что открыл приложение с нужного аккаунта.</p>
         </section>
       ) : (
         <>
@@ -74,12 +73,14 @@ export function ConsultationDetail({ id }: { id: string }) {
             <section className={panel} aria-label="Предложение консультанта">
               <h2 className="text-xl font-semibold">Консультант предложил время</h2>
               <AppointmentDetails appointment={proposal} />
+              {proposal.format === "in_person" && <p>{proposal.location}</p>}
+              {meeting && <p className="text-sm text-brand">Пока ты не подтвердишь перенос, прежняя встреча остаётся в силе.</p>}
               <p className="text-sm text-muted">Московское время</p>
               {mode === "view" && (
-                <button type="button" className={primary} onClick={() => {
+                <button disabled={busy} type="button" className={primary} onClick={() => {
                   const problem = intervalError(proposal, []);
                   if (problem) setError("Это время уже прошло. Предложи другие варианты.");
-                  else { acceptProposal(id); setError(undefined); }
+                  else { void change(item, { action: "accept" }); setError(undefined); }
                 }}>Подтвердить время</button>
               )}
             </section>
@@ -92,8 +93,8 @@ export function ConsultationDetail({ id }: { id: string }) {
               <p className="text-sm text-muted">Московское время</p>
               <p className="text-sm text-muted">
                 {meeting.format === "online"
-                  ? "Ссылка для подключения появится в карточке встречи."
-                  : "Пр-т Вернадского, 78, аудитория А-322."}
+                  ? <a href={meeting.location} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand underline">Подключиться к встрече ↗</a>
+                  : meeting.location}
               </p>
               {item.rescheduleOptions && (
                 <aside className="space-y-2 rounded-xl bg-brand-soft p-3 text-sm">
@@ -121,8 +122,8 @@ export function ConsultationDetail({ id }: { id: string }) {
               <p className="text-sm text-muted">До трёх вариантов по московскому времени.</p>
               <AvailabilityFields intervals={times} onChange={(next) => { setTimes(next); setError(undefined); }} />
               {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
-              <button type="button" className={primary} onClick={saveChanges}>Сохранить варианты</button>
-              <button type="button" className={secondary} onClick={() => { setMode("view"); setError(undefined); }}>Назад к заявке</button>
+              <button disabled={busy} type="button" className={primary} onClick={saveChanges}>Сохранить варианты</button>
+              <button disabled={busy} type="button" className={secondary} onClick={() => { setMode("view"); setError(undefined); }}>Назад к заявке</button>
             </section>
           ) : (
             <section className={panel} aria-labelledby="request-details">
@@ -134,7 +135,7 @@ export function ConsultationDetail({ id }: { id: string }) {
               </div>
               {mode === "view" && error && <p role="alert" className="text-sm text-red-800">{error}</p>}
               {canChange && mode === "view" && (
-                <button type="button" className={secondary} onClick={startChange}>
+                <button disabled={busy} type="button" className={secondary} onClick={startChange}>
                   {meeting ? "Запросить перенос" : proposal ? "Предложить другое время" : "Изменить удобное время"}
                 </button>
               )}
@@ -142,7 +143,7 @@ export function ConsultationDetail({ id }: { id: string }) {
           )}
 
           {canChange && mode === "view" && (
-            <button type="button" className="min-h-11 px-3 font-semibold text-red-800" onClick={() => setMode("cancel")}>
+            <button disabled={busy} type="button" className="min-h-11 px-3 font-semibold text-red-800" onClick={() => setMode("cancel")}>
               Отменить заявку
             </button>
           )}
@@ -151,13 +152,22 @@ export function ConsultationDetail({ id }: { id: string }) {
             <section className={panel}>
               <h2 className="text-lg font-semibold">Отменить заявку?</h2>
               {meeting && <p className="text-sm text-muted">Назначенная встреча тоже будет отменена.</p>}
-              <button type="button" className="min-h-12 w-full rounded-xl bg-red-800 px-4 font-semibold text-white"
-                onClick={() => { cancelRequest(id); setMode("view"); setError(undefined); }}>Да, отменить</button>
-              <button type="button" className={secondary} onClick={() => setMode("view")}>Оставить заявку</button>
+              <button disabled={busy} type="button" className="min-h-12 w-full rounded-xl bg-red-800 px-4 font-semibold text-white"
+                onClick={async () => { if (await change(item, { action: "cancel" })) setMode("view"); }}>Да, отменить</button>
+              <button disabled={busy} type="button" className={secondary} onClick={() => setMode("view")}>Оставить заявку</button>
             </section>
           )}
 
-          <p className="text-sm text-muted">Демо-режим. Изменения видны в этом браузере.</p>
+          <details className={panel}>
+            <summary className="cursor-pointer font-semibold">Мои данные и комментарий</summary>
+            <div className="space-y-2 text-sm wrap-anywhere">
+              <p>{item.fullName}</p>
+              <p>{item.email} · {item.phone}</p>
+              <p>{item.institute} · {item.course} · {item.group}</p>
+              <p>{item.direction}</p>
+              {item.comment && <p className="whitespace-pre-wrap">{item.comment}</p>}
+            </div>
+          </details>
         </>
       )}
     </main>
