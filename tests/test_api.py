@@ -11,7 +11,7 @@ from aiohttp.test_utils import AioHTTPTestCase
 from mirea_career.api.server import app_for
 from mirea_career.config import parse_staff_ids
 from mirea_career.consultations.repository import ConsultationRepository
-from tests.fixtures import MEETING, SLOT, TOKEN, sample_request, signed
+from tests.fixtures import MEETING, SECOND, SLOT, TOKEN, sample_request, signed
 
 
 class LimitTests(TestCase):
@@ -79,11 +79,34 @@ class ApiTests(AioHTTPTestCase):
         await self.call({"action": "confirm", "appointment": MEETING, "version": 1}, status=403)
         self.assertEqual(len((await self.call(user=9, staff=True))["items"]), 1)
 
+    async def test_staff_cancellation_and_late_link(self):
+        await self.call(self.body)
+        for reason in (None, "   ", "..."):
+            await self.call({"action": "cancel", "version": 1, "reason": reason}, user=9, staff=True, status=422)
+        await self.call({"action": "cancel", "version": 1, "reason": "Отмена"}, status=403)
+        await self.call({"action": "times", "version": 1, "intervals": [SLOT]}, status=422)
+        update = {"action": "link", "version": 2, "link": MEETING["location"]}
+        await self.call({**update, "version": 1}, user=9, staff=True, status=409)
+        await self.call({"action": "confirm", "version": 1, "appointment": {**SLOT, "format": "online"}},
+                        user=9, staff=True)
+        self.assertEqual((await self.call())["items"][0]["meeting"]["location"], "")
+        await self.call(update, status=403)
+        await self.call({**update, "link": "javascript:alert(1)"}, user=9, staff=True, status=422)
+        result = await self.call(update, user=9, staff=True)
+        self.assertNotIn("location", result["meeting"])
+        self.assertEqual((await self.call())["items"][0]["meeting"], MEETING)
+        reason = "Пожалуйста, выберите другую дату."
+        await self.call({"action": "cancel", "version": 3, "reason": reason}, user=9, staff=True)
+        cancelled = (await self.call())["items"][0]
+        self.assertEqual(cancelled["cancellationReason"], reason)
+        self.assertNotIn("meeting", cancelled)
+        await self.call({**update, "version": 4}, user=9, staff=True, status=409)
+
     async def test_reschedule(self):
         await self.call(self.body)
         await self.call({"action": "confirm", "version": 1, "appointment": MEETING}, user=9, staff=True)
         later = {**SLOT, "from": "12:00", "to": "13:00"}
-        await self.call({"action": "times", "version": 2, "intervals": [later]})
+        await self.call({"action": "times", "version": 2, "intervals": [later, SECOND]})
         other = {**MEETING, "from": "15:00", "to": "16:00"}
         await self.call(
             {"action": "confirm", "version": 3, "appointment": other}, user=9, staff=True, status=409
@@ -98,7 +121,7 @@ class ApiTests(AioHTTPTestCase):
         self.assertEqual(item["meeting"], other)
         self.assertNotIn("rescheduleOptions", item)
         await self.call({"action": "cancel", "version": 5})
-        await self.call({"action": "times", "version": 6, "intervals": [SLOT]}, status=409)
+        await self.call({"action": "times", "version": 6, "intervals": [SLOT, SECOND]}, status=409)
 
     async def test_conflict(self):
         confirm = {"action": "confirm", "version": 1, "appointment": MEETING}
@@ -111,7 +134,9 @@ class ApiTests(AioHTTPTestCase):
     async def test_validation(self):
         for slots in (
             [],
-            [SLOT, SLOT],
+            [SLOT],
+            [SLOT, {**SLOT, "from": "14:00", "to": "15:00"}],
+            [SLOT, SLOT, SECOND],
             [{**SLOT, "date": "2020-01-01"}],
             [{**SLOT, "from": "11:00"}],
             [{**SLOT, "date": "2030-02-31"}],

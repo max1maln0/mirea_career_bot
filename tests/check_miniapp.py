@@ -10,7 +10,7 @@ from aiohttp import ClientConnectorError, ClientSession, ClientTimeout, web
 
 from mirea_career.api.server import app_for
 from mirea_career.consultations.repository import ConsultationRepository
-from tests.fixtures import MEETING, SLOT, TOKEN, sample_request, signed
+from tests.fixtures import MEETING, SECOND, SLOT, TOKEN, sample_request, signed
 
 APP = Path(__file__).resolve().parents[1] / "miniapp"
 BASE = "http://127.0.0.1:3211"
@@ -106,7 +106,7 @@ class MiniAppCheck(IsolatedAsyncioTestCase):
         await self.call(None, expected=401)
         await self.call(1, role="1", expected=403)
         self.assertEqual((await self.call(1))["role"], "student")
-        second = {**SLOT, "from": "14:00", "to": "15:00"}
+        second = {**SECOND, "from": "14:00", "to": "15:00"}
         request = {**sample_request(), "intervals": [SLOT, second]}
         item = await self.call(1, request, role="0")
         key = item["id"]
@@ -122,7 +122,7 @@ class MiniAppCheck(IsolatedAsyncioTestCase):
         await self.call(9, {"action": "offer", "version": 1, "appointment": later}, key=key, role="1")
         item = await self.call(1, {"action": "accept", "version": 2}, key=key, role="0")
         self.assertEqual(item["meeting"], later)
-        item = await self.call(1, {"action": "times", "version": 3, "intervals": [second]}, key=key)
+        item = await self.call(1, {"action": "times", "version": 3, "intervals": [SLOT, second]}, key=key)
         self.assertEqual(item["meeting"], later)
         await self.call(9, {"action": "confirm", "version": 4, "appointment": {**MEETING, **second}}, key=key)
         self.assertEqual((await self.call(1))["items"][0]["meeting"]["from"], "14:00")

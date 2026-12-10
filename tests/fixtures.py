@@ -10,6 +10,7 @@ from uuid import uuid4
 
 TOKEN = uuid4().hex
 SLOT = {"date": str(next_bookable(date.today())), "from": "10:00", "to": "11:00"}
+SECOND = {**SLOT, "date": str(next_bookable(date.fromisoformat(SLOT["date"])))}
 MEETING = {**SLOT, "format": "online", "location": "https://example.org/meet"}
 
 
@@ -36,5 +37,5 @@ def sample_request():
         "direction": "09.03.03 Прикладная информатика",
         "topic": "Профориентация",
         "format": "online",
-        "intervals": [SLOT],
+        "intervals": [SLOT, SECOND],
     }

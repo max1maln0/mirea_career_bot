@@ -40,11 +40,13 @@ class Interval(Model):
 
 
 class Options(Model):
-    intervals: list[Interval] = Field(min_length=1, max_length=3)
+    intervals: list[Interval] = Field(min_length=2, max_length=3)
 
     @field_validator("intervals")
     @classmethod
     def ordered(cls, values: list[Interval]) -> list[Interval]:
+        if len({slot.date for slot in values}) < 2:
+            raise ValueError("two different days required")
         values.sort(key=lambda slot: (slot.date, slot.start))
         for a, b in itertools.pairwise(values):
             if a.date == b.date and a.to > b.start:
@@ -86,7 +88,8 @@ class Appointment(Interval):
     @model_validator(mode="after")
     def check_location(self) -> Self:
         if self.format == "online":
-            checked_https(self.location)
+            if self.location:
+                checked_https(self.location)
         else:
             self.location = OPTIONS["office"]
         return self
@@ -94,12 +97,21 @@ class Appointment(Interval):
 
 class Change(Model):
     version: int = Field(ge=1, strict=True)
-    action: Literal["cancel", "accept", "times", "confirm", "offer"]
+    action: Literal["cancel", "accept", "times", "confirm", "offer", "link"]
+    reason: str | None = Field(default=None, max_length=500)
+    link: str | None = Field(default=None, max_length=500)
     intervals: list[Interval] | None = Field(default=None, min_length=1, max_length=3)
     appointment: Appointment | None = None
 
     @model_validator(mode="after")
     def check_action(self) -> Self:
+        if self.reason is not None and (self.action != "cancel" or not any(c.isalpha() for c in self.reason)
+                or any(not c.isprintable() and c not in "\r\n\t" for c in self.reason)):
+            raise ValueError("invalid reason")
+        if self.action == "link":
+            checked_https(self.link or "")
+        elif self.link is not None:
+            raise ValueError("unexpected link")
         if self.action != "times" and self.intervals is not None:
             raise ValueError("unexpected intervals")
         if self.action not in ("offer", "confirm") and self.appointment is not None:

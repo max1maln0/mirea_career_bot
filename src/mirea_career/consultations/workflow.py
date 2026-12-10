@@ -1,7 +1,8 @@
 from collections.abc import Iterable
+from datetime import datetime
 
 from .errors import Problem
-from .models import Appointment, Change
+from .models import MOSCOW, Appointment, Change
 
 
 def check_availability(others: Iterable[dict], item: dict, slot: dict, staff_id: int) -> None:
@@ -20,13 +21,26 @@ def transition(item: dict, change: Change, user: int, staff: bool, others: Itera
     """Build the next state without mutating the previous snapshot."""
     item = item.copy()
     action = change.action
-    if staff and action not in ("confirm", "offer", "cancel"):
+    if staff and action not in ("confirm", "offer", "cancel", "link"):
         raise Problem(403, "Это действие доступно только студенту.")
-    if not staff and action in ("confirm", "offer"):
+    if not staff and (action in ("confirm", "offer", "link") or change.reason is not None):
         raise Problem(403, "Недостаточно прав.")
     if item["version"] != change.version or item["status"] == "cancelled":
         raise Problem(409, "Заявка изменилась. Проверьте актуальные данные.")
-    if action == "cancel":
+    if action == "link":
+        meeting = item.get("meeting")
+        if not meeting or meeting["format"] != "online":
+            raise Problem(409, "Сначала назначьте онлайн-консультацию.")
+        if meeting["date"] + meeting["to"] <= datetime.now(MOSCOW).strftime("%Y-%m-%d%H:%M"):
+            raise Problem(409, "Консультация уже закончилась.")
+        if meeting.get("location") == change.link:
+            return item
+        item["meeting"] = {**meeting, "location": change.link}
+    elif action == "cancel":
+        if staff:
+            if not change.reason:
+                raise Problem(422, "Укажите причину отмены заявки.")
+            item["cancellationReason"] = change.reason
         for key in ("meeting", "_meeting", "proposal", "_proposal", "rescheduleOptions"):
             item.pop(key, None)
         item["status"] = "cancelled"
