@@ -4,7 +4,7 @@ function reject(status: number, error: string) {
   return Response.json({ error }, { status, headers: { "Cache-Control": "private, no-store" } });
 }
 
-export async function forward(request: NextRequest, resource: "events" | "consultations" | "archive") {
+export async function forward(request: NextRequest, resource: "events" | "consultations" | "archive" | "profile" | "vacancies") {
   const host = request.headers.get("host") ?? "";
   const init = request.headers.get("x-telegram-init-data") ?? "";
   const demo = process.env.NODE_ENV === "development" && !init &&

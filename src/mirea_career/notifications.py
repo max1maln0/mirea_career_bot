@@ -90,7 +90,24 @@ async def deliver_one(path, bot, mail):
     item = json.loads(raw)
     meeting = item.get("meeting") or {}
     delay = 0
-    if (meeting.get("format") == "online" and meeting.get("location")
+    if channel in ("update", "reminder"):
+        now = datetime.now(MOSCOW).strftime("%Y-%m-%d%H:%M")
+        text = ""
+        if channel == "reminder":
+            if meeting and meeting["date"] + meeting["from"] > now:
+                text = f"Напоминание о карьерной консультации. Начало в {meeting['from']} МСК."
+        else:
+            text = {"scheduled": "Консультация назначена.", "needs_reply": "Консультант предложил новое время.",
+                    "cancelled": "Консультация отменена."}.get(item["status"], "")
+        if text:
+            try:
+                await bot.send_message(item["_owner"], text + " Подробности в разделе «Консультации» мини-приложения.",
+                                       request_timeout=12)
+            except Exception as exc:
+                if attempts < 5:
+                    delay = min(600, 10 * 2 ** attempts)
+                log.warning("Status delivery failed (%s).", type(exc).__name__)
+    elif (meeting.get("format") == "online" and meeting.get("location")
             and meeting["date"] + meeting["to"] > datetime.now(MOSCOW).strftime("%Y-%m-%d%H:%M")):
         try:
             link = checked_https(meeting["location"])

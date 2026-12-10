@@ -8,6 +8,7 @@ from .errors import Problem
 from .models import Change, Request
 from .views import public, summary
 from .workflow import transition
+from .reminders import preferences, schedule
 
 
 class ConsultationRepository:
@@ -26,6 +27,9 @@ class ConsultationRepository:
                     due INTEGER NOT NULL DEFAULT 0, UNIQUE(request_id, channel)
                 );
                 CREATE INDEX IF NOT EXISTS by_owner ON consultations(owner);
+                CREATE TABLE IF NOT EXISTS student_profiles (
+                    owner INTEGER PRIMARY KEY, payload TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS recent_requests (
                     owner INTEGER NOT NULL, created INTEGER NOT NULL
                 );
@@ -85,10 +89,18 @@ class ConsultationRepository:
             item = transition(item, change, user, staff, self._others(db, key))
             meeting = item.get("meeting") or {}
             if previous != item.get("meeting"):
-                db.execute("DELETE FROM link_outbox WHERE request_id=?", (key,))
+                db.execute("DELETE FROM link_outbox WHERE request_id=? AND channel IN ('telegram','email')", (key,))
                 if item["_owner"] > 0 and meeting.get("format") == "online" and meeting.get("location"):
                     db.executemany("INSERT INTO link_outbox(request_id, channel) VALUES (?, ?)",
                                    [(key, channel) for channel in self.channels])
+            if item["_owner"] > 0 and "telegram" in self.channels:
+                profile = preferences(db, item["_owner"])
+                if change.action != "link":
+                    db.execute("DELETE FROM link_outbox WHERE request_id=? AND channel='update'", (key,))
+                    if staff and profile["updates"] and change.action != "result":
+                        db.execute("INSERT INTO link_outbox(request_id, channel) VALUES (?, 'update')", (key,))
+                if change.action in ("accept", "confirm", "cancel", "result"):
+                    schedule(db, item, profile)
             db.execute("UPDATE consultations SET payload=? WHERE id=?", (json.dumps(item), key))
         return summary(item) if staff else public(item)
 

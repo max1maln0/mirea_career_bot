@@ -54,7 +54,20 @@ class Options(Model):
         return values
 
 
-class Request(Options):
+class StudentData(Model):
+    fullName: str = Field(min_length=2, max_length=150)
+    phone: str = Field(max_length=24, pattern=r"^\+?[0-9 ()\-\u00a0\u202f\u2010-\u2014\u2212]+$")
+    email: str = Field(max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+    institute: Text
+    group: str = Field(min_length=1, max_length=40)
+    course: Text
+    direction: Text
+    check_student = field_validator(
+        "fullName", "phone", "email", "institute", "group", "course", "direction"
+    )(validate_student_field)
+
+
+class Request(Options, StudentData):
     id: UUID
     consent: bool = Field(strict=True)
 
@@ -65,20 +78,11 @@ class Request(Options):
             raise ValueError("consent required")
         return value
 
-    fullName: str = Field(min_length=2, max_length=150)
-    phone: str = Field(max_length=24, pattern=r"^\+?[0-9 ()\-\u00a0\u202f\u2010-\u2014\u2212]+$")
-    email: str = Field(max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
-    institute: Text
-    group: str = Field(min_length=1, max_length=40)
-    course: Text
-    direction: Text
     topic: Text
     comment: str = Field(default="", max_length=1000, validate_default=True)
     format: Literal["online", "in_person", "any"]
 
-    check_student = field_validator(
-        "fullName", "phone", "email", "institute", "group", "course", "direction", "topic", "comment"
-    )(validate_student_field)
+    check_topic = field_validator("topic", "comment")(validate_student_field)
 
 
 class Appointment(Interval):

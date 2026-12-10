@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from mirea_career.consultations.archive import MIME, registry
 from mirea_career.consultations.reporting import Export, Filters, Report
 from mirea_career.events import Events
+from mirea_career.cabinet import Cabinet, ProfileEdit, Vacancy
 from mirea_career.consultations.errors import Problem
 from mirea_career.consultations.models import Change, Request
 from mirea_career.consultations.repository import ConsultationRepository
@@ -66,6 +67,7 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
         raise ValueError("BOT_TOKEN required")
 
     events = Events(store.path)
+    cabinet = Cabinet(store.path)
     exports = RequestLimit(5)
     reads = RequestLimit(120)
     writes = RequestLimit(60)
@@ -80,10 +82,11 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
             if req.headers.get("X-Mini-App") != "1" or "Origin" in req.headers:
                 raise Problem(403, "Нет доступа.")
             if demo:
+                first_name = ""
                 user = 2 if demo_staff else 1
                 staff = demo_staff
             else:
-                user = authenticate(token, req.headers.get("X-Telegram-Init-Data", ""))
+                user, first_name = authenticate(token, req.headers.get("X-Telegram-Init-Data", ""))
                 staff = user in staff_ids
             (reads if req.method == "GET" else writes).check(user)
             # A client may assert its expected role, never select it.
@@ -94,6 +97,18 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
             key = keys[0] if keys else None
             if len(keys) > 1 or (key is not None and str(UUID(key)) != key):
                 raise Problem(400, "Некорректный номер заявки.")
+            if req.path == "/vacancies":
+                if not staff:
+                    raise Problem(403, "Доступ только для сотрудников.")
+                if req.method == "GET":
+                    return web.json_response(await asyncio.to_thread(cabinet.vacancies))
+                vacancy = Vacancy.model_validate(await read_json(req))
+                return web.json_response(await asyncio.to_thread(cabinet.save_vacancy, vacancy))
+            if req.path == "/profile":
+                if staff:
+                    raise Problem(403, "Доступ только для студентов.")
+                update = ProfileEdit.model_validate(await read_json(req))
+                return web.json_response(await asyncio.to_thread(cabinet.update, user, update))
             if req.path == "/archive":
                 if not staff:
                     raise Problem(403, "Выгрузка доступна только сотрудникам.")
@@ -148,6 +163,9 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                 items = await asyncio.to_thread(store.list, user, staff)
                 result = {"items": items, "role": "staff" if staff else "student", "demo": demo, "pilot": pilot,
                           "channels": list(store.channels)}
+                if not staff:
+                    result["firstName"] = first_name
+                    result["profile"] = await asyncio.to_thread(cabinet.profile, user)
             else:
                 if req.path == "/events":
                     if not staff:
@@ -178,7 +196,9 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                 field = next(iter(issue["loc"]), "")
                 if field in MESSAGES:
                     errors[field] = MESSAGES[field]
-            message = next(iter(errors.values()), "Проверьте данные заявки.")
+            fallback = {"/vacancies": "Проверьте поля вакансии и HTTPS-ссылку для отклика.",
+                        "/profile": "Проверь данные профиля и согласие на обработку данных."}
+            message = next(iter(errors.values()), fallback.get(req.path, "Проверьте данные заявки."))
             return web.json_response({"error": message, "fields": errors}, status=422)
         except (ValueError, RecursionError):
             return web.json_response({"error": "Некорректный запрос."}, status=400)
@@ -187,6 +207,9 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                           handler_args={"auto_decompress": False})
     if notify and not demo:
         enable_notifications(app, store, token)
+    app.router.add_post("/profile", handle)
+    app.router.add_get("/vacancies", handle, allow_head=False)
+    app.router.add_post("/vacancies", handle)
     app.router.add_post("/archive", handle)
     app.router.add_get("/archive", handle, allow_head=False)
     app.router.add_get("/events", handle, allow_head=False)
