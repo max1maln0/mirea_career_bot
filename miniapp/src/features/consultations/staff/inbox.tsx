@@ -2,11 +2,11 @@
 
 import { ChevronRight } from "lucide-react";
 import { SearchField } from "@/components/search-field";
-import { usePathname } from "next/navigation";
+import { useParams, usePathname, useRouter } from "next/navigation";
 import { VacancyEditor } from "@/features/vacancies/editor";
 import { StaffCalendar } from "@/features/events/editor";
 import { Archive } from "./archive";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { moscowNow, intervalLabel } from "../model/availability";
 import { isPastMeeting, type Consultation, type StaffSummary } from "../model/consultation";
 import { useStaffConsultations } from "../model/provider";
@@ -33,6 +33,9 @@ export function StaffScreen() {
 
 function Inbox({ archive }: { archive: boolean }) {
   const { consultations, demo, openStaffRequest } = useStaffConsultations();
+  const router = useRouter();
+  const { id } = useParams<{ id?: string }>();
+  const started = useRef(false);
   const now = moscowNow();
   const [filter, setFilter] = useState(0);
   const [search, setSearch] = useState("");
@@ -45,6 +48,10 @@ function Inbox({ archive }: { archive: boolean }) {
     [item.fullName, item.group, item.topic].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
 
   function close() {
+    if (id) {
+      router.replace("/staff");
+      return;
+    }
     setSelected(undefined);
     window.scrollTo(0, 0);
   }
@@ -59,6 +66,21 @@ function Inbox({ archive }: { archive: boolean }) {
     }
   }
 
+  useEffect(() => {
+    if (id && !started.current && consultations.some(item => item.id === id)) {
+      started.current = true;
+      void open(id);
+    }
+  }, [id, consultations]);
+
+  if (id && !selected) {
+    const found = consultations.some(item => item.id === id);
+    return <main className={panel}>
+      <p role="status">{!found ? "Заявка недоступна." : opening || !started.current ? "Открываем заявку…" : "Не удалось открыть заявку."}</p>
+      {found && !opening && started.current && <button className={button} onClick={() => void open(id)}>Повторить</button>}
+      <button className="min-h-11 w-full" onClick={close}>К заявкам</button>
+    </main>;
+  }
   if (selected && current) {
     if (current.version > selected.version) return (
       <main className={panel}>
