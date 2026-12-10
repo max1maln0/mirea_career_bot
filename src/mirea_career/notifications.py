@@ -99,12 +99,12 @@ async def deliver_one(path, bot, mail, consultant=None, base=None):
     if not row:
         return False
     key, channel, attempts, raw = row
-    item = json.loads(raw)
-    staff = for_consultant(channel)
     transport = channel.partition(":")[0]
-    recipient = consultant if staff else item["_owner"]
     delay = 0
     try:
+        item = json.loads(raw)
+        staff = for_consultant(channel)
+        recipient = consultant if staff else item["_owner"]
         text = notice(item, channel)
         if text and recipient and item["_owner"] > 0:
             if transport == "email":
@@ -114,7 +114,8 @@ async def deliver_one(path, bot, mail, consultant=None, base=None):
             else:
                 await bot.send_message(recipient, text, reply_markup=keyboard(base, item["id"], staff),
                                        link_preview_options=LinkPreviewOptions(is_disabled=True), request_timeout=12)
-    except (TelegramForbiddenError, TelegramBadRequest, ValueError, smtplib.SMTPRecipientsRefused) as exc:
+    except (TelegramForbiddenError, TelegramBadRequest, ValueError, KeyError, TypeError,
+            smtplib.SMTPRecipientsRefused) as exc:
         log.warning("Notification rejected (%s, %s)", channel, type(exc).__name__)
     except Exception as exc:
         if attempts < 5 or transport in ("telegram", "email"):

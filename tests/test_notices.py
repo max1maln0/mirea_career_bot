@@ -110,6 +110,14 @@ class NoticeTests(IsolatedAsyncioTestCase):
         self.change("cancel", reason="Отмена")
         self.assertIn("Отмена", dict(await self.drain())[5])
 
+    async def test_malformed_record_does_not_stop_delivery(self):
+        with closing(sqlite3.connect(self.store.path)) as db, db:
+            db.execute("UPDATE consultations SET payload='{}' WHERE id=?", (self.item["id"],))
+        self.item = self.store.create(5, Request.model_validate(sample_request()))
+        with self.assertLogs("mirea_career.notifications"):
+            messages = await self.drain()
+        self.assertCountEqual([who for who, _ in messages], [5, 9])
+
     async def test_blocked_chat_is_not_retried(self):
         self.bot.send_message.side_effect = TelegramForbiddenError(method=SendMessage(chat_id=9, text="x"), message="blocked")
         with self.assertLogs("mirea_career.notifications"):
