@@ -58,10 +58,11 @@ class ConsultationRepository:
             row = db.execute("SELECT payload FROM consultations WHERE id=?", (item["id"],)).fetchone()
             if row:
                 previous = json.loads(row[0])
-                if "_consent" in previous and previous == {**item, "_consent": previous["_consent"]}:
+                if {k: v for k, v in previous.items() if k not in ("_consent", "_submittedAt")} == item:
                     return public(previous)
                 raise Problem(409, "Заявка уже существует. Проверьте список консультаций.")
             now = int(time.time())
+            item["_submittedAt"] = now
             item["_consent"] = {"version": "pilot-v2", "acceptedAt": now}
             db.execute("DELETE FROM recent_requests WHERE created <= ?", (now - 600,))
             count = db.execute("SELECT count(*) FROM recent_requests WHERE owner=?", (user,)).fetchone()[0]

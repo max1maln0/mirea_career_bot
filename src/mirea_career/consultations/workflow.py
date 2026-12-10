@@ -41,6 +41,8 @@ def transition(item: dict, change: Change, user: int, staff: bool, others: Itera
             if not change.reason:
                 raise Problem(422, "Укажите причину отмены заявки.")
             item["cancellationReason"] = change.reason
+        if "meeting" in item:
+            item["_cancelledMeeting"] = {k: v for k, v in item["meeting"].items() if k != "location"}
         for key in ("meeting", "_meeting", "proposal", "_proposal", "rescheduleOptions"):
             item.pop(key, None)
         item["status"] = "cancelled"
