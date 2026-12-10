@@ -1,10 +1,10 @@
 import Image from "next/image";
 
 const experience = [
-  ["18 000+", "интервью"],
-  ["4 500+", "подобранных сотрудников"],
-  ["600+", "часов карьерных консультаций"],
-  ["450+", "разборов резюме"],
+  ["18 000+", "Проведено интервью"],
+  ["4 500+", "Подобрано сотрудников"],
+  ["600+ часов", "Карьерные консультации"],
+  ["450+", "Разобрано резюме"],
 ];
 
 export function Team() {
@@ -23,14 +23,13 @@ export function Team() {
           </div>
         </div>
         <div className="space-y-3 p-4 text-sm leading-relaxed">
-          <p>Марина Юрьевна — эксперт по построению и развитию карьеры с 20-летним опытом в HR.
-            Занимается психодиагностикой, помогает школьникам выбрать профессию, а взрослым — определиться с карьерным направлением.</p>
-          <p>Она знает из личной практики, что помогает кандидату получить перспективную работу и что может ему помешать.</p>
+          <p>Марина Юрьевна 20 лет работает в сфере подбора и развития персонала. Она знает, на что работодатели обращают внимание в резюме и на собеседовании.</p>
+          <p>На консультации она поможет тебе выбрать карьерное направление, описать опыт в резюме и подготовиться к интервью.</p>
           <dl className="grid grid-cols-2 gap-2 pt-1">
             {experience.map(([number, label]) => (
-              <div key={label} className="flex flex-col-reverse justify-end gap-1 rounded-2xl bg-canvas p-3">
+              <div key={label} className="flex flex-col justify-between gap-2 rounded-2xl bg-canvas p-3">
                 <dt className="text-[13px] leading-snug text-muted">{label}</dt>
-                <dd className="text-2xl font-bold tracking-tight text-brand-deep">{number}</dd>
+                <dd className="text-[clamp(1.125rem,5.6vw,1.5rem)] leading-tight font-bold tracking-tight text-brand-deep">{number}</dd>
               </div>
             ))}
           </dl>
