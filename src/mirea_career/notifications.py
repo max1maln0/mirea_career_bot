@@ -61,15 +61,18 @@ class Mail:
             client.send_message(message)
 
 
-def claim(path):
+def claim(path, staff_enabled=True):
     with closing(sqlite3.connect(path)) as db, db:
+        # A student-only pilot must leave pending consultant messages in the queue.
+        db.create_function("for_consultant", 1, for_consultant)
         db.execute("BEGIN IMMEDIATE")
         now = int(time.time())
         row = db.execute("""
             SELECT q.id, q.channel, q.attempts, c.payload FROM link_outbox q
             JOIN consultations c ON c.id=q.request_id
-            WHERE q.due <= ? ORDER BY q.due, q.id LIMIT 1
-        """, (now,)).fetchone()
+            WHERE q.due <= ? AND (? OR NOT for_consultant(q.channel))
+            ORDER BY q.due, q.id LIMIT 1
+        """, (now, staff_enabled)).fetchone()
         if row:
             db.execute("UPDATE link_outbox SET due=? WHERE id=?", (now + 120, row[0]))
         return row
@@ -95,7 +98,7 @@ def keyboard(base, key, staff):
 
 
 async def deliver_one(path, bot, mail, consultant=None, base=None):
-    row = await asyncio.to_thread(claim, path)
+    row = await asyncio.to_thread(claim, path, bool(consultant))
     if not row:
         return False
     key, channel, attempts, raw = row
@@ -118,7 +121,9 @@ async def deliver_one(path, bot, mail, consultant=None, base=None):
             smtplib.SMTPRecipientsRefused) as exc:
         log.warning("Notification rejected (%s, %s)", channel, type(exc).__name__)
     except Exception as exc:
-        if attempts < 5 or transport in ("telegram", "email"):
+        # Allow roughly an hour for a temporary outage. Superseded jobs are removed
+        # by notify_change and time-sensitive messages are checked on each attempt.
+        if attempts < 12 or transport in ("telegram", "email"):
             delay = min(600, 10 * 2 ** min(attempts, 6))
             if isinstance(exc, TelegramRetryAfter):
                 delay = max(delay, exc.retry_after)
@@ -136,9 +141,8 @@ def enable_notifications(app, store, token, app_url=None):
             while True:
                 try:
                     base = app_url() if app_url else None
-                    if app_url and not base:
-                        await asyncio.sleep(2)
-                        continue
+                    # A reconnecting pilot tunnel must not delay time-sensitive messages.
+                    # keyboard() omits the Mini App button until a URL is available.
                     if await deliver_one(store.path, bot, mail, store.consultant, base):
                         continue
                 except sqlite3.Error:

@@ -22,6 +22,10 @@ def timestamp(slot, field):
 
 def schedule(db, item, profile):
     db.execute("DELETE FROM link_outbox WHERE request_id=? AND channel='reminder'", (item["id"],))
+    if item["_owner"] > 0 and profile["updates"] and item.get("proposal"):
+        expires = timestamp(item["proposal"], "from")
+        if expires > time.time():
+            enqueue(db, item, "update:expired", expires)
     slot = item.get("meeting")
     if item["_owner"] <= 0 or not profile["reminders"] or not slot or item.get("outcome"):
         return
@@ -67,6 +71,19 @@ def notify_change(db, before, item, action, by_staff, channels, consultant):
 
     if action == "link":
         return
+    if action == "offer":
+        # A newer offer, reply, cancellation or change of dates clears both timers above.
+        expires = timestamp(item["proposal"], "from")
+        if consultant:
+            enqueue(db, item, "staff:expired", expires)
+            if slot:
+                # If the offer outlives the original meeting, the expiry notice
+                # prompts for the result instead, even after an offline restart.
+                db.execute("DELETE FROM link_outbox WHERE request_id=? AND channel='outcome'", (key,))
+                if expires < timestamp(slot, "to") and not item.get("rescheduleOptions"):
+                    enqueue(db, item, "outcome", timestamp(slot, "to"))
+        if profile["updates"]:
+            enqueue(db, item, "update:expired", expires)
     if action in ("accept", "confirm"):
         schedule(db, item, profile)
         if consultant:
