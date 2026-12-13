@@ -6,13 +6,29 @@ export function UniversityCrest({ className, alt = "" }: { className: string; al
     loading="eager" decoding="sync" src={process.env.MIREA_CREST_SRC} />;
 }
 
+function UniversityPass() {
+  return (
+    <div className={styles.pass} aria-hidden="true">
+      <span className={styles.clasp}/>
+      <div className={styles.card}>
+        <UniversityCrest className={styles.crest}/>
+        <span className={styles.name}>РТУ МИРЭА</span>
+        <span className={styles.code}/>
+        <svg className={styles.sticker} viewBox="0 0 48 48" fill="none">
+          <circle cx="24" cy="24" r="23" fill="#d7ff70" stroke="white" strokeWidth="2"/>
+          <path d="M13 24h21m-10-10 10 10-10 10" stroke="#142443" strokeWidth="4"/>
+        </svg>
+      </div>
+    </div>
+  );
+}
+
 export function OpeningScreen({ error, retry }: { error: string; retry: () => void }) {
   return (
     <main className={styles.screen}>
-      <div className="grid justify-items-center">
-        <UniversityCrest className={styles.crest} alt="Герб РТУ МИРЭА" />
-        <h1 className="mt-5 text-[clamp(24px,7vw,30px)] leading-tight font-bold tracking-tight">Карьерный старт</h1>
-        <p className="mt-1 text-base font-medium text-muted">РТУ МИРЭА</p>
+      <div className={styles.content}>
+        <div className={styles.holder}><UniversityPass/></div>
+        <h1 className={styles.title}>Карьерный старт</h1>
         {error ? (
           <div className="mt-7 grid max-w-xs justify-items-center gap-5">
             <p role="alert" className="text-[15px] text-muted">{error}</p>
@@ -21,13 +37,13 @@ export function OpeningScreen({ error, retry }: { error: string; retry: () => vo
             </button>
           </div>
         ) : (
-          <div role="status" className="mt-8 text-brand">
-            <svg className={styles.spinner} width="32" height="32" viewBox="0 0 32 32" fill="none"
+          <div role="status" className={styles.status}>
+            <svg className={styles.spinner} width="21" height="21" viewBox="0 0 32 32" fill="none"
               stroke="currentColor" strokeWidth="3" aria-hidden="true">
               <circle cx="16" cy="16" r="13" opacity=".15"/>
               <circle cx="16" cy="16" r="13" strokeDasharray="24 58" strokeLinecap="round"/>
             </svg>
-            <span className="sr-only motion-reduce:not-sr-only">Открываем личный кабинет…</span>
+            <span>Открываем кабинет…</span>
           </div>
         )}
       </div>
