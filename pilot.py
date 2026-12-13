@@ -63,14 +63,16 @@ async def stop_process(process):
 
 
 async def wait_ready(url, process, seconds):
-    async with ClientSession(timeout=ClientTimeout(total=6)) as http:
+    # The first external page load can take longer than a local startup probe.
+    async with ClientSession(timeout=ClientTimeout(total=6 if url == LOCAL else 15)) as http:
         async with asyncio.timeout(seconds):
             while process.returncode is None:
                 try:
                     async with http.get(url, allow_redirects=False) as page:
                         if page.status == 200 and "telegram-web-app.js" in await page.text():
-                            async with http.get(url + "/api/consultations", headers={"X-Mini-App": "1"}) as api:
-                                if api.status == 401:
+                            async with http.get(url + "/api/consultations", headers={"X-Mini-App": "1"},
+                                                allow_redirects=False) as api:
+                                if api.status == 401 and api.content_type == "application/json":
                                     return
                 except (ClientError, TimeoutError):
                     pass
@@ -195,14 +197,17 @@ class PilotLink:
 
     async def maintain(self, binary, username):
         while True:
+            stage = "получение адреса"
             try:
                 async with AsyncExitStack() as stack:
                     url, tunnel, changes = await ssh_tunnel(binary, stack)
                     while url:
                         if url == self.url:
+                            stage = "проверка работающего туннеля"
                             await check_tunnel(url, tunnel, changes)
                         else:
-                            await wait_ready(url, tunnel, 30)
+                            stage = "первое открытие миниаппы"
+                            await wait_ready(url, tunnel, 45)
                             self.url = url
                             self.changed.set()
                             print(f"HTTPS {url} | Telegram https://t.me/{username} /start", flush=True)
@@ -213,8 +218,8 @@ class PilotLink:
                         if updated != url:
                             self.url = None
                             url = updated
-            except (TimeoutError, RuntimeError, OSError, ClientError):
-                print("Туннель недоступен, повторяю подключение.", flush=True)
+            except (TimeoutError, RuntimeError, OSError, ClientError) as exc:
+                print(f"Туннель недоступен ({stage}, {type(exc).__name__}). Повторяю подключение.", flush=True)
             finally:
                 self.url = None
             await asyncio.sleep(2)

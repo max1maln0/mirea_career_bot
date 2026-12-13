@@ -11,7 +11,7 @@ from mirea_career.api.server import app_for
 from mirea_career.consultations.repository import ConsultationRepository
 from mirea_career.bot.keyboards import SHOW_ABOUT
 from mirea_career.config import Settings
-from pilot import PilotLink, add_example, check_tunnel, child_environment
+from pilot import PilotLink, add_example, check_tunnel, child_environment, wait_ready
 from tests.fixtures import TOKEN, signed
 
 
@@ -63,6 +63,20 @@ class PilotTests(AioHTTPTestCase):
         self.assertIn("Открыть кабинет", buttons[0].text)
         self.assertIn("Кабинет сотрудника", buttons[1].text)
         bot.send_message.assert_not_awaited()
+
+    async def test_pilot_startup_retries_slow_page_and_requires_app_and_api(self):
+        page = AsyncMock()
+        page.__aenter__.return_value = Mock(status=200, text=AsyncMock(return_value="telegram-web-app.js"))
+        wrong = AsyncMock()
+        wrong.__aenter__.return_value = Mock(status=401, content_type="text/html")
+        ready = AsyncMock()
+        ready.__aenter__.return_value = Mock(status=401, content_type="application/json")
+        with patch("pilot.ClientSession") as session, patch("pilot.asyncio.sleep", new_callable=AsyncMock):
+            get = session.return_value.__aenter__.return_value.get = Mock()
+            get.side_effect = [TimeoutError(), page, wrong, page, ready]
+            await wait_ready("https://test.example.org", Mock(returncode=None), 3)
+            self.assertEqual(get.call_count, 5)
+            self.assertEqual(session.call_args.kwargs["timeout"].total, 15)
 
     async def test_slow_tunnel_survives_transient_timeouts(self):
         process = Mock(returncode=None)
