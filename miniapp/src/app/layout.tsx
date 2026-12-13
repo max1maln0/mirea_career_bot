@@ -1,10 +1,37 @@
 import { headers } from "next/headers";
-import Script from "next/script";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { BottomNav } from "@/components/bottom-nav";
 import { ConsultationProvider } from "@/features/consultations/model/provider";
 import "./globals.css";
+
+// Run after the server-rendered splash is parsed. The SDK and the first inbox
+// request can finish while Next.js is still downloading. No interpolated data.
+const startTelegram = `
+(() => {
+  const script = document.getElementById("telegram-sdk");
+  const sdk = new Promise(resolve => {
+    if (window.Telegram?.WebApp || !script) return resolve();
+    const done = () => { clearTimeout(timer); resolve(); };
+    const timer = setTimeout(done, 10000);
+    script.addEventListener("load", done, { once: true });
+    script.addEventListener("error", done, { once: true });
+  });
+  window.careerStartup = sdk.then(async () => {
+    const app = window.Telegram?.WebApp;
+    if (!app) return;
+    app.ready();
+    if (!app.initData || document.hidden) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    try {
+      return await fetch("/api/consultations", {
+        headers: { "X-Mini-App": "1", "X-Telegram-Init-Data": app.initData },
+        cache: "no-store", mode: "same-origin", redirect: "error", signal: controller.signal
+      });
+    } finally { clearTimeout(timer); }
+  }).catch(() => undefined);
+})();`;
 
 export const metadata: Metadata = {
   title: "Карьера РТУ МИРЭА",
@@ -24,7 +51,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang="ru">
       <head>
         {process.env.NODE_ENV === "production" && (
-          <Script nonce={nonce} src="https://telegram.org/js/telegram-web-app.js?65" strategy="beforeInteractive" />
+          <script id="telegram-sdk" nonce={nonce} src="https://telegram.org/js/telegram-web-app.js?65" async />
         )}
       </head>
       <body className="font-sans antialiased">
@@ -34,6 +61,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           </div>
           <BottomNav />
         </ConsultationProvider>
+        {process.env.NODE_ENV === "production" && (
+          <script nonce={nonce} dangerouslySetInnerHTML={{ __html: startTelegram }} />
+        )}
       </body>
     </html>
   );

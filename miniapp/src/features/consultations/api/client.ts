@@ -2,6 +2,7 @@ import type { NewConsultation } from "../model/consultation";
 
 declare global {
   interface Window {
+    careerStartup?: Promise<Response | undefined>;
     Telegram?: { WebApp?: { initData: string; ready: () => void } };
   }
 }
@@ -24,7 +25,14 @@ export function encodeResume(file: File) {
 }
 
 export async function resource(url: string, body?: unknown, signal?: AbortSignal) {
-  const response = await fetch(url, {
+  // Consume the startup response once, exclusively for the initial inbox read.
+  let initial: Response | undefined;
+  if (url === "/api/consultations" && !body && !signal && window.careerStartup) {
+    const startup = window.careerStartup;
+    delete window.careerStartup;
+    initial = await startup;
+  }
+  const response = initial ?? await fetch(url, {
     method: body ? "POST" : "GET",
     headers: {
       "X-Mini-App": "1",

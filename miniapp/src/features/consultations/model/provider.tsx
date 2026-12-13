@@ -86,7 +86,7 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
   }, [wrongRoute, router, staff]);
 
   useEffect(() => {
-    window.Telegram?.WebApp?.ready();
+    if (!window.careerStartup) window.Telegram?.WebApp?.ready();
     void load();
     const refresh = () => void load(true);
     document.addEventListener("visibilitychange", refresh);

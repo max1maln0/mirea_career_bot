@@ -1,5 +1,4 @@
 import { ChevronDown } from "lucide-react";
-import Image from "next/image";
 
 const experience = [
   ["18 000+", "Проведено интервью"],
@@ -16,7 +15,7 @@ export function Team() {
       </h2>
       <details className="group overflow-hidden rounded-[1.375rem] border border-line bg-surface">
         <summary className="flex cursor-pointer items-center gap-3.5 p-3.5">
-          <Image unoptimized src="/team/galkinamu.webp" width={100} height={130} alt=""
+          <img loading="lazy" decoding="async" src="/team/galkinamu.webp" width={100} height={130} alt=""
             className="size-15 shrink-0 rounded-full bg-brand-soft object-cover object-top"/>
           <span className="grid grow gap-1">
             <strong className="text-[15px] leading-snug font-semibold">Марина Юрьевна Галкина</strong>

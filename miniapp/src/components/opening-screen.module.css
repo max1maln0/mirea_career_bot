@@ -1,4 +1,6 @@
 .screen {
+  /* Keep the two webfont subsets off the critical path during startup. */
+  font-family: system-ui, sans-serif;
   display: grid;
   min-height: 100dvh;
   place-items: center;
