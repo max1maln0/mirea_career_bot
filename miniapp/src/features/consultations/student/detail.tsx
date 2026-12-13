@@ -26,10 +26,12 @@ function meetingLink(value: string) {
 
 export function ConsultationDetail({ id }: { id: string }) {
   const { consultations, change, busy, closures } = useStudentConsultations();
-  const [mode, setMode] = useState<"view" | "change" | "cancel">("view");
+  const item = consultations.find((entry) => entry.id === id);
+  const [mode, setMode] = useState<"view" | "change" | "cancel">(() =>
+    item?.needsNewDates && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("edit") === "dates"
+      ? "change" : "view");
   const [times, setTimes] = useState<Availability[]>([]);
   const [error, setError] = useState<string>();
-  const item = consultations.find((entry) => entry.id === id);
   const proposal = item?.status === "needs_reply" ? item.proposal : undefined;
   const meeting = item?.meeting;
   const ended = meeting && meetingEnded(meeting);
@@ -67,7 +69,8 @@ export function ConsultationDetail({ id }: { id: string }) {
       ) : (
         <>
           <header className="space-y-2">
-            {isPastMeeting(item) ? <p className="text-sm text-muted">{pastLabel(item)}</p>
+            {item.needsNewDates ? <p className="text-sm font-semibold text-attention">Нужны новые даты</p>
+              : isPastMeeting(item) ? <p className="text-sm text-muted">{pastLabel(item)}</p>
               : item.rescheduleOptions && !proposal ? <p className="text-sm font-semibold text-attention">Запрошен перенос</p>
               : <StatusBadge status={item.status} />}
             <h1 className="text-[clamp(2rem,9vw,2.75rem)] leading-tight font-bold tracking-[-0.045em]">{item.topic}</h1>
@@ -105,14 +108,21 @@ export function ConsultationDetail({ id }: { id: string }) {
               {item.rescheduleOptions && !proposal && (
                 <aside className="space-y-2 rounded-xl bg-brand-soft p-3 text-sm">
                   <p className="font-semibold">Варианты для переноса</p>
-                  <p>{ended ? "Прежнее время прошло. Ждём ответа консультанта." : "Текущая встреча в силе до согласования нового времени."}</p>
+                  <p>{ended ? "Прежнее время прошло." : "Текущая встреча в силе до согласования нового времени."}</p>
                   <TimeOptions times={item.rescheduleOptions} closures={closures} />
                 </aside>
               )}
             </section>
           )}
 
-          {item.status === "in_review" && (
+          {item.needsNewDates ? (
+            <section role="status" className="space-y-3 rounded-2xl bg-attention-soft p-4 text-[15px]">
+              <p>График консультаций изменился. Все выбранные варианты недоступны. Заявка сохранена.</p>
+              {mode === "view" && <button type="button" className={primary} onClick={startChange} disabled={busy}>
+                Выбрать новые даты
+              </button>}
+            </section>
+          ) : item.status === "in_review" && (
             <p role="status" className="border-l-[3px] border-brand pl-3 text-[15px] text-muted">
               Ждём ответа Центра карьеры. Встреча ещё не назначена.
             </p>
@@ -127,7 +137,7 @@ export function ConsultationDetail({ id }: { id: string }) {
 
           {canChange && mode === "change" ? (
             <section className={panel} aria-labelledby="replace-times">
-              <h2 id="replace-times" className="text-xl font-semibold">Предложить другое время</h2>
+              <h2 id="replace-times" className="text-xl font-semibold">{item.needsNewDates ? "Выбрать новые даты" : "Предложить другое время"}</h2>
               <p className="text-sm text-muted">Выбери минимум два разных рабочих дня. Время московское.</p>
               <AvailabilityFields intervals={times} onChange={(next) => { setTimes(next); setError(undefined); }} />
               {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
@@ -146,7 +156,7 @@ export function ConsultationDetail({ id }: { id: string }) {
                 <TimeOptions times={item.intervals} closures={item.status === "in_review" ? closures : undefined} />
               </div>
               {mode === "view" && error && <p role="alert" className="text-sm text-red-800">{error}</p>}
-              {canChange && mode === "view" && (
+              {canChange && !item.needsNewDates && mode === "view" && (
                 <button disabled={busy} type="button" className={secondary} onClick={startChange}>
                   {meeting ? "Запросить перенос" : proposal ? "Предложить другое время" : "Изменить удобное время"}
                 </button>

@@ -7,7 +7,7 @@ import { VacancyEditor } from "@/features/vacancies/editor";
 import { StaffCalendar } from "@/features/events/editor";
 import { Archive } from "./archive";
 import { useEffect, useRef, useState } from "react";
-import { moscowNow, intervalLabel, closureIssue } from "../model/availability";
+import { availableParts, moscowNow, intervalLabel } from "../model/availability";
 import { isPastMeeting, type Consultation, type StaffSummary } from "../model/consultation";
 import { useStaffConsultations } from "../model/provider";
 
@@ -20,7 +20,7 @@ const icons = [InboxIcon, MessageCircleMore, CalendarClock, CircleX, Clock3];
 function group(item: StaffSummary, now: ReturnType<typeof moscowNow>) {
   if (isPastMeeting(item, now)) return 4;
   if (item.status === "cancelled") return 3;
-  if (item.proposal) return 1;
+  if (item.proposal || item.needsNewDates) return 1;
   if (item.rescheduleOptions) return 0;
   return item.meeting ? 2 : 0;
 }
@@ -144,7 +144,7 @@ function Inbox({ archive, id }: { archive: boolean; id?: string }) {
             const choices = item.rescheduleOptions ?? item.intervals;
             const next = item.status === "cancelled" ? item.cancelledMeeting :
               item.proposal ?? (!item.rescheduleOptions && item.meeting ? item.meeting :
-                choices.find(slot => slot.date + slot.from > now.date + now.time && !closureIssue(slot, closures)));
+                choices.flatMap(slot => availableParts(slot, closures)).find(slot => slot.date + slot.from > now.date + now.time));
             return (
               <li key={item.id}>
                 <button disabled={!!opening} aria-busy={opening === item.id} onClick={() => void open(item.id)}
@@ -157,7 +157,8 @@ function Inbox({ archive, id }: { archive: boolean; id?: string }) {
                         <span className="block text-sm font-semibold text-attention">Нужна ссылка на встречу</span>
                       )}
                     {item.rescheduleOptions && !item.proposal && <span className="block text-sm font-semibold text-attention">Запрошен перенос</span>}
-                    {next ? <span className="mt-2 flex items-center gap-1.5 text-[13px] font-medium text-brand">
+                    {item.needsNewDates ? <span className="block text-sm font-semibold text-attention">Ожидаем новые даты</span>
+                      : next ? <span className="mt-2 flex items-center gap-1.5 text-[13px] font-medium text-brand">
                       <Clock3 size={14} className="shrink-0"/>{intervalLabel(next)}</span>
                       : item.status !== "cancelled" && <span className="block text-sm text-attention">Нужно предложить новое время</span>}
                   </span>

@@ -5,7 +5,7 @@ import { OpeningScreen } from "@/components/opening-screen";
 import { EventsProvider } from "@/features/events/store";
 import { usePathname, useRouter } from "next/navigation";
 import { AccessError, api, FormError, resource } from "../api/client";
-import { moscowNow, type Availability, type Closures, type ScheduleEdit } from "./availability";
+import { moscowNow, type Availability, type Closures, type ScheduleEdit, type ScheduleImpact } from "./availability";
 import type { Appointment, Consultation, NewConsultation, StaffSummary } from "./consultation";
 
 export type StudentData = Pick<Consultation, "fullName" | "email" | "phone" | "institute" | "course" | "group" | "direction">;
@@ -34,7 +34,7 @@ type StoreValue = { channels: string[]; demo: boolean; busy: boolean; closures: 
       role: "staff";
       consultations: StaffSummary[];
       inboxRevision: string;
-      saveSchedule: (edit: ScheduleEdit) => Promise<void>;
+      saveSchedule: (edit: ScheduleEdit) => Promise<ScheduleImpact | undefined>;
       openStaffRequest: (id: string) => Promise<Consultation | undefined>;
       change: (item: Consultation, action: StaffAction) => Promise<boolean>;
     }
@@ -174,7 +174,9 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
       generation.current++;
       setBusy(true);
       try {
-        const closures: Closures = await (await resource("/api/schedule", edit)).json();
+        const response = await resource("/api/schedule", edit);
+        if (response.status === 409) return (await response.json()).impact as ScheduleImpact;
+        const closures: Closures = await response.json();
         setInbox(prev => prev?.role === "staff" ? { ...prev, closures } : prev);
       } catch (e) {
         if (e instanceof AccessError) { revision.current = ""; setInbox(undefined); }

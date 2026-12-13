@@ -7,7 +7,7 @@ import { IntervalText } from "../ui/time-options";
 import { useState } from "react";
 import { office } from "@contracts/options.json";
 import { AvailabilityDialog } from "../ui/availability-dialog";
-import { closureIssue, intervalError, intervalLabel, moscowNow, type Availability } from "../model/availability";
+import { availableParts, closureIssue, intervalError, intervalLabel, moscowNow, type Availability } from "../model/availability";
 import { ResultForm } from "./result-form";
 import { isPastMeeting, formatLabels, type Appointment, type Consultation } from "../model/consultation";
 import { useStaffConsultations } from "../model/provider";
@@ -76,6 +76,7 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
             <p className="text-sm text-muted">{item.meeting.location}</p>}
         </div>}
         {item.proposal && <p className="text-attention">Ждём ответа студента · {intervalLabel(item.proposal)} · {formatLabels[item.proposal.format]}</p>}
+        {item.needsNewDates && <p className="text-sm text-attention"><strong>Ожидаем новые даты.</strong> Выбранное время закрыто. Можно предложить свой вариант.</p>}
       </section>
       {isPastMeeting(item) ? <ResultForm item={item} close={close} /> : archive && item.status !== "cancelled" ? <section className={panel}><h2 className="font-semibold">Предложенное время</h2>{options.map((slot) => <p key={slot.date + slot.from}>{intervalLabel(slot)}</p>)}</section> : item.status === "cancelled" ? (
         <section className={panel}>
@@ -135,7 +136,7 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
                   }}
                   className="flex min-h-12 items-center justify-between gap-2 rounded-xl border border-line px-3 text-left disabled:text-muted disabled:bg-canvas text-sm font-medium aria-pressed:border-brand aria-pressed:bg-brand-soft aria-pressed:text-brand-deep">
                   <IntervalText slot={slot}/>
-                  {blocked ? <span className="shrink-0 text-xs text-attention">Нет приёма</span>
+                  {blocked ? <span className="shrink-0 text-xs text-attention">{availableParts(slot, closures).length ? "Частично закрыто" : "Нет приёма"}</span>
                     : unavailable ? <span className="shrink-0 text-xs">Недоступно</span>
                     : overlap ? <span className="shrink-0 text-xs text-attention">Занято</span>
                     : selected && <Check size={18} aria-hidden="true" className="shrink-0"/>}

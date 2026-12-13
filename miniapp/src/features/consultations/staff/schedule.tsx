@@ -2,7 +2,7 @@
 
 import { ChevronRight, Clock3, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { moscowNow, readableDate, type DayClosure, type Hours } from "../model/availability";
+import { moscowNow, readableDate, type DayClosure, type Hours, type ScheduleImpact } from "../model/availability";
 import { useStaffConsultations } from "../model/provider";
 import { ScheduleMonth } from "../ui/schedule-month";
 import { button } from "./styles";
@@ -26,6 +26,7 @@ function DayEditor({ date, initial, close }: Selection & { close: (notice?: stri
   const [whole, setWhole] = useState(initial ? initial.periods === null : !occupied.length);
   const [hours, setHours] = useState<Hours[]>(initial?.periods ?? [{ from: "", to: "" }]);
   const [error, setError] = useState("");
+  const [impact, setImpact] = useState<ScheduleImpact>();
   const periods = whole ? null : [...hours].sort(byTime);
   const stale = closures[date]?.version !== initial?.version;
   const unchanged = initial && JSON.stringify(initial.periods) === JSON.stringify(periods);
@@ -51,7 +52,14 @@ function DayEditor({ date, initial, close }: Selection & { close: (notice?: stri
   async function save(next: Hours[] | null) {
     if (busy || stale) return;
     try {
-      await saveSchedule({ date, version: initial?.version ?? null, periods: next });
+      setError("");
+      const warning = await saveSchedule({ date, version: initial?.version ?? null, periods: next,
+        confirmation: impact?.confirmation });
+      if (warning) {
+        if (impact) setError("Состав заявок изменился. Проверьте числа ещё раз.");
+        setImpact(warning);
+        return;
+      }
       close(readableDate(date) + (next?.length === 0 ? " · Ограничения сняты" : " · Расписание сохранено"));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось сохранить расписание.");
@@ -67,7 +75,22 @@ function DayEditor({ date, initial, close }: Selection & { close: (notice?: stri
         <button type="button" className="grid size-11 shrink-0 place-items-center text-muted" aria-label="Закрыть"
           disabled={busy} onClick={() => close()}><X size={21}/></button>
       </header>
-      <fieldset disabled={busy || stale} className="min-w-0 space-y-4 overflow-y-auto px-4 pt-1 pb-4">
+      {impact ? <section role="alert" className="space-y-3 overflow-y-auto px-4 pt-1 pb-4">
+        <p className="text-sm text-muted">{summary(periods)} · МСК</p>
+        <div className="space-y-2 rounded-xl bg-attention-soft p-3 text-sm">
+          <h3 className="font-semibold text-attention">На это время уже есть заявки</h3>
+          <dl className="space-y-1 tabular-nums">
+            <div className="flex justify-between gap-3"><dt>Затронуто заявок</dt><dd className="font-semibold">{impact.affected}</dd></div>
+            <div className="flex justify-between gap-3"><dt>Останутся без вариантов</dt><dd className="font-semibold">{impact.lost}</dd></div>
+            {impact.lost > 0 && <div className="flex justify-between gap-3"><dt>Уведомлений в Telegram</dt><dd className="font-semibold">{impact.notifications}</dd></div>}
+          </dl>
+        </div>
+        <p className="text-sm text-muted">{impact.lost
+          ? "Если все варианты станут недоступны, попросим студента выбрать новые даты. Заявка сохранится."
+          : "У всех останется свободное время. Бот не будет отправлять уведомления."}
+          {impact.notifications < impact.lost && " Если уведомления недоступны, студент увидит просьбу в кабинете."}
+        </p>
+      </section> : <fieldset disabled={busy || stale} className="min-w-0 space-y-4 overflow-y-auto px-4 pt-1 pb-4">
         <p className="text-sm text-muted">Закрыть приём · МСК</p>
         <div className="grid grid-cols-2 rounded-xl bg-canvas p-1 text-sm font-semibold text-muted">
           {["Весь день", "По часам"].map((label, index) => <button key={label} type="button"
@@ -96,14 +119,16 @@ function DayEditor({ date, initial, close }: Selection & { close: (notice?: stri
               <Plus size={18}/>Ещё интервал
             </button>
           </div>}
-      </fieldset>
+      </fieldset>}
       <footer className="space-y-2 border-t border-line px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
         {(issue || error) && <p role="alert" className="text-sm text-attention">{issue || error}</p>}
         {!unchanged && <button type="button" disabled={busy || !!issue || incomplete} onClick={() => void save(periods)}
           className={button + " disabled:opacity-50"}>
-          {busy ? "Сохраняем…" : initial ? "Сохранить изменения" : whole ? "Закрыть весь день" : "Закрыть выбранные часы"}
+          {busy ? "Проверяем…" : impact ? "Подтвердить закрытие" : initial ? "Сохранить изменения" : whole ? "Закрыть весь день" : "Закрыть выбранные часы"}
         </button>}
-        {initial && <button type="button" disabled={busy || stale} onClick={() => void save([])}
+        {impact ? <button type="button" disabled={busy} className="min-h-11 w-full font-semibold text-brand"
+          onClick={() => { setImpact(undefined); setError(""); }}>Вернуться к выбору времени</button>
+          : initial && <button type="button" disabled={busy || stale} onClick={() => void save([])}
           className={unchanged ? button : "min-h-11 w-full font-semibold text-brand"}>Снять ограничения на день</button>}
       </footer>
     </div>

@@ -84,11 +84,12 @@ export function ConsultationList({ consultations }: { consultations: Consultatio
               )}
               <div className="min-w-0 flex-1">
                 <h3 className="mb-1 leading-snug font-semibold wrap-anywhere">{consultation.topic}</h3>
-                {isPastMeeting(consultation) ? <span className="text-xs text-muted">{pastLabel(consultation)}</span>
+                {consultation.needsNewDates ? <span className="text-sm font-semibold text-attention">Нужны новые даты</span>
+                  : isPastMeeting(consultation) ? <span className="text-xs text-muted">{pastLabel(consultation)}</span>
                   : consultation.rescheduleOptions && !consultation.proposal
                     ? <span className="text-sm font-semibold text-attention">Запрошен перенос</span>
                     : <StatusBadge status={consultation.status} />}
-                {(interval || pending) && (
+                {(interval || (pending && !consultation.needsNewDates)) && (
                   <p className="mt-1.5 flex items-center gap-1.5 text-sm text-muted">
                     <Clock3 className="size-3.5 shrink-0" aria-hidden="true" />
                     <span>{!interval ? "Варианты времени · " + consultation.intervals.length

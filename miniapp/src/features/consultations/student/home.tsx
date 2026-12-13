@@ -18,19 +18,22 @@ export function HomeScreen() {
   const meeting = item && primaryInterval(item, now);
   return <main className="space-y-6">
     {item ? <section className="rounded-2xl border border-[#cedbf9] bg-[#eff4ff]">
-      <StudentLink href={consultationHref(item.id)} className="block p-5">
-        {item.rescheduleOptions && !item.proposal ? <span className="text-sm font-semibold text-attention">Запрошен перенос</span>
+      <StudentLink href={consultationHref(item.id) + (item.needsNewDates ? "?edit=dates" : "")} className="block p-5">
+        {item.needsNewDates ? <span className="text-sm font-semibold text-attention">Нужны новые даты</span>
+          : item.rescheduleOptions && !item.proposal ? <span className="text-sm font-semibold text-attention">Запрошен перенос</span>
           : <StatusBadge status={item.status}/>}
         <h1 className="mt-3 font-semibold wrap-anywhere">{item.topic}</h1>
         {meeting ? <div className="mt-3 grid gap-2 text-sm">
           <p className="flex items-center gap-2"><CalendarDays size={17}/>{intervalLabel(meeting)} МСК</p>
           <p className="flex items-center gap-2">{meeting.format === "online" ? <><Video size={17}/>Онлайн</> : <><MapPin size={17}/>{meeting.location}</>}</p>
-        </div> : <p className="mt-2 text-[15px] leading-snug text-muted">Консультант проверит даты и подтвердит встречу или предложит другое время.</p>}
+        </div> : <p className="mt-2 text-[15px] leading-snug text-muted">{item.needsNewDates
+          ? "Выбранное время больше недоступно. Заявка сохранена."
+          : "Консультант проверит даты и подтвердит встречу или предложит другое время."}</p>}
         {meeting && item.rescheduleOptions && !item.proposal && <p className="mt-2 text-sm text-muted">
           Пока перенос не согласован, действует прежнее время встречи.
         </p>}
         <span className="mt-4 flex min-h-12 items-center justify-between rounded-[14px] bg-brand px-4 text-[15px] font-semibold text-white">
-          {item.proposal ? "Ответить консультанту" : meeting ? "Детали встречи" : "Открыть заявку"}<ArrowRight size={19}/>
+          {item.needsNewDates ? "Выбрать новые даты" : item.proposal ? "Ответить консультанту" : meeting ? "Детали встречи" : "Открыть заявку"}<ArrowRight size={19}/>
         </span>
       </StudentLink>
     </section> : <section className="career-banner relative isolate overflow-hidden rounded-2xl px-5 py-6 text-white">

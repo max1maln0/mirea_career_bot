@@ -16,7 +16,24 @@ export type Availability = {
 export type Hours = Pick<Availability, "from" | "to">;
 export type DayClosure = { version: string; periods: Hours[] | null };
 export type Closures = Record<string, DayClosure | undefined>;
-export type ScheduleEdit = { date: string; version: string | null; periods: Hours[] | null };
+export type ScheduleEdit = { date: string; version: string | null; periods: Hours[] | null; confirmation?: string };
+export type ScheduleImpact = { affected: number; lost: number; notifications: number; confirmation: string };
+
+// A shorter meeting inside the original window is allowed.
+export function availableParts(slot: Availability, closures: Closures): Availability[] {
+  const day = closures[slot.date];
+  if (!day) return [slot];
+  if (!day.periods) return [];
+  const parts: Availability[] = [];
+  let start = slot.from;
+  for (const pause of day.periods) {
+    if (pause.from >= slot.to) break;
+    if (pause.from > start) parts.push({ date: slot.date, from: start, to: pause.from });
+    if (pause.to > start) start = pause.to;
+    if (start >= slot.to) return parts;
+  }
+  return [...parts, { ...slot, from: start }];
+}
 
 export function closureIssue(slot: Availability, closures: Closures) {
   const day = closures[slot.date];

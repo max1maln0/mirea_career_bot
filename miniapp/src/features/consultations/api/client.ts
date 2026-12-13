@@ -46,6 +46,7 @@ export async function resource(url: string, body?: unknown, signal?: AbortSignal
   if (!response.ok) {
     const data = await response.clone().json().catch(() => ({}));
     if (response.status === 401 || response.status === 403) throw new AccessError(data.error);
+    if (url === "/api/schedule" && response.status === 409 && data.impact) return response;
     if (url === "/api/profile" && response.status === 422 && data.fields && Object.keys(data.fields).length) {
       throw new FormError(data.fields);
     }

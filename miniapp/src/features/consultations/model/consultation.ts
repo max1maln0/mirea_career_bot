@@ -26,6 +26,7 @@ export type Consultation = {
   outcome?: "conducted" | "no_show";
   staffNote?: string;
   hasResume?: boolean;
+  needsNewDates?: boolean;
   format: ConsultationFormat;
   intervals: Availability[];
   proposal?: Appointment;
@@ -35,7 +36,7 @@ export type Consultation = {
 
 // The staff inbox intentionally excludes contacts, comments and meeting URLs.
 export type StaffSummary = Pick<Consultation,
-  "id" | "version" | "fullName" | "group" | "topic" | "outcome" | "status" | "format" | "intervals" | "rescheduleOptions" | "cancelledMeeting"
+  "id" | "version" | "fullName" | "group" | "topic" | "outcome" | "status" | "format" | "intervals" | "rescheduleOptions" | "cancelledMeeting" | "needsNewDates"
 > & {
   submitted?: string | null;
   hasMeetingLink?: boolean;
@@ -43,7 +44,7 @@ export type StaffSummary = Pick<Consultation,
   meeting?: Omit<Appointment, "location">;
 };
 
-export type NewConsultation = Omit<Consultation, "version" | "status" | "staffNote" | "hasResume" | "outcome" | "cancellationReason" | "cancelledMeeting" | "meeting" | "proposal" | "rescheduleOptions"> & { consent: boolean };
+export type NewConsultation = Omit<Consultation, "version" | "status" | "staffNote" | "hasResume" | "outcome" | "cancellationReason" | "cancelledMeeting" | "meeting" | "proposal" | "rescheduleOptions" | "needsNewDates"> & { consent: boolean };
 
 export const statusLabels: Record<ConsultationStatus, string> = {
   needs_reply: "Нужен твой ответ",
@@ -109,7 +110,7 @@ export function isPastMeeting(item: StaffSummary, now = moscowNow()) {
 export function sortConsultations(consultations: Consultation[]) {
   const now = moscowNow();
   return [...consultations].sort((a, b) => {
-    const difference = statusOrder[a.status] - statusOrder[b.status];
+    const difference = (a.needsNewDates ? 0 : statusOrder[a.status]) - (b.needsNewDates ? 0 : statusOrder[b.status]);
     if (difference) return difference;
     const first = primaryInterval(a, now);
     const second = primaryInterval(b, now);
