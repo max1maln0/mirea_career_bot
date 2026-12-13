@@ -1,12 +1,16 @@
 import { RotateCw } from "lucide-react";
 import styles from "./opening-screen.module.css";
 
+export function UniversityCrest({ className, alt = "" }: { className: string; alt?: string }) {
+  return <img width={256} height={275} className={className} alt={alt}
+    loading="eager" decoding="sync" src={process.env.MIREA_CREST_SRC} />;
+}
+
 export function OpeningScreen({ error, retry }: { error: string; retry: () => void }) {
   return (
     <main className={styles.screen}>
       <div className="grid justify-items-center">
-        <img className={styles.crest} src={process.env.MIREA_CREST_SRC} alt="Герб РТУ МИРЭА"
-          width={256} height={275} loading="eager" decoding="sync" />
+        <UniversityCrest className={styles.crest} alt="Герб РТУ МИРЭА" />
         <h1 className="mt-5 text-[clamp(24px,7vw,30px)] leading-tight font-bold tracking-tight">Карьерный старт</h1>
         <p className="mt-1 text-base font-medium text-muted">РТУ МИРЭА</p>
         {error ? (

@@ -22,18 +22,18 @@ export function BottomNav() {
   const pathname = usePathname();
   const tabs = pathname === "/staff" || pathname.startsWith("/staff/") ? staffTabs : studentTabs;
 
+  if (pathname === "/request") return null;
   return (
-    <nav aria-label="Основная навигация"
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-10 px-2 min-[375px]:px-4 pb-[calc(.75rem+env(safe-area-inset-bottom))]">
-      <ul className={"pointer-events-auto mx-auto grid max-w-[28rem] gap-0.5 rounded-[1.375rem] border border-line bg-surface p-1.5 shadow-[0_10px_35px_#19263b12] " + (tabs === staffTabs ? "grid-cols-4" : "grid-cols-[1fr_1.36fr_1fr_1fr]")}>
+    <nav aria-label="Основная навигация" className="nav-shell fixed inset-x-0 bottom-0 z-10 mx-auto max-w-[30rem]">
+      <ul className={"grid px-1 " + (tabs === staffTabs ? "grid-cols-4" : "grid-cols-[1fr_1.36fr_1fr_1fr]")}>
         {tabs.map(({ href, label, Icon }) => {
-          const current = pathname === href || (href === "/staff" && pathname.startsWith("/staff/requests/")) || (href === "/consultations" && pathname.startsWith("/consultations/")) || (href === "/consultations" && pathname === "/request");
+          const current = pathname === href || (href === "/staff" && pathname.startsWith("/staff/requests/")) || (href === "/consultations" && pathname.startsWith("/consultations/"));
           return (
             <li key={href}>
               <StudentLink href={href} aria-current={current ? (pathname === href ? "page" : "location") : undefined}
-                className={"flex min-h-14 w-full flex-col items-center justify-center gap-1 rounded-2xl text-[11px] min-[370px]:text-xs" +
-                  (current ? " bg-brand-soft font-semibold text-brand-deep" : " text-muted hover:bg-canvas")}>
-                <Icon className="size-5" aria-hidden="true" />
+                className={"nav-item flex min-h-17 w-full flex-col items-center justify-center gap-1 text-[11px] min-[385px]:text-xs" +
+                  (current ? " font-semibold text-brand" : " font-medium text-muted")}>
+                <Icon size={22} strokeWidth={current ? 2.25 : 1.8} aria-hidden="true" />
                 {label}
               </StudentLink>
             </li>

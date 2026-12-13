@@ -15,7 +15,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#f3f5f8",
+  themeColor: "#f5f7fb",
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
@@ -29,7 +29,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       </head>
       <body className="font-sans antialiased">
         <ConsultationProvider>
-          <div className="mx-auto min-h-dvh max-w-[30rem] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-[calc(1.25rem+env(safe-area-inset-top))] sm:px-5">
+          <div className="mx-auto min-h-dvh max-w-[30rem] px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-[calc(1rem+env(safe-area-inset-top))] sm:px-5">
             {children}
           </div>
           <BottomNav />
