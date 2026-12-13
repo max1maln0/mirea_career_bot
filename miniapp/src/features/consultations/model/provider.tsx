@@ -5,7 +5,7 @@ import { OpeningScreen } from "@/components/opening-screen";
 import { EventsProvider } from "@/features/events/store";
 import { usePathname, useRouter } from "next/navigation";
 import { AccessError, api, FormError, resource } from "../api/client";
-import type { Availability } from "./availability";
+import { moscowNow, type Availability } from "./availability";
 import type { Appointment, Consultation, NewConsultation, StaffSummary } from "./consultation";
 
 export type StudentData = Pick<Consultation, "fullName" | "email" | "phone" | "institute" | "course" | "group" | "direction">;
@@ -33,6 +33,7 @@ type StoreValue = { channels: string[]; demo: boolean; busy: boolean } & (
   | {
       role: "staff";
       consultations: StaffSummary[];
+      inboxRevision: string;
       openStaffRequest: (id: string) => Promise<Consultation | undefined>;
       change: (item: Consultation, action: StaffAction) => Promise<boolean>;
     }
@@ -52,13 +53,16 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
   const generation = useRef(0);
   const loading = useRef(false);
   const revision = useRef("");
+  const proposalDeadline = useRef("");
 
   const load = useCallback(async (silent = false) => {
     if (saving.current || loading.current || document.hidden) return;
     loading.current = true;
     const ticket = ++generation.current;
     try {
-      const query = silent && revision.current ? "?revision=" + encodeURIComponent(revision.current) : "";
+      const now = moscowNow();
+      const expired = proposalDeadline.current && proposalDeadline.current <= now.date + now.time;
+      const query = silent && revision.current && !expired ? "?revision=" + encodeURIComponent(revision.current) : "";
       const data: Inbox | { unchanged: true } = await (await resource("/api/consultations" + query)).json();
       if (ticket !== generation.current) return;
       if ("unchanged" in data) {
@@ -66,6 +70,14 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
         setInbox(prev => prev && { ...prev });
       } else {
         revision.current = data.role === "staff" ? data.revision : "";
+        proposalDeadline.current = "";
+        if (data.role === "staff") {
+          for (const { proposal } of data.items) {
+            if (!proposal) continue;
+            const start = proposal.date + proposal.from;
+            if (!proposalDeadline.current || start < proposalDeadline.current) proposalDeadline.current = start;
+          }
+        }
         setInbox(data);
       }
       setLoadError("");
@@ -107,7 +119,8 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
       setInbox((prev) => {
         if (!prev) return prev;
         if (prev.role === "staff") {
-          return { ...prev, items: [item, ...prev.items.filter((entry) => entry.id !== item.id)] };
+          const rest = prev.items.filter(entry => entry.id !== item.id);
+          return { ...prev, items: item.outcome ? rest : [item, ...rest], revision: item.id + ":" + item.version };
         }
         if (!isFullRequest(item)) return prev;
         return { ...prev, items: [item, ...prev.items.filter((entry) => entry.id !== item.id)] };
@@ -153,7 +166,7 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
     change: async (item, action) => !!await save(() =>
       api<Consultation>(false, { ...action, version: item.version }, item.id)),
   } : {
-    ...common, role: "staff", consultations: inbox.items,
+    ...common, role: "staff", consultations: inbox.items, inboxRevision: inbox.revision + proposalDeadline.current,
     openStaffRequest: async (id) => {
       try {
         return await api<Consultation>(true, undefined, id);

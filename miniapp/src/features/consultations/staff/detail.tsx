@@ -35,6 +35,8 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
   const canConfirm = (!item.meeting || !!item.rescheduleOptions) &&
     (item.format === "any" || item.format === format) &&
     options.some((slot) => slot.date === time.date && slot.from <= time.from && slot.to >= time.to);
+  const unchanged = !canConfirm && item.meeting?.date === time.date && item.meeting.from === time.from &&
+    item.meeting.to === time.to && item.meeting.format === format;
 
   return (
     <main className="space-y-4 wrap-anywhere">
@@ -52,12 +54,17 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
         </div>
         {item.hasResume && <ResumeDownload id={item.id}/>}
         {item.comment && <p className="rounded-xl bg-canvas p-3 whitespace-pre-wrap">{item.comment}</p>}
-        {item.meeting && <p>Назначено · {intervalLabel(item.meeting)} · {formatLabels[item.meeting.format]}<br/>{item.meeting.location}</p>}
+        {item.meeting && <div>
+          <p className="text-sm text-muted">Назначенная встреча</p>
+          <p>{intervalLabel(item.meeting)} · {formatLabels[item.meeting.format]}</p>
+          {item.meeting.location && <p className="text-sm text-muted">{item.meeting.location}</p>}
+        </div>}
         {item.proposal && <p className="text-attention">Ждём ответа студента · {intervalLabel(item.proposal)} · {formatLabels[item.proposal.format]}</p>}
       </section>
       {isPastMeeting(item) ? <ResultForm item={item} close={close} /> : archive && item.status !== "cancelled" ? <section className={panel}><h2 className="font-semibold">Предложенное время</h2>{options.map((slot) => <p key={slot.date + slot.from}>{intervalLabel(slot)}</p>)}</section> : item.status === "cancelled" ? (
         <section className={panel}>
           <h2 className="font-semibold">{item.cancellationReason ? "Причина отмены" : "Заявка отменена"}</h2>
+          {item.cancelledMeeting && <p className="text-sm text-muted">Отменённая встреча · {intervalLabel(item.cancelledMeeting)} · {formatLabels[item.cancelledMeeting.format]}</p>}
           {item.staffNote && <p className="text-sm text-muted">Для сотрудников · {item.staffNote}</p>}
           {item.cancellationReason && <p className="whitespace-pre-wrap">{item.cancellationReason}</p>}
         </section>
@@ -84,11 +91,12 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
             </form>
           )}
           {item.meeting && !item.rescheduleOptions && !rescheduling ? (
-            <button className="min-h-11 font-semibold text-brand" onClick={() => setRescheduling(true)}>
+            <button className="block min-h-12 w-full rounded-xl border border-line bg-surface font-semibold text-brand" onClick={() => setRescheduling(true)}>
               Предложить другое время
             </button>
           ) : <form className={panel} noValidate onSubmit={async (event) => {
             event.preventDefault();
+            if (unchanged) return;
             if (format === "online" && !check.valid(event.currentTarget, { location: linkIssue(location) })) return;
             const problem = intervalError(time, []);
             if (problem) return setError(problem);
@@ -133,8 +141,10 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
             ) : <p className="rounded-xl bg-canvas p-3 text-sm">Место встречи · {office}</p>}
             {error ? <p role="alert" className="text-red-800">{error}</p> : timeIssue &&
               <p className="text-sm text-attention">Это время недоступно. Нажмите «Изменить», чтобы предложить другое.</p>}
-            {!canConfirm && <p className="text-sm text-muted">Сначала студенту нужно подтвердить новые условия.</p>}
-            <button disabled={busy || !!timeIssue} className={button + " disabled:opacity-50"}>{canConfirm ? "Назначить встречу" : "Предложить вариант"}</button>
+            {!canConfirm && <p className="text-sm text-muted">{unchanged
+              ? "Встреча уже назначена на это время. Измените время или формат."
+              : "Сначала студенту нужно подтвердить новые условия."}</p>}
+            <button disabled={busy || !!timeIssue || unchanged} className={button + " disabled:opacity-50"}>{canConfirm ? "Назначить встречу" : "Предложить вариант"}</button>
           </form>}
           {cancel ? (
             <section className={panel}>
@@ -147,12 +157,12 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
               {reason && !/\p{L}/u.test(reason)
                 ? <p role="alert" className="text-sm text-red-800">Опишите причину словами.</p>
                 : <p className="text-sm text-muted">Студент увидит этот комментарий в карточке заявки.</p>}
-              <button disabled={busy || !/\p{L}/u.test(reason)} className={button} onClick={async () => {
+              <button disabled={busy || !/\p{L}/u.test(reason)} className={button + " bg-red-800!"} onClick={async () => {
                 if (await change(item, { action: "cancel", reason: reason.trim() })) close();
               }}>Да, отменить</button>
               <button className="min-h-11 w-full" onClick={() => setCancel(false)}>Оставить</button>
             </section>
-          ) : <button className="min-h-11 font-semibold text-red-800" onClick={() => setCancel(true)}>Отменить заявку</button>}
+          ) : <button className="block min-h-11 w-full font-semibold text-red-800" onClick={() => setCancel(true)}>Отменить заявку</button>}
         </>
       )}
     </main>

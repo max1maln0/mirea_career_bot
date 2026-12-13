@@ -22,6 +22,7 @@ export type Consultation = {
   topic: string;
   status: ConsultationStatus;
   cancellationReason?: string;
+  cancelledMeeting?: Omit<Appointment, "location">;
   outcome?: "conducted" | "no_show";
   staffNote?: string;
   hasResume?: boolean;
@@ -34,7 +35,7 @@ export type Consultation = {
 
 // The staff inbox intentionally excludes contacts, comments and meeting URLs.
 export type StaffSummary = Pick<Consultation,
-  "id" | "version" | "fullName" | "group" | "topic" | "outcome" | "status" | "format" | "intervals" | "rescheduleOptions"
+  "id" | "version" | "fullName" | "group" | "topic" | "outcome" | "status" | "format" | "intervals" | "rescheduleOptions" | "cancelledMeeting"
 > & {
   submitted?: string | null;
   hasMeetingLink?: boolean;
@@ -42,7 +43,7 @@ export type StaffSummary = Pick<Consultation,
   meeting?: Omit<Appointment, "location">;
 };
 
-export type NewConsultation = Omit<Consultation, "version" | "status" | "staffNote" | "hasResume" | "outcome" | "cancellationReason" | "meeting" | "proposal" | "rescheduleOptions"> & { consent: boolean };
+export type NewConsultation = Omit<Consultation, "version" | "status" | "staffNote" | "hasResume" | "outcome" | "cancellationReason" | "cancelledMeeting" | "meeting" | "proposal" | "rescheduleOptions"> & { consent: boolean };
 
 export const statusLabels: Record<ConsultationStatus, string> = {
   needs_reply: "Нужен твой ответ",

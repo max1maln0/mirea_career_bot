@@ -2,7 +2,7 @@
 
 import { CalendarClock, ChevronRight, Clock3, Inbox as InboxIcon, MessageCircleMore, CircleX } from "lucide-react";
 import { SearchField } from "@/components/search-field";
-import { useParams, usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { VacancyEditor } from "@/features/vacancies/editor";
 import { StaffCalendar } from "@/features/events/editor";
 import { Archive } from "./archive";
@@ -29,14 +29,16 @@ export function StaffScreen() {
   const path = usePathname();
   if (path === "/staff/vacancies") return <VacancyEditor />;
   if (path === "/staff/calendar") return <StaffCalendar />;
-  return <Inbox key={path} archive={path === "/staff/archive"} />;
+  // Bottom navigation changes the pathname without refreshing Next's route params.
+  const id = /^\/staff\/requests\/([^/]+)$/.exec(path)?.[1];
+  return <Inbox key={path} archive={path === "/staff/archive"} id={id} />;
 }
 
-function Inbox({ archive }: { archive: boolean }) {
+function Inbox({ archive, id }: { archive: boolean; id?: string }) {
   const { consultations, demo, openStaffRequest } = useStaffConsultations();
   const router = useRouter();
-  const { id } = useParams<{ id?: string }>();
   const started = useRef(false);
+  const listPosition = useRef(0);
   const now = moscowNow();
   const [filter, setFilter] = useState(0);
   const [search, setSearch] = useState("");
@@ -51,7 +53,7 @@ function Inbox({ archive }: { archive: boolean }) {
       return;
     }
     setSelected(undefined);
-    window.scrollTo(0, 0);
+    requestAnimationFrame(() => window.scrollTo(0, listPosition.current));
   }
 
   async function open(id: string) {
@@ -59,32 +61,33 @@ function Inbox({ archive }: { archive: boolean }) {
     const data = await openStaffRequest(id);
     setOpening("");
     if (data) {
+      if (!selected) listPosition.current = window.scrollY;
       setSelected(data);
       window.scrollTo(0, 0);
     }
   }
 
   useEffect(() => {
-    if (id && !started.current && consultations.some(item => item.id === id)) {
+    if (id && !started.current) {
       started.current = true;
       void open(id);
     }
-  }, [id, consultations]);
+  }, [id]);
 
   if (id && !selected) {
-    const found = consultations.some(item => item.id === id);
     return <main className={panel}>
-      <p role="status">{!found ? "Заявка недоступна." : opening || !started.current ? "Открываем заявку…" : "Не удалось открыть заявку."}</p>
-      {found && !opening && started.current && <button className={button} onClick={() => void open(id)}>Повторить</button>}
+      <p role="status">{opening || !started.current ? "Открываем заявку…" : "Не удалось открыть заявку."}</p>
+      {!opening && started.current && <button className={button} onClick={() => void open(id)}>Повторить</button>}
       <button className="min-h-11 w-full" onClick={close}>К заявкам</button>
     </main>;
   }
-  if (selected && current) {
-    if (current.version > selected.version) return (
+  if (selected) {
+    if (current && (current.version > selected.version ||
+        (current.version === selected.version && selected.proposal && !current.proposal))) return (
       <main className={panel}>
         <p role="status">Данные заявки изменились. Проверьте новую версию перед ответом.</p>
         <button className={button} disabled={!!opening} onClick={() => void open(selected.id)}>Обновить заявку</button>
-        <button className="min-h-11 w-full" onClick={close}>К заявкам</button>
+        <button className="min-h-11 w-full" onClick={close}>{archive ? "К архиву" : "К заявкам"}</button>
       </main>
     );
     if (!archive) return <StaffDetail key={selected.id + selected.version} item={selected} close={close} />;
@@ -100,9 +103,17 @@ function Inbox({ archive }: { archive: boolean }) {
   const items = consultations.filter(item => {
     if (item.outcome) return false;
     const index = group(item, now);
+    if (query && ![item.fullName, item.group, item.topic].join(" ").toLowerCase().includes(query)) return false;
     counts[index]++;
-    return index === filter && (!query || [item.fullName, item.group, item.topic].join(" ").toLowerCase().includes(query));
+    return index === filter;
   });
+  if (filter === 1 || filter === 2 || filter === 4) {
+    const time = (item: StaffSummary) => {
+      const slot = item.proposal ?? item.meeting;
+      return slot ? slot.date + slot.from : "";
+    };
+    items.sort((a, b) => time(a).localeCompare(time(b)));
+  }
   return (
     <main className="space-y-4">
       <header className="pt-1">
@@ -130,7 +141,10 @@ function Inbox({ archive }: { archive: boolean }) {
       ) : (
         <ul className="request-list divide-y divide-line rounded-2xl border border-line bg-surface px-4">
           {items.slice(0, limit).map((item) => {
-            const next = item.proposal ?? item.rescheduleOptions?.[0] ?? item.meeting ?? item.intervals[0];
+            const choices = item.rescheduleOptions ?? item.intervals;
+            const next = item.status === "cancelled" ? item.cancelledMeeting :
+              item.proposal ?? (!item.rescheduleOptions && item.meeting ? item.meeting :
+                choices.find(slot => slot.date + slot.from > now.date + now.time));
             return (
               <li key={item.id}>
                 <button disabled={!!opening} aria-busy={opening === item.id} onClick={() => void open(item.id)}
@@ -142,8 +156,10 @@ function Inbox({ archive }: { archive: boolean }) {
                       item.meeting.date + item.meeting.to > now.date + now.time && (
                         <span className="block text-sm font-semibold text-attention">Нужна ссылка на встречу</span>
                       )}
-                    {item.rescheduleOptions && <span className="block text-sm font-semibold text-attention">Запрошен перенос</span>}
-                    <span className="mt-2 flex items-center gap-1.5 text-[13px] font-medium text-brand"><Clock3 size={14}/>{intervalLabel(next)}</span>
+                    {item.rescheduleOptions && !item.proposal && <span className="block text-sm font-semibold text-attention">Запрошен перенос</span>}
+                    {next ? <span className="mt-2 flex items-center gap-1.5 text-[13px] font-medium text-brand">
+                      <Clock3 size={14} className="shrink-0"/>{intervalLabel(next)}</span>
+                      : item.status !== "cancelled" && <span className="block text-sm text-attention">Нужно предложить новое время</span>}
                   </span>
                   <ChevronRight size={18} className="shrink-0 text-muted" />
                 </button>

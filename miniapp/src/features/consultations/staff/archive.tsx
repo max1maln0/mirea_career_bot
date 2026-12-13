@@ -30,7 +30,7 @@ function quantity(n: number) {
 }
 
 export function Archive({ open, opening }: { open: (id: string) => void; opening: string }) {
-  const { consultations, channels } = useStaffConsultations();
+  const { consultations, channels, inboxRevision } = useStaffConsultations();
   const [filters, setFilters] = useState(defaults);
   const [query, setQuery] = useState("");
   const [dialog, setDialog] = useState(false);
@@ -41,13 +41,12 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
   const [retry, setRetry] = useState(0);
   const [data, setData] = useState<{ key: string; report: Preview }>();
   const [failed, setFailed] = useState<{ key: string; message: string }>();
-  const [limit, setLimit] = useState(30);
+  const [loadingMore, setLoadingMore] = useState(false);
   const params = JSON.stringify({ basis: filters.basis, ...range(filters), search: query.trim(),
     ...Object.fromEntries(keys.map(key => [key, filters[key]])) });
-  const refresh = consultations.map(item => item.id + item.version).join();
   const now = moscowNow();
   const ended = consultations.filter(({ meeting }) => meeting && meeting.date + meeting.to <= now.date + now.time).length;
-  const request = JSON.stringify([params, refresh, retry, ended]);
+  const request = JSON.stringify([params, inboxRevision, retry, ended]);
   const report = data?.key === request ? data.report : undefined;
   const problem = failed?.key === request ? failed.message : "";
   const active = keys.filter(key => filters[key].length).length +
@@ -57,7 +56,7 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const response = await resource("/api/archive", { mode: "preview", filters: JSON.parse(params) }, controller.signal);
+        const response = await resource("/api/archive", { mode: "preview", offset: 0, filters: JSON.parse(params) }, controller.signal);
         const result: Preview = await response.json();
         if (!controller.signal.aborted) { setData({ key: request, report: result }); setFailed(undefined); }
       } catch (e) {
@@ -66,6 +65,22 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
     }, query.trim() ? 250 : 0);
     return () => { controller.abort(); clearTimeout(timer); };
   }, [request, params, query]);
+
+  async function loadMore() {
+    if (!report || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const response = await resource("/api/archive", {
+        mode: "preview", filters: JSON.parse(params), offset: report.items.length, revision: report.revision,
+      });
+      const next: Preview = await response.json();
+      setData(prev => prev?.key === request && prev.report === report
+        ? { key: request, report: { ...next, items: [...report.items, ...next.items] } }
+        : prev);
+    } catch (e) {
+      setFailed({ key: request, message: e instanceof Error ? e.message : "Не удалось загрузить заявки." });
+    } finally { setLoadingMore(false); }
+  }
 
   async function download(telegram = false) {
     if (!report) return;
@@ -88,7 +103,7 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
   }
 
   function reset() {
-    setFilters(defaults()); setIncludeRegistry(false); setQuery(""); setError(""); setLimit(30); setSent("");
+    setFilters(defaults()); setIncludeRegistry(false); setQuery(""); setError(""); setSent("");
   }
 
   return <main className="space-y-4">
@@ -102,7 +117,7 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
       </span>
     </button>
     {dialog && data && <ReportFilters initial={filters} options={data.report.options} years={data.report.years}
-      apply={value => { setFilters(value); setDialog(false); setLimit(30); setError(""); setSent(""); }} close={() => setDialog(false)} />}
+      apply={value => { setFilters(value); setDialog(false); setError(""); setSent(""); }} close={() => setDialog(false)} />}
     {!!active && data && <div className="flex flex-wrap gap-2">
       {keys.flatMap(key => filters[key].map(value => <button key={key + value} disabled={pending}
         className="flex min-h-9 items-center gap-1 rounded-xl bg-brand-soft px-2 text-left text-sm text-brand-deep"
@@ -112,7 +127,7 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
       <button disabled={pending} className="min-h-9 text-sm font-semibold text-brand" onClick={reset}>Сбросить всё</button>
     </div>}
     <SearchField label="Поиск в архиве" placeholder="ФИО, группа или тема" value={query} maxLength={100} disabled={pending}
-      onChange={value => { setQuery(value); setLimit(30); setError(""); setSent(""); }} />
+      onChange={value => { setQuery(value); setError(""); setSent(""); }} />
     {problem ? <section role="alert" className={panel}><p>{problem}</p>
       <button className={button} onClick={() => setRetry(n => n + 1)}>Обновить список</button></section> :
     <section className={panel} aria-busy={!report}>
@@ -153,10 +168,10 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
       {sent === request && <p role="status" className="text-sm text-success">Файл отправлен в личный чат с ботом.</p>}
       {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
     </section>}
-    {report && !!report.items.length && <h2 className="text-lg font-semibold">Заявки · {report.items.length}</h2>}
+    {report && !!report.items.length && <h2 className="text-lg font-semibold">Заявки · {report.counts.total}</h2>}
     {report && !report.items.length && <div className="text-center text-muted"><p>Заявок не найдено</p>
       {(active > 0 || query) && <button onClick={reset} className="min-h-11 text-brand">Сбросить фильтры и поиск</button>}</div>}
-    <ul className="request-list divide-y divide-line rounded-2xl border border-line bg-surface px-4 empty:hidden">{report?.items.slice(0, limit).map(item => <li key={item.id}>
+    <ul className="request-list divide-y divide-line rounded-2xl border border-line bg-surface px-4 empty:hidden">{report?.items.map(item => <li key={item.id}>
       <button disabled={!!opening} className="flex w-full items-center justify-between gap-2 py-4 text-left"
         onClick={() => open(item.id)}>
         <span className="grid min-w-0 gap-1 wrap-anywhere">
@@ -167,6 +182,9 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
         <ChevronRight size={18} className="shrink-0 text-muted" />
       </button>
     </li>)}</ul>
-    {report && report.items.length > limit && <button className="min-h-12 w-full text-brand" onClick={() => setLimit(limit + 30)}>Показать ещё</button>}
+    {report && report.items.length < report.counts.total && <button className="min-h-12 w-full text-brand"
+      disabled={loadingMore} onClick={loadMore}>{loadingMore ? "Загружаем…" : "Показать ещё"}
+      <span className="ml-2 text-sm text-muted">{report.items.length} из {report.counts.total}</span>
+    </button>}
   </main>;
 }
