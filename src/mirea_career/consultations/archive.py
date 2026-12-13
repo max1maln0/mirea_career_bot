@@ -9,6 +9,9 @@ from xlsxwriter import Workbook
 from .reporting import CHOICES, FORMATS, STATES, Report, counts
 
 MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+MONTHS = ("Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
+          "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь")
+
 # Each printed registry panel starts with the applicant and submission time.
 DETAILS = [
     ("ФИО студента", 37), ("Дата подачи (МСК)", 23), ("Статус", 26), ("Институт", 16),
@@ -40,8 +43,7 @@ class Layout:
         self.total = self.style(border=1, bold=True, align="center", num_format="#,##0")
         self.number = self.style(border=1, align="center", num_format="#,##0")
         self.temporal = {key: self.style(border=1, align="center", num_format=fmt) for key, fmt in
-                         [("date", "dd.mm.yyyy"), ("time", "hh:mm"), ("stamp", "dd.mm.yyyy hh:mm"),
-                          ("month", "mm.yyyy")]}
+                         [("date", "dd.mm.yyyy"), ("time", "hh:mm"), ("stamp", "dd.mm.yyyy hh:mm")]}
 
     def style(self, **props):
         return self.book.add_format({"font_name": "Arial", "font_size": 10, "font_color": "#000000",
@@ -142,9 +144,7 @@ class Layout:
             h = 22
             for col, value in enumerate(values):
                 if isinstance(value, (datetime, time)):
-                    if name == "По месяцам":
-                        kind = "month"
-                    elif isinstance(value, time):
+                    if isinstance(value, time):
                         kind = "time"
                     else:
                         kind = "stamp" if col == 1 else "date"
@@ -188,7 +188,9 @@ class Layout:
             for key in sorted(groups):
                 display = key
                 if field == "month" and key != "Без даты":
-                    display = datetime.fromisoformat(key + "-01")
+                    # Keep ISO sort order but make the label readable even without Excel formatting.
+                    year, month = key.split("-")
+                    display = f"{MONTHS[int(month) - 1]} {year}"
                 yield [display, *metrics(groups[key])]
 
         self.table(name, "Карьерные консультации " + name.lower(),

@@ -185,6 +185,19 @@ class DashboardTests(AioHTTPTestCase):
             self.assertEqual(len(sheet.findall(".//{*}row")), 17)
             self.assertEqual(sheet.find(".//{*}c[@r='B17']/{*}v").text, "0")
 
+    async def test_month_labels_are_plain_text_across_years(self):
+        for basis, header, full in [("submitted", "Месяц подачи", True), ("meeting", "Месяц встречи", False)]:
+            body = dict(mode="download", includeRegistry=full,
+                        filters=dict(basis=basis, start="2025-12-01", end="2026-02-28"))
+            response = await self.call("/archive", 9, body)
+            with ZipFile(BytesIO(await response.read())) as book:
+                strings = [s.findtext("{*}t") for s in ElementTree.fromstring(book.read("xl/sharedStrings.xml"))]
+                sheet = ElementTree.fromstring(book.read(f"xl/worksheets/sheet{5 if full else 4}.xml"))
+                for row, expected in enumerate([header, "Декабрь 2025", "Январь 2026", "Февраль 2026"], 4):
+                    cell = sheet.find(f".//{{*}}c[@r='A{row}']")
+                    self.assertEqual(cell.get("t"), "s")
+                    self.assertEqual(strings[int(cell.findtext("{*}v"))], expected)
+
     async def test_statistics_omit_registry_and_personal_search(self):
         record = dict(sample_request(), fullName="Романова Мария Петровна", comment="Личный вопрос")
         await self.call("/consultations", 1, record)
