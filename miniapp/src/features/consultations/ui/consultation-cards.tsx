@@ -62,34 +62,37 @@ export function PendingLink({ email }: { email: string }) {
 }
 
 export function ConsultationList({ consultations }: { consultations: Consultation[] }) {
-  if (consultations.length === 0) {
-    return <p className="rounded-2xl border border-dashed border-line p-5 text-muted">Здесь пока нет заявок.</p>;
-  }
-
   return (
-    <ul className="divide-y divide-line rounded-[1.375rem] border border-line bg-surface">
+    <ul className="divide-y divide-line">
       {consultations.map((consultation) => {
         const interval = primaryInterval(consultation);
         const date = interval ? consultationDate(interval.date) : null;
-        const more = consultation.status === "in_review" ? consultation.intervals.length - 1 : 0;
+        const pending = consultation.status === "in_review";
         const format = consultation.proposal?.format ?? consultation.meeting?.format ?? consultation.format;
         return (
           <li key={consultation.id}>
-            <StudentLink href={consultationHref(consultation.id)} className="flex items-start gap-3 rounded-[1.375rem] p-3.5 hover:bg-canvas/60">
-              {date && (
-                <div className="flex min-h-13 w-12 shrink-0 flex-col items-center justify-center rounded-xl bg-brand-soft text-sm text-brand-deep">
-                  <strong className="text-lg leading-tight text-ink">{date.day}</strong>
+            <StudentLink href={consultationHref(consultation.id)} className="flex items-start gap-3 rounded-md py-3 hover:bg-canvas/60">
+              {pending ? (
+                <div className="grid min-h-15 w-14 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand">
+                  <CalendarDays size={24} aria-hidden="true"/>
+                </div>
+              ) : date && (
+                <div className="flex min-h-15 w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-brand-soft text-sm text-brand-deep">
+                  <strong className="text-[23px] leading-tight text-ink">{date.day}</strong>
                   <span>{date.month}</span>
                 </div>
               )}
               <div className="min-w-0 flex-1">
                 <h3 className="mb-1 leading-snug font-semibold wrap-anywhere">{consultation.topic}</h3>
                 {isPastMeeting(consultation) ? <span className="text-xs text-muted">{pastLabel(consultation)}</span>
-                  : <StatusBadge status={consultation.status} />}
+                  : consultation.rescheduleOptions && !consultation.proposal
+                    ? <span className="text-sm font-semibold text-attention">Запрошен перенос</span>
+                    : <StatusBadge status={consultation.status} />}
                 {interval && consultation.status !== "cancelled" && (
                   <p className="mt-1.5 flex items-center gap-1.5 text-sm text-muted">
                     <Clock3 className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span>{interval.from}–{interval.to} · {more > 0 ? "и ещё " + more : formatLabels[format]}</span>
+                    <span>{pending ? "Варианты времени · " + consultation.intervals.length
+                      : interval.from + "–" + interval.to + " · " + formatLabels[format]}</span>
                   </p>
                 )}
               </div>

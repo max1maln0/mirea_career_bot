@@ -7,6 +7,7 @@ import { ConsultationList } from "../ui/consultation-cards";
 import { moscowNow } from "../model/availability";
 import { isPastMeeting, sortConsultations } from "../model/consultation";
 import { useStudentConsultations } from "../model/provider";
+import { CampusArt } from "@/components/campus-art";
 import { Team } from "./team";
 import { Switcher } from "@/components/switcher";
 
@@ -16,18 +17,31 @@ export function ConsultationsScreen() {
   const now = moscowNow();
   const active = sortConsultations(consultations.filter(item => item.status !== "cancelled" && !isPastMeeting(item, now)));
   const past = consultations.filter(item => item.status === "cancelled" || isPastMeeting(item, now));
-  return <main className="space-y-4">
-    <h1 className="text-3xl font-bold tracking-tight">Консультации</h1>
+  const visible = history ? past : active;
+  const newRequest = (
     <StudentLink href="/request" className="flex min-h-13 items-center justify-center gap-2 bg-brand px-3 text-[15px] font-semibold text-white">
-      <CalendarPlus size={19}/>Записаться на консультацию
+      <CalendarPlus size={19}/>{active.length ? "Новая заявка" : "Записаться на консультацию"}
     </StudentLink>
-    <section className="space-y-2.5" aria-label="Мои консультации">
-      <Switcher labels={["Активные · " + active.length, "История"]} second={history} change={setHistory}/>
-      {!history && !active.length ? <p className="px-3 py-5 text-center text-[15px] leading-relaxed text-muted">Активных заявок пока нет. На встрече можно обсудить выбор профессии, резюме или собеседование.</p> : <ConsultationList consultations={history ? past : active}/>}
-      {!!(history ? past : active).length && <p className="text-xs text-muted">Время указано по Москве.</p>}
+  );
+  return <main className="space-y-5">
+    <h1 className="font-bold">Консультации</h1>
+    <section className="space-y-4" aria-label="Мои консультации">
+      <Switcher labels={[active.length ? "Активные · " + active.length : "Активные", "История"]} second={history} change={setHistory}/>
+      {visible.length > 2 && newRequest}
+      {visible.length ? <>
+        <ConsultationList consultations={visible}/>
+        {visible.some(item => item.meeting || item.proposal) && <p className="text-xs text-muted">Время указано по Москве.</p>}
+      </> : <div className="grid justify-items-center text-center">
+        <CampusArt subject={history ? "calendar" : "chat"} className="mb-3 w-32"/>
+        <h2 className="text-[21px] font-semibold">{history ? "История пока пуста" : "Пока нет активных заявок"}</h2>
+        <p className="mt-1.5 max-w-[19rem] text-[15px] leading-snug text-muted">
+          {history ? "Здесь будут завершённые встречи и отменённые заявки." : "Обсуди с экспертом выбор профессии, резюме или первое собеседование."}
+        </p>
+      </div>}
+      {visible.length <= 2 && newRequest}
     </section>
     <Team/>
-    <details className="group rounded-2xl border border-line bg-surface px-4">
+    <details className="group border-y border-line">
       <summary className="flex min-h-13 cursor-pointer items-center gap-2 font-medium"><CircleHelp size={18} className="text-brand"/>Как проходит запись
         <ChevronDown size={18} className="ml-auto text-muted group-open:rotate-180"/>
       </summary>

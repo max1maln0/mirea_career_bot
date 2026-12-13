@@ -2,13 +2,14 @@
 
 import { ArrowLeft, ArrowUpRight, Bell, ChevronRight, FilePlus2, MessagesSquare, ShieldCheck, UserRound } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { CampusArt } from "@/components/campus-art";
 import { StudentLink } from "@/components/student-link";
 import { useStudentConsultations } from "../model/provider";
 import { StudentFields } from "../request/form";
 import { readRequest, validateStudent, type Errors } from "../request/validation";
 
-const box = "divide-y divide-line rounded-[1.375rem] border border-line bg-surface px-4";
-const row = "flex min-h-14 w-full items-center gap-3 text-left text-[15px] [&>svg]:size-5 [&>svg]:shrink-0 [&>svg]:text-brand [&>svg:last-child]:ml-auto [&>svg:last-child]:size-4 [&>svg:last-child]:text-muted";
+const box = "divide-y divide-line border-y border-line";
+const row = "flex min-h-14 w-full items-center gap-3 text-left text-[15px] font-medium [&>svg]:size-5 [&>svg]:shrink-0 [&>svg]:text-brand [&>svg:last-child]:ml-auto [&>svg:last-child]:size-4 [&>svg:last-child]:text-muted";
 const primary = "min-h-12 w-full rounded-2xl bg-brand px-3 font-semibold text-white disabled:opacity-60";
 const privacy = "https://www.mirea.ru/docs/256610/";
 
@@ -91,26 +92,34 @@ export function ProfileScreen() {
   return <main className="space-y-4">
     <h1 className="text-3xl font-bold tracking-tight">Профиль</h1>
     {notice && <p role="status" className="rounded-xl bg-success-soft p-3 text-sm text-success">{notice}</p>}
-    {student ? <button className="flex min-h-20 w-full items-center gap-3 border-b border-line pb-4 text-left" onClick={() => edit("data")}>
-      <span className="grid size-14 shrink-0 place-items-center rounded-full bg-brand-soft text-xl font-semibold text-brand-deep">
-        <StudentInitials name={name}/>
+    {student ? <button className="profile-pass grid w-full gap-4 rounded-2xl p-5 text-left" onClick={() => edit("data")}>
+      <span className="flex items-center gap-3.5">
+        <span className="grid size-14 shrink-0 place-items-center rounded-full bg-brand text-xl font-semibold text-white">
+          <StudentInitials name={name}/>
+        </span>
+        <span className="grid min-w-0 grow gap-1 wrap-anywhere">
+          <strong className="text-[19px] leading-tight">{name}</strong>
+          <span className="text-sm text-[#405777]">{[student.institute, student.course, student.group].join(" · ")}</span>
+        </span>
       </span>
-      <span className="grid min-w-0 grow gap-1 wrap-anywhere">
-        <strong className="text-lg leading-tight">{name}</strong>
-        <span className="text-sm text-muted">{[student.institute, student.course, student.group].join(" · ")}</span>
-        <span className="text-sm font-medium text-brand">Изменить личные данные</span>
+      <span className="flex items-center justify-between border-t border-dashed border-[#b2c4e6] pt-3 text-sm font-semibold text-brand">
+        Изменить личные данные <ChevronRight size={17}/>
       </span>
-      <ChevronRight className="shrink-0 text-muted" size={18}/>
-    </button> : <section className="space-y-3 border-b border-line pb-5">
-      <h2 className="text-xl font-semibold">Быстрая запись</h2>
-      <p className="text-[15px] text-muted">{consultations.length
-        ? "Можно сохранить данные из последней заявки для следующих консультаций."
-        : "Сохрани контакты и данные об учёбе, чтобы не вводить их при записи. Это необязательно."}</p>
-      <button className={primary} onClick={() => edit("data")}>
+    </button> : <section className="profile-pass rounded-2xl p-4 min-[385px]:p-5">
+      <div className="flex items-center gap-1">
+        <div className="grow">
+          <h2 className="text-xl font-bold">Быстрая запись</h2>
+          <p className="mt-2 text-sm leading-snug text-[#405777]">{consultations.length
+            ? "Проверь данные из последней заявки и сохрани их для новых записей."
+            : "Профиль необязателен. С ним данные в заявке заполнятся автоматически."}</p>
+        </div>
+        <CampusArt subject="profile" className="-mr-2 w-[31%] shrink-0"/>
+      </div>
+      <button className={primary + " mt-4 text-[15px]"} onClick={() => edit("data")}>
         {consultations.length ? "Проверить и сохранить данные" : "Заполнить профиль"}
       </button>
     </section>}
-    <section className="space-y-2"><h2 className="text-xl font-semibold tracking-tight">Моя карьера</h2>
+    <section className="space-y-3 pt-1"><h2 className="text-lg font-semibold">Моя карьера</h2>
       <div className={box}>
         <StudentLink className={row} href="/consultations"><MessagesSquare/>Мои консультации<ChevronRight/></StudentLink>
         <a className={row} href="https://hh.ru/applicant/resumes/new" target="_blank" rel="noopener noreferrer">
@@ -118,7 +127,7 @@ export function ProfileScreen() {
         </a>
       </div>
     </section>
-    <section className="space-y-2"><h2 className="text-xl font-semibold tracking-tight">Настройки</h2>
+    <section className="space-y-3 pt-1"><h2 className="text-lg font-semibold">Настройки</h2>
       <div className={box}>
         <button className={row} onClick={() => edit("alerts")}><Bell/>Уведомления<ChevronRight/></button>
         <a className={row} href={privacy} target="_blank" rel="noopener noreferrer"><ShieldCheck/>Персональные данные<ArrowUpRight/></a>

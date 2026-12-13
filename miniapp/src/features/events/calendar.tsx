@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { CalendarDays, Clock3, ChevronDown, ChevronLeft, ChevronRight, ArrowUpRight, MapPin } from "lucide-react";
+import { CampusArt } from "@/components/campus-art";
 import { Switcher } from "@/components/switcher";
 import { StudentLink } from "@/components/student-link";
 import { moscowNow } from "../consultations/model/availability";
@@ -24,21 +25,21 @@ function eventDate(date: string, today: string) {
 
 function Card({ item, edit, feed }: { item: CareerEvent; edit?: (item: CareerEvent) => void; feed?: boolean }) {
   return (
-    <article className="overflow-hidden rounded-3xl border border-line bg-surface wrap-anywhere">
+    <article className="event-ticket overflow-hidden rounded-2xl border border-line bg-surface wrap-anywhere">
       <Cover key={item.version} item={item} />
-      <div className="space-y-3 p-4">
-        <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-brand-deep">
+      <div className="space-y-3 px-4 pt-4 pb-3">
+        <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-brand">
           {feed ? <Clock3 size={16}/> : <><CalendarDays size={16}/>{dateLabel.format(new Date(item.date))} · </>}{item.time} МСК
           {edit && <span className="rounded-lg bg-canvas px-2 py-1 text-xs">{item.published ? "Опубликовано" : "Скрыто"}</span>}
         </div>
-        <h3 className="text-xl leading-tight font-bold tracking-tight">{item.title}</h3>
+        <h3 className="text-[21px] leading-tight font-bold tracking-tight">{item.title}</h3>
         <p className="flex items-start gap-1.5 text-sm text-muted"><MapPin size={17} className="shrink-0" />{item.place}</p>
-        <details className="group border-t border-line text-sm leading-relaxed">
+        <details className="ticket-fold group relative border-t border-dashed border-[#bdcbe2] text-sm leading-relaxed">
           <summary className="flex min-h-11 items-center justify-between pt-2 font-semibold text-brand">О мероприятии <ChevronDown className="group-open:rotate-180" size={17}/></summary>
           <p className="mt-1 whitespace-pre-wrap">{item.description}</p>
         </details>
         {item.url && <a href={item.url} target="_blank" rel="noopener noreferrer"
-          className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-soft font-semibold text-brand-deep">
+          className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-brand text-[15px] font-semibold text-white">
           Перейти к регистрации <ArrowUpRight size={16} />
         </a>}
         {edit && <button onClick={() => edit(item)} className="min-h-11 w-full rounded-xl border border-line font-semibold text-brand">Редактировать</button>}
@@ -117,8 +118,8 @@ export function Calendar({ edit, initialMonth }: { edit?: (item: CareerEvent) =>
   }
   return (
     <div className="space-y-4">
-      <section className="rounded-3xl border border-line bg-surface p-3">
-        <div className="mb-2 flex items-center justify-between">
+      <section className="rounded-2xl bg-[#f3f6fd] p-3">
+        <div className="mb-3 flex items-center justify-between border-b border-line pb-2">
           <button aria-label="Предыдущий месяц" className="grid size-11 place-items-center" onClick={() => move(-1)}><ChevronLeft size={20}/></button>
           <h2 className="font-semibold capitalize">{label.format(first)}</h2>
           <button aria-label="Следующий месяц" className="grid size-11 place-items-center" onClick={() => move(1)}><ChevronRight size={20}/></button>
@@ -132,7 +133,7 @@ export function Calendar({ edit, initialMonth }: { edit?: (item: CareerEvent) =>
             const has = marked.has(date);
             return <button key={date} disabled={!has} aria-pressed={active} aria-label={dateLabel.format(new Date(date))}
               onClick={() => setChosen(active ? "" : date)}
-              className={"relative min-h-10 rounded-xl " + (active ? "bg-brand text-white" : has ? "bg-brand-soft font-bold text-brand-deep" : "text-muted") +
+              className={"relative min-h-10 rounded-xl " + (active ? "bg-brand text-white" : has ? "bg-white font-bold text-brand-deep ring-1 ring-[#cad9fb]" : "text-muted") +
                 (date === now.date ? " ring-1 ring-brand" : "")}>
               {i+1}{has && <span className="absolute bottom-1 left-1/2 size-1 -translate-x-1/2 rounded-full bg-current" />}
             </button>;
@@ -174,9 +175,13 @@ export function StudentEvents() {
     {calendar ? <Calendar initialMonth={upcoming[0]?.date.slice(0, 7)}/> : <>
       {error && <button onClick={reload} className="text-sm text-brand">{error} Повторить</button>}
       {!loaded && <EventSkeleton/>}
-      {loaded && !error && !upcoming.length && <p className="rounded-2xl border border-line bg-surface p-4 text-muted">Новые встречи появятся здесь.</p>}
+      {loaded && !error && !upcoming.length && <section className="grid justify-items-center gap-2 pt-5 text-center">
+        <CampusArt subject="calendar" className="mb-2 w-36"/>
+        <h2 className="text-[21px] font-semibold">Пока нет новых событий</h2>
+        <p className="max-w-[19rem] text-[15px] leading-snug text-muted">Здесь появятся встречи с работодателями и мероприятия Центра карьеры.</p>
+      </section>}
       {upcoming.map((item, i) => <section id={"event-" + item.id} className="space-y-3" key={item.id}>
-        {upcoming[i - 1]?.date !== item.date && <h2 className="pt-1 text-lg font-semibold first-letter:uppercase">
+        {upcoming[i - 1]?.date !== item.date && <h2 className="pt-1 text-[17px] font-semibold first-letter:uppercase">
           {eventDate(item.date, now.date)}
         </h2>}
         <Card item={item} feed/>
