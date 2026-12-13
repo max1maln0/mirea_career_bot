@@ -4,26 +4,33 @@ import { Download, FileText, Paperclip, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { resource } from "../api/client";
 
-export function ResumePicker({ file, change }: { file?: File; change: (file?: File) => void }) {
+export function ResumePicker({ file, change, error, reading }: {
+  file?: File;
+  error?: string;
+  change: (file?: File, error?: string) => void;
+  reading: (busy: boolean) => void;
+}) {
   const input = useRef<HTMLInputElement>(null);
-  const [error, setError] = useState("");
   const revision = useRef(0);
 
   async function select(next?: File) {
     const ticket = ++revision.current;
-    setError("");
-    change(undefined);
+    change();
+    reading(!!next);
     if (!next) return;
-    if (!next.name.toLowerCase().endsWith(".pdf") || !next.size || next.size > 5 * 1024 * 1024) {
-      setError("Выбери непустой PDF размером до 5 МБ."); return;
-    }
     try {
+      if (!next.name.toLowerCase().endsWith(".pdf") || !next.size || next.size > 5 * 1024 * 1024) {
+        change(undefined, "Выбери непустой PDF размером до 5 МБ.");
+        return;
+      }
       const header = await next.slice(0, 5).text();
       if (ticket !== revision.current) return;
-      if (header !== "%PDF-") { setError("Файл не похож на PDF. Проверь формат."); return; }
-      change(next);
+      if (header !== "%PDF-") change(undefined, "Файл не похож на PDF. Проверь формат.");
+      else change(next);
     } catch {
-      if (ticket === revision.current) setError("Не удалось прочитать файл. Выбери его заново.");
+      if (ticket === revision.current) change(undefined, "Не удалось прочитать файл. Выбери его заново.");
+    } finally {
+      if (ticket === revision.current) reading(false);
     }
   }
 
@@ -42,12 +49,15 @@ export function ResumePicker({ file, change }: { file?: File; change: (file?: Fi
       <span className="min-w-0 grow wrap-anywhere">{file.name}</span>
       <button type="button" className="grid size-11 shrink-0 place-items-center" aria-label="Убрать резюме" onClick={() => void select()}><X size={18}/></button>
     </div>}
-    <button type="button" onClick={() => input.current?.click()}
+    <button type="button" onClick={() => input.current?.click()} aria-invalid={!!error} aria-describedby={error ? "resume-error" : undefined}
       className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-brand/60 text-sm font-semibold text-brand-deep">
       <Paperclip size={17}/>{file ? "Заменить резюме" : "Прикрепить резюме"}
     </button>
     <p className="text-xs leading-relaxed text-muted">Один PDF до 5 МБ. Файл будет доступен сотрудникам ЦК вместе с заявкой.</p>
-    {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+    {error && <div>
+      <p id="resume-error" role="alert" className="text-sm text-red-800">{error}</p>
+      <button type="button" className="min-h-11 text-sm font-semibold text-brand" onClick={() => void select()}>Продолжить без резюме</button>
+    </div>}
   </div>;
 }
 

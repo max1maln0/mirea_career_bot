@@ -41,6 +41,12 @@ class ResumeTests(AioHTTPTestCase):
         self.assertEqual(r.headers["Cache-Control"], "no-store")
         return r
 
+    async def test_resume_error_identifies_file_field(self):
+        data = dict(sample_request(), resume=encoded(b"%PDF-incomplete"))
+        response = await self.call(1, "/resume", data, 422)
+        body = await response.json()
+        self.assertEqual(body["fields"], {"resume": body["error"]})
+
     async def test_private_attachment_and_retry(self):
         pdf = pdf_bytes()
         data = dict(sample_request(), resume=encoded(pdf))

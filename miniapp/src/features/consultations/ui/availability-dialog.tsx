@@ -47,6 +47,12 @@ export function AvailabilityDialog({ initial, existing, onSave, onClose }: Avail
     return () => element?.close();
   }, []);
 
+  function moveMonth(delta: number) {
+    setMonth(new Date(Date.UTC(year, monthIndex + delta, 1)));
+    setDate("");
+    setError(undefined);
+  }
+
   function save() {
     const interval = { date, from, to };
     const problem = intervalError(interval, existing);
@@ -61,6 +67,12 @@ export function AvailabilityDialog({ initial, existing, onSave, onClose }: Avail
     <dialog
       ref={dialog}
       aria-labelledby="availability-title"
+      onKeyDown={event => {
+        if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
+          event.preventDefault();
+          save();
+        }
+      }}
       onCancel={(event) => { event.preventDefault(); onClose(); }}
       className="fixed inset-x-0 top-auto bottom-0 mx-auto my-0 max-h-[90dvh] w-full max-w-[30rem] overflow-auto rounded-t-3xl border border-line bg-surface p-0 text-ink backdrop:bg-ink/35 sm:top-1/2 sm:bottom-auto sm:-translate-y-1/2 sm:rounded-3xl"
     >
@@ -79,13 +91,13 @@ export function AvailabilityDialog({ initial, existing, onSave, onClose }: Avail
           <>
             <div className="flex items-center justify-between">
               <button type="button" className={iconButton} disabled={!canGoBack}
-                onClick={() => setMonth(new Date(Date.UTC(year, monthIndex - 1, 1)))}
+                onClick={() => moveMonth(-1)}
                 aria-label="Предыдущий месяц">
                 <ChevronLeft className="size-5" aria-hidden="true" />
               </button>
               <p className="font-semibold capitalize" aria-live="polite">{monthLabel.format(month)}</p>
               <button type="button" className={iconButton}
-                onClick={() => setMonth(new Date(Date.UTC(year, monthIndex + 1, 1)))}
+                onClick={() => moveMonth(1)}
                 aria-label="Следующий месяц">
                 <ChevronRight className="size-5" aria-hidden="true" />
               </button>

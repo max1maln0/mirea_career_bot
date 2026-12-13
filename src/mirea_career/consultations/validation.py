@@ -70,7 +70,7 @@ def validate_student_field(value: str, info: ValidationInfo) -> str:
             all(chunk.isalpha() for chunk in re.split("[-'’]", word)) for word in parts
         )
     elif field == "group":
-        value = value.upper()
+        value = re.sub(r"\s*[-\u2010-\u2014\u2212]\s*", "-", value.upper())
         valid = re.fullmatch(r"[А-ЯЁA-Z]{2,10}-[0-9]{1,3}-[0-9]{2}", value)
     elif field == "direction":
         code = r"[0-9]{2}\.[0-9]{2}\.[0-9]{2}"

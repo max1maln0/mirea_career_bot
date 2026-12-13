@@ -99,6 +99,11 @@ main :is(input,textarea,select)[aria-invalid=false]:focus {
   border-color: var(--color-brand);
   box-shadow: 0 0 0 3px #184fc416;
 }
+main :is(input,textarea,select)[aria-invalid=true]:focus {
+  outline: 2px solid transparent;
+  border-color: #bf2838;
+  box-shadow: 0 0 0 3px #bf28381a;
+}
 main :is(a,button).bg-brand { border-radius: 14px; }
 main .bg-surface.border-line { border-color: #e2e8f1; }
 main :is(section,article,ul,details).bg-surface.border {

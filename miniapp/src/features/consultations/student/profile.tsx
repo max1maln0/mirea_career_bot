@@ -6,7 +6,8 @@ import { CampusArt } from "@/components/campus-art";
 import { StudentLink } from "@/components/student-link";
 import { useStudentConsultations } from "../model/provider";
 import { StudentFields } from "../request/form";
-import { readRequest, validateStudent, type Errors } from "../request/validation";
+import { FormError } from "../api/client";
+import { focusInvalid, readRequest, validateStudent, type Errors } from "../request/validation";
 
 const box = "divide-y divide-line border-y border-line";
 const row = "flex min-h-14 w-full items-center gap-3 text-left text-[15px] font-medium [&>svg]:size-5 [&>svg]:shrink-0 [&>svg]:text-brand [&>svg:last-child]:ml-auto [&>svg:last-child]:size-4 [&>svg:last-child]:text-muted";
@@ -34,9 +35,18 @@ export function ProfileScreen() {
     window.scrollTo(0, 0);
   }
 
+  function updateField(form: HTMLFormElement, name: string, blur = false) {
+    if (section !== "data" || !name) return;
+    const key = name as keyof Errors;
+    if (!blur && !errors[key]) return;
+    const next = validateStudent(readRequest(form, []));
+    setErrors(old => ({ ...old, [key]: next[key] }));
+  }
+
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy) return;
+    const form = e.currentTarget;
     setError("");
     try {
       if (section === "data") {
@@ -44,8 +54,8 @@ export function ProfileScreen() {
         const issues = validateStudent(request);
         setErrors(issues);
         if (Object.keys(issues).length) {
-          const target = document.getElementById("profile-" + Object.keys(issues)[0]);
-          target?.focus(); target?.scrollIntoView({ block: "center" }); return;
+          focusInvalid(form);
+          return;
         }
         const { fullName, phone, email, institute, course, group, direction, consent } = request;
         await saveProfile({ version: draft.version, consent, data: { fullName, phone, email, institute, course, group, direction } });
@@ -55,14 +65,21 @@ export function ProfileScreen() {
         setNotice("Настройки уведомлений сохранены.");
       }
       setSection("main"); window.scrollTo(0, 0);
-    } catch (e) { setError(e instanceof Error ? e.message : "Не удалось сохранить изменения."); }
+    } catch (e) {
+      if (e instanceof FormError) {
+        setErrors(e.fields);
+        focusInvalid(form);
+      } else setError(e instanceof Error ? e.message : "Не удалось сохранить изменения.");
+    }
   }
 
   if (section !== "main") return <main className="space-y-4">
     <button className="flex min-h-10 items-center gap-2 font-semibold text-brand" disabled={busy}
       onClick={() => { setSection("main"); window.scrollTo(0, 0); }}><ArrowLeft size={18}/>К профилю</button>
     <h1 className="text-3xl font-bold tracking-tight">{section === "data" ? "Личные данные" : "Уведомления"}</h1>
-    <form className="space-y-4" noValidate onSubmit={submit}>
+    <form className="space-y-4" noValidate onSubmit={submit}
+      onBlur={e => !e.relatedTarget && updateField(e.currentTarget, e.target.getAttribute("name") ?? "", true)}
+      onChange={e => updateField(e.currentTarget, e.target.getAttribute("name") ?? "")}>
       {section === "data" ? <>
         <p className="text-sm text-muted">{!draft.data && consultations.length
           ? "Мы подставили данные из последней заявки. Проверь их перед сохранением."
@@ -70,11 +87,13 @@ export function ProfileScreen() {
         {demo && <p className="rounded-xl bg-attention-soft p-3 text-sm text-attention">Тестовый режим. Используй вымышленные данные.</p>}
         <StudentFields prefix="profile-" defaults={draft.data ?? consultations[0]} errors={errors}/>
         <div className="flex items-start gap-2 text-sm">
-          <input className="size-5 shrink-0 accent-brand" id="profile-consent" type="checkbox" name="consent"/>
-          <span><label htmlFor="profile-consent">Даю согласие на </label>
+          <input className="size-5 shrink-0 accent-brand" id="profile-consent" type="checkbox" name="consent" required
+            aria-labelledby="profile-consent-label" aria-invalid={!!errors.consent}
+            aria-describedby={errors.consent ? "profile-consent-error" : undefined}/>
+          <span id="profile-consent-label"><label htmlFor="profile-consent">Даю согласие на </label>
             <a className="text-brand underline" href={privacy} target="_blank" rel="noopener noreferrer">обработку персональных данных</a></span>
         </div>
-        {errors.consent && <p role="alert" className="text-sm text-red-800">{errors.consent}</p>}
+        {errors.consent && <p id="profile-consent-error" role="alert" className="text-sm text-red-800">{errors.consent}</p>}
       </> : <>
         <p className="text-sm text-muted">{telegram ? "Уведомления придут в личный чат с ботом." : "На этом стенде отправка в Telegram отключена."}</p>
         <div className={box}>

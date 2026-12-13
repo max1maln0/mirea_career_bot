@@ -126,7 +126,12 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                         raise Problem(400, "Некорректный запрос.")
                     encoded = body.pop("resume", None)
                     request = Request.model_validate(body)
-                    pdf = await asyncio.to_thread(decode_resume, encoded)
+                    try:
+                        pdf = await asyncio.to_thread(decode_resume, encoded)
+                    except Problem as exc:
+                        if exc.status != 422:
+                            raise
+                        return web.json_response({"error": str(exc), "fields": {"resume": str(exc)}}, status=422)
                     result = await asyncio.to_thread(store.create, user, request, pdf)
                 return web.json_response(result)
             if req.path == "/vacancies":
@@ -230,7 +235,10 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
         except ValidationError as exc:
             errors = {}
             for issue in exc.errors(include_input=False):
-                field = next(iter(issue["loc"]), "")
+                location = issue["loc"]
+                if req.path == "/profile" and location[:1] == ("data",):
+                    location = location[1:]
+                field = next(iter(location), "")
                 if field in MESSAGES:
                     errors[field] = MESSAGES[field]
             fallback = {"/vacancies": "Проверьте поля вакансии и HTTPS-ссылку для отклика.",

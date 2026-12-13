@@ -3,7 +3,20 @@ import type { StudentData } from "../model/provider";
 import type { NewConsultation } from "../model/consultation";
 import { optionsError, type Availability } from "../model/availability";
 
-export type Errors = Partial<Record<keyof NewConsultation, string>>;
+export type Errors = Partial<Record<keyof NewConsultation | "resume", string>>;
+
+export function focusInvalid(form: HTMLFormElement) {
+  requestAnimationFrame(() => {
+    const target = form.querySelector<HTMLElement>('[aria-invalid="true"]');
+    if (!target?.getClientRects().length) return;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "center" });
+  });
+}
+
+export function normalizeGroup(value: string) {
+  return value.trim().toUpperCase().replace(/\s*[-\u2010-\u2014\u2212]\s*/g, "-");
+}
 
 function emailValid(value: string) {
   const [local, domain, ...extra] = value.split("@");
@@ -27,8 +40,8 @@ export function readRequest(form: HTMLFormElement, intervals: Availability[]): N
   const data = new FormData(form);
   const read = (name: string) => String(data.get(name) ?? "").trim();
   return {
-    id: "", consent: data.has("consent"), fullName: read("fullName").replace(/\s+/g, " "), email: read("email"), phone: read("phone"),
-    group: read("group").toUpperCase(), institute: read("institute"), course: read("course"),
+    id: "", consent: data.has("consent"), fullName: read("fullName").replace(/\s+/g, " "), email: read("email"), phone: normalizePhone(read("phone")) ?? read("phone"),
+    group: normalizeGroup(read("group")), institute: read("institute"), course: read("course"),
     direction: read("direction"), topic: read("topic"), comment: read("comment"),
     format: read("format") as NewConsultation["format"], intervals,
   };

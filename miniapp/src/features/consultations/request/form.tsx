@@ -6,14 +6,14 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { ResumePicker } from "../ui/resume";
 import { AvailabilityFields } from "../ui/availability-fields";
 import { TimeOptions } from "../ui/time-options";
-import type { Availability } from "../model/availability";
+import { optionsError, type Availability } from "../model/availability";
 import { consultationHref, formatLabels, type ConsultationFormat, type NewConsultation } from "../model/consultation";
 import { FormError } from "../api/client";
 import { useStudentConsultations, type StudentData } from "../model/provider";
 import { courses, directions, institutes, topics } from "./options";
 
 import { office } from "@contracts/options.json";
-import { normalizePhone, readRequest, validateRequest, type Errors } from "./validation";
+import { focusInvalid, normalizeGroup, normalizePhone, readRequest, validateRequest, type Errors } from "./validation";
 
 const inputClass = "aria-invalid:border-red-600 aria-invalid:bg-red-50 min-h-12 min-w-0 w-full rounded-xl border border-[#d7dfeb] bg-[#fafbfd] px-3 text-base text-ink placeholder:text-muted";
 const primaryButton = "flex min-h-14 w-full items-center justify-center rounded-2xl bg-brand px-4 font-semibold text-white hover:bg-brand-deep";
@@ -52,6 +52,7 @@ function Section({ title, children, icon: Icon }: { title: string; children: Rea
 
 export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
   const [resume, setResume] = useState<File>();
+  const [readingResume, setReadingResume] = useState(false);
   const [intervals, setIntervals] = useState<Availability[]>([]);
   const [errors, setErrors] = useState<Errors>({});
   const [showOffice, setShowOffice] = useState(false);
@@ -80,26 +81,23 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
     }));
   }
 
-  function showErrors(next: Errors) {
+  function showErrors(form: HTMLFormElement, next: Errors) {
     setReview(undefined);
     setErrors(next);
-    requestAnimationFrame(() => {
-      const target = document.querySelector<HTMLElement>('form [aria-invalid="true"]') ??
-        document.getElementById("availability-section");
-      target?.focus({ preventScroll: true });
-      target?.scrollIntoView({ block: "center" });
-    });
+    focusInvalid(form);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
-    const data = review ?? readRequest(event.currentTarget, intervals);
+    const form = event.currentTarget;
+    if (busy || readingResume || form.querySelector("dialog[open]")) return;
+    const data = review ?? readRequest(form, intervals);
     const next = validateRequest(data);
-    if (Object.keys(next).length) return showErrors(next);
+    if (errors.resume) next.resume = errors.resume;
+    if (Object.keys(next).length) return showErrors(form, next);
     if (!review) {
       setErrors({});
-      setReview({ ...data, id: crypto.randomUUID(), phone: normalizePhone(data.phone)! });
+      setReview({ ...data, id: crypto.randomUUID() });
       window.scrollTo(0, 0);
       return;
     }
@@ -113,7 +111,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
         }
       }
     } catch (error) {
-      if (error instanceof FormError) showErrors(error.fields);
+      if (error instanceof FormError) showErrors(form, error.fields);
       else throw error;
     }
   }
@@ -146,7 +144,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
 
       {demo && <p className="rounded-xl bg-attention-soft p-3 text-sm text-attention">Тестовый режим. Используй вымышленные данные. Заявку увидит сотрудник тестового стенда.</p>}
       <form method="post" noValidate onSubmit={submit} className="space-y-5"
-        onBlur={(e) => updateField(e.currentTarget, e.target.getAttribute("name") ?? "", true)}
+        onBlur={(e) => !e.relatedTarget && updateField(e.currentTarget, e.target.getAttribute("name") ?? "", true)}
         onChange={(e) => updateField(e.currentTarget, e.target.getAttribute("name") ?? "")}>
         <fieldset hidden={!!review} disabled={!!review} className="min-w-0 space-y-5">
           <Section title="Тема и формат" icon={MessagesSquare}>
@@ -174,16 +172,19 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
               <textarea className={inputClass + " resize-y py-3"} {...field("comment")} rows={3} required={customTopic}
                 maxLength={1000} placeholder="Например, хочу разобрать резюме перед стажировкой" />
             </Field>
-            <ResumePicker file={resume} change={setResume}/>
+            <ResumePicker file={resume} error={errors.resume} reading={setReadingResume} change={(file, error) => {
+              setResume(file);
+              setErrors(old => ({ ...old, resume: error }));
+            }}/>
           </Section>
 
-          <div aria-invalid={!!errors.intervals} id="availability-section" tabIndex={-1} className="scroll-mt-4">
+          <div aria-invalid={!!errors.intervals} aria-describedby={errors.intervals ? "intervals-error" : undefined} id="availability-section" tabIndex={-1} className="scroll-mt-4">
             <Section title="Когда тебе удобно?" icon={CalendarDays}>
               <p className="text-sm leading-relaxed text-muted">
                 Выбери минимум два разных рабочих дня. Можно добавить до трёх интервалов по московскому времени.
               </p>
-              <AvailabilityFields intervals={intervals} onChange={(next) => { setIntervals(next); setErrors((old) => ({ ...old, intervals: undefined })); }} />
-              {errors.intervals && <p role="alert" className="text-sm text-red-800">{errors.intervals}</p>}
+              <AvailabilityFields intervals={intervals} onChange={(next) => { setIntervals(next); setErrors((old) => ({ ...old, intervals: old.intervals ? optionsError(next) : undefined })); }} />
+              {errors.intervals && <p id="intervals-error" role="alert" className="text-sm text-red-800">{errors.intervals}</p>}
             </Section>
           </div>
 
@@ -226,8 +227,8 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
             <p className="text-sm text-muted">Встречу подтвердит консультант.</p>
           </div>
         )}
-        <button type="submit" disabled={busy} className={primaryButton}>
-          {busy ? "Отправляем…" : review ? "Отправить заявку" : "Проверить заявку"}
+        <button type="submit" disabled={busy || readingResume} className={primaryButton}>
+          {readingResume ? "Проверяем резюме…" : busy ? "Отправляем…" : review ? "Отправить заявку" : "Проверить заявку"}
         </button>
       </form>
     </main>
@@ -264,14 +265,14 @@ export function StudentFields({ defaults, errors, prefix = "" }: {
           <Options placeholder="Выбери институт" values={institutes} />
         </select>
       </Field>
-      <div className="grid grid-cols-[1fr_1.1fr] gap-3">
+      <div className="grid min-[430px]:grid-cols-[1.4fr_1fr] gap-3">
         <Field name={prefix + "course"} error={errors.course} label="Курс">
           <select className={inputClass} {...field("course")} required>
             <Options placeholder="Курс" values={courses} />
           </select>
         </Field>
         <Field name={prefix + "group"} error={errors.group} label="Группа">
-          <input className={inputClass} {...field("group")} placeholder="ИКБО-12-23" maxLength={40} required />
+          <input className={inputClass} {...field("group")} placeholder="ИКБО-12-23" onBlur={e => { e.currentTarget.value = normalizeGroup(e.currentTarget.value); }} maxLength={40} required />
         </Field>
       </div>
       <Field name={prefix + "direction"} error={errors.direction} label="Направление обучения">

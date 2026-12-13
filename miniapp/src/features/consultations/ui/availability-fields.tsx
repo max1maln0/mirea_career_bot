@@ -3,6 +3,7 @@
 import { CalendarPlus, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { AvailabilityDialog } from "./availability-dialog";
+import { IntervalText } from "./time-options";
 import { dateCount, intervalLabel, maxIntervals, type Availability } from "../model/availability";
 
 const intervalAction = "grid size-10 shrink-0 place-items-center rounded-xl text-brand-deep hover:bg-surface";
@@ -30,7 +31,7 @@ export function AvailabilityFields({ intervals, onChange }: AvailabilityFieldsPr
         <ul className="space-y-2" aria-label="Удобные интервалы">
           {intervals.map((interval, index) => (
             <li key={interval.date + interval.from} className="flex items-center gap-1 rounded-xl bg-brand-soft px-1.5 py-1">
-              <span className="min-w-0 grow pl-1 text-sm font-semibold">{intervalLabel(interval)}</span>
+              <span className="min-w-0 grow pl-1 font-semibold"><IntervalText slot={interval}/></span>
               <button type="button" className={intervalAction} onClick={() => setEditing(index)}
                 aria-label={"Изменить " + intervalLabel(interval)}>
                 <Pencil className="size-4" aria-hidden="true" />
