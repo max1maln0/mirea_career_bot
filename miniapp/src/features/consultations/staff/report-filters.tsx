@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { moscowNow } from "../model/availability";
 import { button } from "./styles";
@@ -99,9 +99,10 @@ export function ReportFilters({ initial, options, years, apply, close }: {
             {invalid && <p role="alert" className="col-span-2 text-red-800">Проверьте начало и конец периода.</p>}
           </>}
         </div>
-        {keys.map(key => <details key={key} className="border-t border-line">
-          <summary className="cursor-pointer py-3 text-base">{categories[key]}
-            <span className="ml-2 text-sm font-normal text-muted">{draft[key].length || "Все"}</span>
+        {keys.map(key => <details key={key} className="group border-t border-line">
+          <summary className="flex min-h-12 cursor-pointer items-center gap-2 text-base">{categories[key]}
+            <span className="ml-auto text-sm font-normal text-muted">{draft[key].length || "Все"}</span>
+            <ChevronDown size={18} className="text-muted group-open:rotate-180"/>
           </summary>
           {key === "format" && <p className="mb-2 font-normal text-muted">До назначения встречи учитывается пожелание студента.</p>}
           {Object.entries(options[key]).map(([id, label]) => <label key={id} className="flex min-h-11 items-center gap-3 py-1 font-normal">

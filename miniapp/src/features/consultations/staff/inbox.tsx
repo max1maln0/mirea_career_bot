@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight } from "lucide-react";
+import { CalendarClock, ChevronRight, Clock3, Inbox as InboxIcon, MessageCircleMore, CircleX } from "lucide-react";
 import { SearchField } from "@/components/search-field";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { VacancyEditor } from "@/features/vacancies/editor";
@@ -15,6 +15,7 @@ import { StaffDetail } from "./detail";
 import { button, panel } from "./styles";
 
 const groups = ["В работу", "Ждём ответ", "Встречи", "Отмены"];
+const icons = [InboxIcon, MessageCircleMore, CalendarClock, CircleX, Clock3];
 
 function group(item: StaffSummary, now: ReturnType<typeof moscowNow>) {
   if (isPastMeeting(item, now)) return 4;
@@ -103,41 +104,43 @@ function Inbox({ archive }: { archive: boolean }) {
     return index === filter && (!query || [item.fullName, item.group, item.topic].join(" ").toLowerCase().includes(query));
   });
   return (
-    <main className="space-y-5">
-      <header>
-        <p className="mb-1 text-sm font-semibold text-brand">Кабинет консультанта{demo && " · Тест"}</p>
-        <h1 className="text-4xl font-bold tracking-tight">Заявки студентов</h1>
+    <main className="space-y-4">
+      <header className="pt-1">
+        <p className="mb-1.5 text-[13px] font-medium text-muted">Кабинет консультанта{demo && " · Тест"}</p>
+        <h1 className="text-3xl font-bold">Заявки студентов</h1>
       </header>
       <div className="grid grid-cols-2 gap-2">
-        {[...groups, ...(counts[4] || filter === 4 ? ["Указать итог"] : [])].map((label, index) => (
-          <button key={label} aria-pressed={index === filter} onClick={() => { setFilter(index); setLimit(30); }}
-            className={"flex min-h-12 items-center justify-between rounded-2xl px-3 text-sm font-semibold " +
-              (index === 4 ? "col-span-2 " : "") + (index === filter ? "bg-brand text-white" : "border border-line bg-surface text-muted")}>
-            {label}<span>{counts[index]}</span>
-          </button>
-        ))}
+        {[...groups, ...(counts[4] || filter === 4 ? ["Указать итог"] : [])].map((label, index) => {
+          const Icon = icons[index];
+          return <button key={label} aria-pressed={index === filter} onClick={() => { setFilter(index); setLimit(30); }}
+            className={"flex min-h-12 items-center gap-1.5 rounded-[14px] border px-2.5 text-[13px] font-medium min-[385px]:gap-2 min-[385px]:px-3 min-[385px]:text-sm " +
+              (index === 4 ? "col-span-2 " : "") + (index === filter ? "border-brand bg-brand text-white" : "border-line bg-surface text-ink")}>
+            <Icon aria-hidden="true" size={17} className={"max-[345px]:hidden shrink-0 " + (index === filter ? "" : "text-muted")}/>
+            {label}<span className="ml-auto font-semibold tabular-nums">{counts[index]}</span>
+          </button>;
+        })}
       </div>
       <SearchField label="Поиск заявок" placeholder="ФИО, группа или тема" value={search}
         onChange={value => { setSearch(value); setLimit(30); }} />
       {!items.length ? (
         <p className="rounded-xl border border-dashed border-line p-5 text-muted">{search ? "Ничего не найдено" : "Здесь пока нет заявок"}</p>
       ) : (
-        <ul className="space-y-3">
+        <ul className="request-list divide-y divide-line rounded-2xl border border-line bg-surface px-4">
           {items.slice(0, limit).map((item) => {
             const next = item.proposal ?? item.rescheduleOptions?.[0] ?? item.meeting ?? item.intervals[0];
             return (
               <li key={item.id}>
                 <button disabled={!!opening} aria-busy={opening === item.id} onClick={() => void open(item.id)}
-                  className="flex w-full items-center gap-2 rounded-2xl border border-line bg-surface p-4 text-left hover:border-brand">
+                  className="flex w-full items-center gap-2 py-4 text-left">
                   <span className="min-w-0 grow space-y-1 wrap-anywhere">
-                    <span className="block text-sm text-muted">{item.fullName} · {item.group}</span>
-                    <strong className="block">{item.topic}</strong>
+                    <strong className="block leading-snug font-semibold">{item.fullName}</strong>
+                    <span className="block text-sm text-muted">{item.group} · {item.topic}</span>
                     {item.meeting?.format === "online" && !item.hasMeetingLink &&
                       item.meeting.date + item.meeting.to > now.date + now.time && (
                         <span className="block text-sm font-semibold text-attention">Нужна ссылка на встречу</span>
                       )}
                     {item.rescheduleOptions && <span className="block text-sm font-semibold text-attention">Запрошен перенос</span>}
-                    <span className="block text-sm text-brand">{intervalLabel(next)}</span>
+                    <span className="mt-2 flex items-center gap-1.5 text-[13px] font-medium text-brand"><Clock3 size={14}/>{intervalLabel(next)}</span>
                   </span>
                   <ChevronRight size={18} className="shrink-0 text-muted" />
                 </button>

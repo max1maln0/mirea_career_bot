@@ -107,10 +107,10 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
     {problem ? <section role="alert" className={panel}><p>{problem}</p>
       <button className={button} onClick={() => setRetry(n => n + 1)}>Обновить список</button></section> :
     <section className={panel} aria-busy={!report}>
-      <dl className="grid grid-cols-2 gap-2">
-        {Object.entries(metrics).map(([key, label]) => <div key={key} className="rounded-2xl bg-canvas p-3">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+        {Object.entries(metrics).map(([key, label]) => <div key={key} className="flex flex-col-reverse border-l-2 border-brand-soft pl-3 first:border-brand">
           <dt className="text-xs text-muted">{label}</dt>
-          <dd className="text-2xl font-bold tabular-nums text-brand-deep">{report?.counts[key] ?? "–"}</dd>
+          <dd className="text-[26px] font-semibold tracking-tight tabular-nums text-ink">{report?.counts[key] ?? "–"}</dd>
         </div>)}
       </dl>
       <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
@@ -127,8 +127,8 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
     </section>}
     {report && !report.items.length && <div className="text-center text-muted"><p>Заявок не найдено</p>
       {(active > 0 || query) && <button onClick={reset} className="min-h-11 text-brand">Сбросить фильтры и поиск</button>}</div>}
-    <ul className="space-y-2">{report?.items.slice(0, limit).map(item => <li key={item.id}>
-      <button disabled={!!opening} className="flex w-full items-center justify-between gap-2 rounded-2xl border border-line bg-surface p-4 text-left"
+    <ul className="request-list divide-y divide-line rounded-2xl border border-line bg-surface px-4 empty:hidden">{report?.items.slice(0, limit).map(item => <li key={item.id}>
+      <button disabled={!!opening} className="flex w-full items-center justify-between gap-2 py-4 text-left"
         onClick={() => open(item.id)}>
         <span className="grid min-w-0 gap-1 wrap-anywhere">
           <span className="text-xs text-muted">{item.day ? item.day.split("-").reverse().join(".") : "Без даты"} · {item.status}</span>

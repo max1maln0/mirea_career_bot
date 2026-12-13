@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, ArchiveRestore, ArrowLeft, Pencil, Plus, RefreshCw } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, Pencil, Plus, RefreshCw } from "lucide-react";
 import { SearchField } from "@/components/search-field";
 import { useEffect, useState, type FormEvent } from "react";
 import { Switcher } from "@/components/switcher";
@@ -104,7 +104,7 @@ export function VacancyEditor() {
       id: crypto.randomUUID(), version: 0, title: "", company: "", kind: "internship", mode: "office", salary: "", city: "", description: "", url: "", archived: false,
     })}><Plus size={19}/>Добавить вакансию</button>
     <Switcher labels={["Черновики", "Архив"]} second={archive} change={v => { setArchive(v); setNotice(""); setQuery(""); }}/>
-    <SearchField label="Поиск вакансий" placeholder="Должность, компания или город" value={query}
+    <SearchField label="Поиск вакансий" placeholder="Роль, компания, город" value={query}
       onChange={setQuery} />
     {error && <p role="alert" className="text-red-800">{error}</p>}
     {notice && <p role="status" className="text-success">{notice}</p>}
@@ -117,7 +117,9 @@ export function VacancyEditor() {
         <p className="text-sm text-muted">{[kinds[item.kind], item.city, modes[item.mode]].filter(Boolean).join(" · ")}</p>
         {item.salary && <p className="font-semibold text-brand-deep">{item.salary}</p>}
       </div>
-      <details><summary className="cursor-pointer text-sm font-semibold text-brand">Описание</summary>
+      <details className="group"><summary className="flex min-h-11 items-center justify-between text-sm font-semibold text-brand">
+        Описание <ChevronDown size={17} className="group-open:rotate-180"/>
+      </summary>
         <p className="my-2 text-sm whitespace-pre-wrap">{item.description}</p>
         {item.url && <a href={item.url} target="_blank" rel="noopener noreferrer" className="text-sm text-brand underline">Ссылка для отклика</a>}
       </details>

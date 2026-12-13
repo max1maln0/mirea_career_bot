@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Check } from "lucide-react";
 import { ResumeDownload } from "../ui/resume";
 import { useState } from "react";
 import { office } from "@contracts/options.json";
@@ -92,9 +92,15 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
             <h2 className="text-lg font-semibold">{item.rescheduleOptions ? "Запрос на перенос" : "Варианты студента"}</h2>
             <p className="text-sm text-muted">{formatLabels[item.format]} · Время московское</p>
             <div className="grid gap-2">
-              {options.map((slot) => <button type="button" key={slot.date + slot.from} disabled={!bookable(slot.date)}
-                onClick={() => { setTime(slot); setError(""); }}
-                className="min-h-11 rounded-xl bg-brand-soft font-semibold text-brand-deep">{intervalLabel(slot)}</button>)}
+              {options.map((slot) => {
+                const selected = slot.date === time.date && slot.from === time.from && slot.to === time.to;
+                return <button type="button" key={slot.date + slot.from} disabled={!bookable(slot.date)}
+                  aria-pressed={selected} onClick={() => { setTime(slot); setError(""); }}
+                  className="flex min-h-12 items-center justify-between gap-2 rounded-xl border border-line px-3 text-left text-sm font-medium aria-pressed:border-brand aria-pressed:bg-brand-soft aria-pressed:text-brand-deep">
+                  {intervalLabel(slot)}
+                  {selected && <Check size={18} aria-hidden="true" className="shrink-0"/>}
+                </button>;
+              })}
             </div>
             <div className="grid gap-2">
               <p className="text-sm font-semibold">Дата и время встречи</p>
