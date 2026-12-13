@@ -17,14 +17,13 @@ def current_item(item: dict, now: str | None = None) -> dict:
     return result
 
 
-def check_availability(others: Iterable[dict], item: dict, slot: dict, staff_id: int) -> None:
+def check_availability(others: Iterable[dict], slot: dict) -> None:
+    """All administrators manage the same consultant's calendar."""
     for other in others:
         other = current_item(other)
         for key in ("meeting", "proposal"):
             busy = other.get(key)
             if not busy or busy["date"] != slot["date"]:
-                continue
-            if other["_owner"] != item["_owner"] and other["_" + key] != staff_id:
                 continue
             if busy["from"] < slot["to"] and slot["from"] < busy["to"]:
                 raise Problem(409, "Это время занято. Выберите другой интервал.")
@@ -105,7 +104,7 @@ def transition(item: dict, change: Change, user: int, staff: bool, others: Itera
                 if ("meeting" in item and "rescheduleOptions" not in item
                         or not allowed or item["format"] not in ("any", slot["format"])):
                     raise Problem(409, "Запросите согласие студента на новое время или формат.")
-        check_availability(others, item, slot, consultant)
+        check_availability(others, slot)
         if action == "offer":
             item.update(status="needs_reply", proposal=slot, _proposal=consultant)
         else:

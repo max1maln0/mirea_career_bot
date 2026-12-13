@@ -17,11 +17,12 @@ const primaryButton = "min-h-12 w-full rounded-xl bg-brand px-4 font-semibold te
 type AvailabilityDialogProps = {
   initial?: Availability;
   existing: Availability[];
+  conflict?: (slot: Availability) => Availability | undefined;
   onSave: (interval: Availability) => void;
   onClose: () => void;
 };
 
-export function AvailabilityDialog({ initial, existing, onSave, onClose }: AvailabilityDialogProps) {
+export function AvailabilityDialog({ initial, existing, conflict, onSave, onClose }: AvailabilityDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const needsAnotherDay = existing.length === maxIntervals - 1 && dateCount(existing) === 1;
   const unavailable = (value: string) => !bookable(value) || (needsAnotherDay && existing[0].date === value);
@@ -35,6 +36,7 @@ export function AvailabilityDialog({ initial, existing, onSave, onClose }: Avail
     return new Date(start.slice(0, 7) + "-01T00:00:00Z");
   });
   const [error, setError] = useState<string>();
+  const occupied = from < to && from ? conflict?.({ date, from, to }) : undefined;
   const year = month.getUTCFullYear();
   const monthIndex = month.getUTCMonth();
   const leadingDays = (month.getUTCDay() + 6) % 7;
@@ -60,6 +62,7 @@ export function AvailabilityDialog({ initial, existing, onSave, onClose }: Avail
       setError(problem);
       return;
     }
+    if (occupied) return;
     onSave(interval);
   }
 
@@ -80,7 +83,7 @@ export function AvailabilityDialog({ initial, existing, onSave, onClose }: Avail
         <div aria-hidden="true" className="mx-auto h-1 w-9 rounded-full bg-[#d5deed] sm:hidden"/>
         <header className="flex items-center justify-between gap-2">
           <h2 id="availability-title" className="text-[22px] font-bold">
-            {step === "date" ? "Выбери дату" : "Укажи время"}
+            {step === "date" ? "Дата встречи" : "Время встречи"}
           </h2>
           <button type="button" onClick={onClose} className={iconButton} aria-label="Закрыть">
             <X className="size-5" aria-hidden="true" />
@@ -148,8 +151,9 @@ export function AvailabilityDialog({ initial, existing, onSave, onClose }: Avail
               </label>
             </div>
             <p className="text-sm text-muted">Московское время</p>
-            {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
-            <button type="button" onClick={save} className={primaryButton}>{initial ? "Сохранить интервал" : "Добавить интервал"}</button>
+            {error ? <p role="alert" className="text-sm text-red-800">{error}</p> : occupied &&
+              <p role="status" className="text-sm text-attention">Занято с {occupied.from} до {occupied.to}. Выберите другое время.</p>}
+            <button type="button" disabled={!!occupied} onClick={save} className={primaryButton}>{initial ? "Сохранить интервал" : "Добавить интервал"}</button>
           </>
         )}
       </div>
