@@ -13,7 +13,7 @@ type Profile = { version: number; data: StudentData | null; updates: boolean; re
 type Edit = { version: number } & ({ data: StudentData; consent: boolean } | { updates: boolean; reminders: boolean });
 
 type Inbox = { demo: boolean; pilot?: boolean; channels?: string[] } & (
-  | { role: "student"; items: Consultation[]; profile: Profile; firstName: string }
+  | { role: "student"; items: Consultation[]; profile: Profile }
   | { role: "staff"; items: StaffSummary[]; revision: string }
 );
 
@@ -25,7 +25,6 @@ type StoreValue = { channels: string[]; demo: boolean; busy: boolean } & (
   | {
       role: "student";
       consultations: Consultation[];
-      firstName: string;
       profile: Profile;
       saveProfile: (edit: Edit) => Promise<void>;
       createRequest: (request: NewConsultation, attachment?: File) => Promise<Consultation | undefined>;
@@ -133,7 +132,7 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
 
   const common = { busy, channels: inbox.channels ?? [], demo: inbox.demo || !!inbox.pilot };
   const value: StoreValue = inbox.role === "student" ? {
-    ...common, role: "student", consultations: inbox.items, firstName: inbox.firstName, profile: inbox.profile,
+    ...common, role: "student", consultations: inbox.items, profile: inbox.profile,
     saveProfile: async edit => {
       if (saving.current) throw new Error("Сохранение уже выполняется.");
       saving.current = true;

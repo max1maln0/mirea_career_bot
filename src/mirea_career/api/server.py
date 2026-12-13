@@ -94,11 +94,10 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
             if req.headers.get("X-Mini-App") != "1" or "Origin" in req.headers:
                 raise Problem(403, "Нет доступа.")
             if demo:
-                first_name = ""
                 user = 2 if demo_staff else 1
                 staff = demo_staff
             else:
-                user, first_name = authenticate(token, req.headers.get("X-Telegram-Init-Data", ""))
+                user = authenticate(token, req.headers.get("X-Telegram-Init-Data", ""))
                 staff = user in staff_ids
             (reads if req.method == "GET" else writes).check(user)
             # A client may assert its expected role, never select it.
@@ -201,7 +200,6 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                                         content_type="application/json", charset="utf-8")
                 else:
                     result["items"] = await asyncio.to_thread(store.list, user, False)
-                    result["firstName"] = first_name
                     result["profile"] = await asyncio.to_thread(cabinet.profile, user)
             else:
                 if req.path == "/events":

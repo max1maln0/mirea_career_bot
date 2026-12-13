@@ -42,10 +42,12 @@ class CabinetTests(AioHTTPTestCase):
         await self.call("/profile", 1, edit, 409)
         self.assertEqual(saved["data"]["phone"], "+79995552211")
         inbox = await self.call("/consultations", 1)
-        self.assertEqual(inbox["firstName"], "Test")
+        self.assertNotIn("firstName", inbox)
         self.assertEqual(inbox["profile"], saved)
         self.assertEqual(inbox["items"][0]["email"], request["email"])
-        self.assertIsNone((await self.call("/consultations", 2))["profile"]["data"])
+        new_student = await self.call("/consultations", 2)
+        self.assertNotIn("firstName", new_student)
+        self.assertIsNone(new_student["profile"]["data"])
         self.assertNotIn("profile", await self.call("/consultations", 9))
 
     async def test_vacancies_are_private_and_versioned(self):

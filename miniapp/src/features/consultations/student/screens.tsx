@@ -25,8 +25,8 @@ const titles: Record<string, string> = {
 // All student entry points share the same screens, including direct links and Back.
 export function StudentScreens() {
   const path = usePathname();
-  const { firstName, profile, demo, consultations } = useStudentConsultations();
-  const name = profile.data?.fullName || consultations[0]?.fullName || firstName;
+  const { profile, demo } = useStudentConsultations();
+  const name = profile.data?.fullName ?? "";
   const editing = path === "/request";
   const [keepDraft, setKeepDraft] = useState(editing);
   const [formKey, setFormKey] = useState(0);
@@ -39,7 +39,7 @@ export function StudentScreens() {
   return (
     <>
       {!editing && !path.startsWith("/consultations/") && (
-        <header className="mb-6 flex items-center justify-between gap-3">
+        <header className="student-header mb-5 flex items-center justify-between gap-3">
           <StudentLink href="/" className="flex items-center gap-2.5">
             <UniversityCrest className="h-auto w-9 rounded-md mix-blend-multiply" />
             <span className="text-[16px] leading-tight font-semibold tracking-tight">Центр карьеры
@@ -47,7 +47,7 @@ export function StudentScreens() {
             </span>
           </StudentLink>
           {path !== "/profile" && <StudentLink href="/profile" aria-label="Профиль студента"
-            className="grid size-11 shrink-0 place-items-center rounded-full bg-[#dfe9ff] text-[15px] font-semibold text-brand-deep">
+            className="grid size-11 shrink-0 place-items-center rounded-full border border-line bg-white text-[15px] font-semibold text-ink">
             <StudentInitials name={name}/>
           </StudentLink>}
         </header>

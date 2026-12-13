@@ -18,14 +18,14 @@ export function StudentInitials({ name }: { name: string }) {
 }
 
 export function ProfileScreen() {
-  const { profile, consultations, saveProfile, busy, firstName, channels, demo } = useStudentConsultations();
-  const student = profile.data ?? consultations[0];
+  const { profile, consultations, saveProfile, busy, channels, demo } = useStudentConsultations();
+  const student = profile.data;
   const [section, setSection] = useState<"main" | "data" | "alerts">("main");
   const [draft, setDraft] = useState(profile);
   const [errors, setErrors] = useState<Errors>({});
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const name = student?.fullName || firstName;
+  const name = student?.fullName ?? "";
   const telegram = channels.includes("telegram");
 
   function edit(section: "data" | "alerts") {
@@ -63,7 +63,9 @@ export function ProfileScreen() {
     <h1 className="text-3xl font-bold tracking-tight">{section === "data" ? "Личные данные" : "Уведомления"}</h1>
     <form className="space-y-4" noValidate onSubmit={submit}>
       {section === "data" ? <>
-        <p className="text-sm text-muted">Данные используются для новых заявок. В уже отправленных заявках и открытом черновике они останутся прежними.</p>
+        <p className="text-sm text-muted">{!draft.data && consultations.length
+          ? "Мы подставили данные из последней заявки. Проверь их перед сохранением."
+          : "Эти данные подставятся в новые заявки. Отправленные заявки и открытый черновик не изменятся."}</p>
         {demo && <p className="rounded-xl bg-attention-soft p-3 text-sm text-attention">Тестовый режим. Используй вымышленные данные.</p>}
         <StudentFields prefix="profile-" defaults={draft.data ?? consultations[0]} errors={errors}/>
         <div className="flex items-start gap-2 text-sm">
@@ -89,26 +91,25 @@ export function ProfileScreen() {
   return <main className="space-y-4">
     <h1 className="text-3xl font-bold tracking-tight">Профиль</h1>
     {notice && <p role="status" className="rounded-xl bg-success-soft p-3 text-sm text-success">{notice}</p>}
-    <section className="flex items-center gap-4 py-1">
-      <span className="grid size-14 shrink-0 place-items-center rounded-full bg-[#dfe9ff] text-xl font-semibold text-brand-deep">
+    {student ? <button className="flex min-h-20 w-full items-center gap-3 border-b border-line pb-4 text-left" onClick={() => edit("data")}>
+      <span className="grid size-14 shrink-0 place-items-center rounded-full bg-brand-soft text-xl font-semibold text-brand-deep">
         <StudentInitials name={name}/>
       </span>
-      <div className="min-w-0 space-y-1 wrap-anywhere">
-        <h2 className="text-xl font-semibold tracking-tight">{name || "Студент РТУ МИРЭА"}</h2>
-        <p className="text-sm text-muted">{student ? [student.institute, student.course, student.group].join(" · ") : "Заполни профиль для быстрой записи."}</p>
-      </div>
-    </section>
-    {student && !profile.data && <p className="text-sm text-muted">Показаны данные из последней заявки.</p>}
-    <div className={box}>
-      <button className={row + " py-3"} onClick={() => edit("data")}>
-        <UserRound/>
-        <span className="grid gap-0.5">
-          <span className="font-semibold">Личные данные</span>
-          <span className="text-[13px] text-muted">ФИО, учёба, телефон и почта</span>
-        </span>
-        <ChevronRight/>
+      <span className="grid min-w-0 grow gap-1 wrap-anywhere">
+        <strong className="text-lg leading-tight">{name}</strong>
+        <span className="text-sm text-muted">{[student.institute, student.course, student.group].join(" · ")}</span>
+        <span className="text-sm font-medium text-brand">Изменить личные данные</span>
+      </span>
+      <ChevronRight className="shrink-0 text-muted" size={18}/>
+    </button> : <section className="space-y-3 border-b border-line pb-5">
+      <h2 className="text-xl font-semibold">Быстрая запись</h2>
+      <p className="text-[15px] text-muted">{consultations.length
+        ? "Можно сохранить данные из последней заявки для следующих консультаций."
+        : "Сохрани контакты и данные об учёбе, чтобы не вводить их при записи. Это необязательно."}</p>
+      <button className={primary} onClick={() => edit("data")}>
+        {consultations.length ? "Проверить и сохранить данные" : "Заполнить профиль"}
       </button>
-    </div>
+    </section>}
     <section className="space-y-2"><h2 className="text-xl font-semibold tracking-tight">Моя карьера</h2>
       <div className={box}>
         <StudentLink className={row} href="/consultations"><MessagesSquare/>Мои консультации<ChevronRight/></StudentLink>

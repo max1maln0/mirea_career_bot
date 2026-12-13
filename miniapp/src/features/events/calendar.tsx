@@ -54,30 +54,30 @@ export function Upcoming() {
   return (
     <section className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-xl font-semibold">Ближайшие события</h2>
+        <h2 className="text-[23px] font-bold">Афиша</h2>
         <StudentLink className="flex min-h-10 items-center gap-0.5 text-sm font-medium text-brand" href="/events">
-          Все <ChevronRight size={16}/>
+          Все события <ChevronRight size={16}/>
         </StudentLink>
       </div>
       {!loaded ? <EventSkeleton compact/> : error && !upcoming.length ?
         <button className="min-h-12 text-sm text-brand" onClick={reload}>{error} Повторить</button> :
-        upcoming.length ? <ul className="divide-y divide-line rounded-2xl border border-line bg-surface px-4">
+        upcoming.length ? <ul className="divide-y divide-line border-y border-line">
           {upcoming.map(event => <li key={event.id}>
             <StudentLink href={"/events#event-" + event.id} className="flex items-center gap-3.5 py-4">
-              <time dateTime={event.date} className="grid w-11 shrink-0 justify-items-center text-brand">
-                <strong className="text-[25px] leading-none font-semibold tracking-tight">{Number(event.date.slice(-2))}</strong>
-                <span className="mt-1 text-[13px] leading-none font-medium">{monthShort.format(new Date(event.date)).replace(".", "")}</span>
+              <time dateTime={event.date} className="grid w-12 shrink-0 justify-items-center text-ink">
+                <strong className="text-[29px] leading-none font-semibold tracking-tight">{Number(event.date.slice(-2))}</strong>
+                <span className="mt-1 text-[12px] leading-none font-semibold uppercase text-brand">{monthShort.format(new Date(event.date)).replace(".", "")}</span>
               </time>
-              <span className="grid min-w-0 grow gap-1 border-l border-line pl-3.5 wrap-anywhere">
-                <strong className="line-clamp-2 text-[15px] leading-tight font-semibold">{event.title}</strong>
+              <span className="grid min-w-0 grow gap-1 wrap-anywhere">
+                <strong className="line-clamp-2 text-[16px] leading-tight font-semibold">{event.title}</strong>
                 <span className="text-[13px] text-muted">{event.time} · {event.place.replace(", ", ",\u00a0")}</span>
               </span>
               <ChevronRight size={17} className="shrink-0 text-muted"/>
             </StudentLink>
           </li>)}
         </ul> :
-        <StudentLink href="/events" className="flex items-center gap-3 rounded-2xl bg-surface p-4 text-sm text-muted">
-          <CalendarDays className="shrink-0 text-brand" />Ближайших мероприятий пока нет
+        <StudentLink href="/events" className="flex items-center gap-3 border-y border-line py-4 text-sm text-muted">
+          <CalendarDays className="shrink-0 text-brand" />Новые встречи появятся здесь
         </StudentLink>}
     </section>
   );
@@ -159,7 +159,7 @@ export function StudentEvents() {
     {calendar ? <Calendar initialMonth={upcoming[0]?.date.slice(0, 7)}/> : <>
       {error && <button onClick={reload} className="text-sm text-brand">{error} Повторить</button>}
       {!loaded && <EventSkeleton/>}
-      {loaded && !error && !upcoming.length && <p className="rounded-2xl border border-line bg-surface p-4 text-muted">Ближайших мероприятий пока нет.</p>}
+      {loaded && !error && !upcoming.length && <p className="rounded-2xl border border-line bg-surface p-4 text-muted">Новые встречи появятся здесь.</p>}
       {upcoming.map((item, i) => <section id={"event-" + item.id} className="space-y-3" key={item.id}>
         {upcoming[i - 1]?.date !== item.date && <h2 className="pt-1 text-lg font-semibold first-letter:uppercase">
           {eventDate(item.date, now.date)}

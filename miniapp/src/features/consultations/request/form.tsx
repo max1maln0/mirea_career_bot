@@ -145,10 +145,8 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
         onBlur={(e) => updateField(e.currentTarget, e.target.getAttribute("name") ?? "", true)}
         onChange={(e) => updateField(e.currentTarget, e.target.getAttribute("name") ?? "")}>
         <fieldset hidden={!!review} disabled={!!review} className="min-w-0 space-y-5">
-          <StudentFields defaults={profile.data ?? consultations[0]} errors={errors}/>
-
-          <Section title="О консультации">
-            <Field name="topic" error={errors.topic} label="По какому вопросу нужна помощь?">
+          <Section title="Тема и формат">
+            <Field name="topic" error={errors.topic} label="Что хочешь обсудить?">
               <select className={inputClass} {...field("topic")} defaultValue="" required>
                 <Options placeholder="Выбери тему" values={topics} />
               </select>
@@ -184,6 +182,8 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
               {errors.intervals && <p role="alert" className="text-sm text-red-800">{errors.intervals}</p>}
             </Section>
           </div>
+
+          <StudentFields defaults={profile.data ?? consultations[0]} errors={errors}/>
 
           <div className="space-y-1 text-sm leading-relaxed">
             <div className="flex items-start gap-3 px-1 py-2">
