@@ -6,6 +6,15 @@ from importlib.resources import files
 from pydantic import ValidationInfo
 
 OPTIONS = json.loads(files("mirea_career.contracts").joinpath("options.json").read_text(encoding="utf-8"))
+GUIDE = json.loads(files("mirea_career.contracts").joinpath("directions.json").read_text(encoding="utf-8"))
+PROGRAMS = {}
+for level in GUIDE.values():
+    for labels in level.values():
+        for label in labels:
+            code, title = label.split(" ", 1)
+            PROGRAMS.setdefault(code, set()).add(label)
+            PROGRAMS.setdefault(title.casefold(), set()).add(label)
+CODE = r"(?:[0-9]{2}\.[0-9]{2}\.[0-9]{2}|[0-9]\.[0-9]{1,2}\.[0-9]{1,2})"
 CHOICES = {"course": "courses", "institute": "institutes", "topic": "topics"}
 MESSAGES = {
     "consent": "Подтверди согласие на обработку персональных данных.",
@@ -15,7 +24,7 @@ MESSAGES = {
     "institute": "Выбери институт из списка.",
     "course": "Выбери курс из списка.",
     "group": "Укажи группу в формате ИКБО-12-23.",
-    "direction": "Укажи код вида 09.03.03 или название направления.",
+    "direction": "Проверь направление, институт и курс. Выбери подходящий вариант из списка.",
     "topic": "Выбери тему консультации.",
     "format": "Выбери формат встречи.",
     "comment": "Проверь комментарий. Для темы «Другое» опиши вопрос. Максимум 1000 символов.",
@@ -49,6 +58,28 @@ def valid_email(value: str) -> bool:
     )
 
 
+def check_direction(value: str, institute: str, course: str) -> str:
+    if course == "Аспирантура":
+        available = GUIDE["postgraduate"]["Аспирантура"]
+    else:
+        level = "masters" if course.startswith("Магистратура") else "undergraduate"
+        available = GUIDE[level].get(institute, [])
+    code, _, title = value.partition(" ")
+    if not re.fullmatch(CODE, code):
+        code, title = "", value
+    if title and (not title[0].isalpha() or sum(c.isalpha() for c in title) < 3
+                  or not all(c.isalnum() or c in " .,:()«»&/-+" for c in title)):
+        raise ValueError(MESSAGES["direction"])
+    matches = PROGRAMS.get(code or title.casefold())
+    # Older programmes may no longer be present in the admissions guide.
+    if not matches or not available:
+        return value
+    for label in available:
+        if label in matches and (not title or label.split(" ", 1)[1].casefold() == title.casefold()):
+            return label
+    raise ValueError(MESSAGES["direction"])
+
+
 def validate_student_field(value: str, info: ValidationInfo) -> str:
     field = info.field_name
     if field in CHOICES:
@@ -73,12 +104,7 @@ def validate_student_field(value: str, info: ValidationInfo) -> str:
         value = re.sub(r"\s*[-\u2010-\u2014\u2212]\s*", "-", value.upper())
         valid = re.fullmatch(r"[А-ЯЁA-Z]{2,10}-[0-9]{1,3}-[0-9]{2}", value)
     elif field == "direction":
-        code = r"[0-9]{2}\.[0-9]{2}\.[0-9]{2}"
-        name = re.sub("^" + code + " +", "", value)
-        valid = re.fullmatch(code, value) or (
-            name[:1].isalpha() and sum(c.isalpha() for c in name) >= 3
-            and all(c.isalnum() or c in " .,:()«»&/-+" for c in name)
-        )
+        return check_direction(" ".join(value.split()), info.data.get("institute", ""), info.data.get("course", ""))
     elif field == "comment":
         if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]", value):
             raise ValueError("invalid control character")

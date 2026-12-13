@@ -85,7 +85,8 @@ export function ProfileScreen() {
           ? "Мы подставили данные из последней заявки. Проверь их перед сохранением."
           : "Эти данные подставятся в новые заявки. Отправленные заявки и открытый черновик не изменятся."}</p>
         {demo && <p className="rounded-xl bg-attention-soft p-3 text-sm text-attention">Тестовый режим. Используй вымышленные данные.</p>}
-        <StudentFields prefix="profile-" defaults={draft.data ?? consultations[0]} errors={errors}/>
+        <StudentFields prefix="profile-" defaults={draft.data ?? consultations[0]} errors={errors}
+          clearDirectionError={() => setErrors(old => ({ ...old, direction: undefined }))}/>
         <div className="flex items-start gap-2 text-sm">
           <input className="size-5 shrink-0 accent-brand" id="profile-consent" type="checkbox" name="consent" required
             aria-labelledby="profile-consent-label" aria-invalid={!!errors.consent}

@@ -10,7 +10,9 @@ import { optionsError, type Availability } from "../model/availability";
 import { consultationHref, formatLabels, type ConsultationFormat, type NewConsultation } from "../model/consultation";
 import { FormError } from "../api/client";
 import { useStudentConsultations, type StudentData } from "../model/provider";
-import { courses, directions, institutes, topics } from "./options";
+import { courses, institutes, topics } from "./options";
+import { DirectionPicker } from "./direction-picker";
+import { programmes, studyLevel } from "./directions";
 
 import { office } from "@contracts/options.json";
 import { focusInvalid, normalizeGroup, normalizePhone, readRequest, validateRequest, type Errors } from "./validation";
@@ -58,6 +60,10 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
   const [showOffice, setShowOffice] = useState(false);
   const [customTopic, setCustomTopic] = useState(false);
   const { createRequest, busy, demo, profile, consultations } = useStudentConsultations();
+  const [prefill] = useState(() => ({
+    data: profile.data ?? consultations[0],
+    source: profile.data ? "профиля" : consultations[0] ? "последней заявки" : "",
+  }));
   const [review, setReview] = useState<NewConsultation>();
 
   function field(name: keyof NewConsultation) {
@@ -188,7 +194,8 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
             </Section>
           </div>
 
-          <StudentFields defaults={profile.data ?? consultations[0]} errors={errors}/>
+          <StudentFields defaults={prefill.data} source={prefill.source} errors={errors}
+            clearDirectionError={() => setErrors(old => ({ ...old, direction: undefined }))}/>
 
           <div className="space-y-1 text-sm leading-relaxed">
             <div className="flex items-start gap-3 px-1 py-2">
@@ -235,9 +242,24 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
   );
 }
 
-export function StudentFields({ defaults, errors, prefix = "" }: {
-  defaults?: StudentData; errors: Errors; prefix?: string;
+export function StudentFields({ defaults, errors, prefix = "", source, clearDirectionError }: {
+  defaults?: StudentData; errors: Errors; prefix?: string; source?: string; clearDirectionError: () => void;
 }) {
+  const [institute, setInstitute] = useState(defaults?.institute ?? "");
+  const [course, setCourse] = useState(defaults?.course ?? "");
+  const [direction, setDirection] = useState(defaults?.direction ?? "");
+  function choose(value: string) {
+    setDirection(value);
+    clearDirectionError();
+  }
+  function updateStudies(unit: string, year: string) {
+    const changed = unit !== institute || (course && studyLevel(course) !== studyLevel(year));
+    const incompatible = changed || (!course && programmes(unit, "").includes(direction));
+    if (direction && incompatible && !programmes(unit, year).includes(direction)) choose("");
+    setInstitute(unit);
+    setCourse(year);
+  }
+
   function field(name: keyof StudentData) {
     const id = prefix + name;
     return { id, name, defaultValue: defaults?.[name] ?? "", "aria-invalid": !!errors[name],
@@ -245,6 +267,7 @@ export function StudentFields({ defaults, errors, prefix = "" }: {
   }
   return (
     <Section title="Данные студента" icon={UserRound}>
+      {source && <p className="text-sm text-muted">Данные из {source}. Изменения останутся только в этой заявке.</p>}
       <Field name={prefix + "fullName"} error={errors.fullName} label="ФИО">
         <input className={inputClass} {...field("fullName")} autoComplete="name" placeholder="Иванов Иван Иванович" maxLength={150} required />
       </Field>
@@ -261,13 +284,13 @@ export function StudentFields({ defaults, errors, prefix = "" }: {
         />
       </Field>
       <Field name={prefix + "institute"} error={errors.institute} label="Институт">
-        <select className={inputClass} {...field("institute")} required>
+        <select className={inputClass} {...field("institute")} required onChange={e => updateStudies(e.target.value, course)}>
           <Options placeholder="Выбери институт" values={institutes} />
         </select>
       </Field>
       <div className="grid min-[430px]:grid-cols-[1.4fr_1fr] gap-3">
         <Field name={prefix + "course"} error={errors.course} label="Курс">
-          <select className={inputClass} {...field("course")} required>
+          <select className={inputClass} {...field("course")} required onChange={e => updateStudies(institute, e.target.value)}>
             <Options placeholder="Курс" values={courses} />
           </select>
         </Field>
@@ -276,12 +299,9 @@ export function StudentFields({ defaults, errors, prefix = "" }: {
         </Field>
       </div>
       <Field name={prefix + "direction"} error={errors.direction} label="Направление обучения">
-        <input className={inputClass} {...field("direction")} list={prefix + "directions"} maxLength={160}
-          placeholder="Введи код или название" required />
+        <DirectionPicker id={prefix + "direction"} institute={institute} course={course}
+          value={direction} onPick={choose} error={errors.direction}/>
       </Field>
-      <datalist id={prefix + "directions"}>
-        {directions.map((option) => <option key={option} value={option} />)}
-      </datalist>
     </Section>
   );
 }

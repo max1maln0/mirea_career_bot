@@ -1,4 +1,5 @@
 import { courses, institutes, topics } from "./options";
+import { directionError } from "./directions";
 import type { StudentData } from "../model/provider";
 import type { NewConsultation } from "../model/consultation";
 import { optionsError, type Availability } from "../model/availability";
@@ -60,11 +61,8 @@ export function validateStudent(request: StudentData & { consent: boolean }): Er
   if (!institutes.includes(institute)) errors.institute = "Выбери институт.";
   if (!courses.includes(course)) errors.course = "Выбери курс.";
   if (!/^[А-ЯЁA-Z]{2,10}-\d{1,3}-\d{2}$/.test(group)) errors.group = "Пример группы — ИКБО-12-23.";
-  const name = direction.replace(/^\d{2}\.\d{2}\.\d{2} +/, "");
-  if (direction.length > 160 || (!/^\d{2}\.\d{2}\.\d{2}$/.test(direction) &&
-      (!/^\p{L}[\p{L}\p{N} .,:()«»&/+-]*$/u.test(name) || (name.match(/\p{L}/gu)?.length ?? 0) < 3))) {
-    errors.direction = "Укажи код вида 09.03.03 или название направления.";
-  }
+  const problem = directionError(direction, institute, course);
+  if (problem && institute) errors.direction = problem;
   return errors;
 }
 

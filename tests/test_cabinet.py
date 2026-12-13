@@ -39,6 +39,8 @@ class CabinetTests(AioHTTPTestCase):
         await self.call("/profile", 1, {**edit, "consent": False}, 422)
         invalid = await self.call("/profile", 1, {**edit, "data": {**data, "phone": "123", "email": "abc"}}, 422)
         self.assertEqual(set(invalid["fields"]), {"phone", "email"})
+        mismatch = await self.call("/profile", 1, {**edit, "data": {**data, "institute": "ИКБ"}}, 422)
+        self.assertIn("direction", mismatch["fields"])
         data["group"] = "икбо ‑ 12–23"
         saved = await self.call("/profile", 1, edit)
         await self.call("/profile", 1, edit, 409)

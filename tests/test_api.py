@@ -60,7 +60,7 @@ class ApiTests(AioHTTPTestCase):
         await self.call({k: v for k, v in self.body.items() if k != "consent"}, status=422)
         for day in ("2030-01-01", "2030-01-12", "2030-01-13"):
             await self.call({**self.body, "intervals": [{**SLOT, "date": day}]}, status=422)
-        item = await self.call({**self.body, "phone": "+7 (999) 123‑45‑67", "institute": "ИРИП"})
+        item = await self.call({**self.body, "phone": "+7 (999) 123‑45‑67", "institute": "ИРИП", "direction": "11.03.01"})
         self.assertEqual(item["phone"], "+79991234567")
         self.assertNotIn("_consent", item)
         await self.call({"action": "offer", "version": 1, "appointment": {**MEETING, "date": "2030-05-09"}},
@@ -174,6 +174,16 @@ class ApiTests(AioHTTPTestCase):
         self.assertIn("comment", result["fields"])
         self.assertEqual((await self.call())["items"], [])
 
+    async def test_direction_matches_institute_and_course(self):
+        for fields in ({"institute": "ИРИП"}, {"course": "Магистратура, 1 курс"},
+                       {"direction": "09.03.03 Радиотехника"}, {"direction": "Радиотехника"}):
+            error = await self.call({**self.body, **fields}, status=422)
+            self.assertIn("direction", error["fields"])
+        for i, (course, code) in enumerate([("Магистратура, 1 курс", "09.04.03"),
+                                            ("Аспирантура", "1.2.1"), ("4 курс", "Старая программа")]):
+            item = await self.call({**self.body, "id": str(uuid4()), "course": course, "direction": code}, user=i+1)
+            self.assertTrue(item["direction"].startswith(code))
+
     async def test_valid_student_data(self):
         for index, direction in enumerate(("09.03.03", "Прикладная информатика")):
             result = await self.call({
@@ -184,6 +194,7 @@ class ApiTests(AioHTTPTestCase):
             self.assertEqual(result["phone"], "+79991234567")
             self.assertEqual(result["group"], "ИКБО-12-23")
             self.assertEqual(result["fullName"], "Иванова-Петрова Анна")
+            self.assertEqual(result["direction"], "09.03.03 Прикладная информатика")
 
     async def test_malformed_http(self):
         headers = {"X-Mini-App": "1", "X-Telegram-Init-Data": signed(1)}
