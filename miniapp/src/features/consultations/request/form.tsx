@@ -1,11 +1,12 @@
 "use client";
 
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, CalendarDays, MessagesSquare, UserRound, type LucideIcon } from "lucide-react";
 import { StudentLink } from "@/components/student-link";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { ResumePicker } from "../ui/resume";
 import { AvailabilityFields } from "../ui/availability-fields";
-import { intervalLabel, type Availability } from "../model/availability";
+import { TimeOptions } from "../ui/time-options";
+import type { Availability } from "../model/availability";
 import { consultationHref, formatLabels, type ConsultationFormat, type NewConsultation } from "../model/consultation";
 import { FormError } from "../api/client";
 import { useStudentConsultations, type StudentData } from "../model/provider";
@@ -37,10 +38,13 @@ function Options({ placeholder, values }: { placeholder: string; values: string[
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, children, icon: Icon }: { title: string; children: ReactNode; icon: LucideIcon }) {
   return (
     <section className="grid gap-4 rounded-[1.375rem] border border-line bg-surface p-4 sm:p-5">
-      <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
+      <h2 className="flex items-center gap-2.5 text-[19px] leading-tight font-semibold">
+        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand"><Icon size={19}/></span>
+        {title}
+      </h2>
       {children}
     </section>
   );
@@ -126,7 +130,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
             <ArrowLeft size={16} aria-hidden="true" /> Консультации
           </StudentLink>
         )}
-        <span>Шаг {review ? 2 : 1} из 2</span>
+        <span className="text-[13px] font-medium text-muted">Шаг {review ? 2 : 1} из 2</span>
       </div>
       <div className="flex gap-1.5" aria-hidden="true">
         <div className="h-1 flex-1 rounded-full bg-brand" />
@@ -135,7 +139,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
 
       <header>
         <h1 className="text-4xl font-bold tracking-[-0.045em]">{review ? "Проверь заявку" : "Новая заявка"}</h1>
-        {!review && <p className="mt-2 text-[15px] leading-relaxed text-muted">
+        {!review && <p className="mt-2 text-[15px] leading-snug text-muted">
           Выбери тему и предложи время минимум в два разных рабочих дня.
         </p>}
       </header>
@@ -145,7 +149,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
         onBlur={(e) => updateField(e.currentTarget, e.target.getAttribute("name") ?? "", true)}
         onChange={(e) => updateField(e.currentTarget, e.target.getAttribute("name") ?? "")}>
         <fieldset hidden={!!review} disabled={!!review} className="min-w-0 space-y-5">
-          <Section title="Тема и формат">
+          <Section title="Тема и формат" icon={MessagesSquare}>
             <Field name="topic" error={errors.topic} label="Что хочешь обсудить?">
               <select className={inputClass} {...field("topic")} defaultValue="" required>
                 <Options placeholder="Выбери тему" values={topics} />
@@ -153,11 +157,11 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
             </Field>
             <fieldset>
               <legend className="mb-2 text-sm font-semibold">Формат встречи</legend>
-              <div className="grid grid-cols-3 gap-1 rounded-xl bg-canvas p-1">
+              <div className="grid grid-cols-3 gap-2">
                 {(Object.entries(formatLabels) as [ConsultationFormat, string][]).map(([format, label]) => (
                   <label key={label} className="block">
                     <input type="radio" name="format" value={format} className="peer sr-only" defaultChecked={format === "online"} />
-                    <span className="grid min-h-11 cursor-pointer place-items-center rounded-lg text-sm font-semibold text-muted peer-checked:bg-brand peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-brand">
+                    <span className="grid min-h-11 cursor-pointer place-items-center rounded-xl border border-line text-sm font-medium text-muted peer-checked:border-brand peer-checked:bg-brand-soft peer-checked:font-semibold peer-checked:text-brand-deep peer-focus-visible:ring-2 peer-focus-visible:ring-brand">
                       {label}
                     </span>
                   </label>
@@ -174,7 +178,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
           </Section>
 
           <div aria-invalid={!!errors.intervals} id="availability-section" tabIndex={-1} className="scroll-mt-4">
-            <Section title="Когда тебе удобно?">
+            <Section title="Когда тебе удобно?" icon={CalendarDays}>
               <p className="text-sm leading-relaxed text-muted">
                 Выбери минимум два разных рабочих дня. Можно добавить до трёх интервалов по московскому времени.
               </p>
@@ -202,16 +206,14 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
         </fieldset>
         {review && (
           <div className="space-y-3 wrap-anywhere">
-            <Section title={review.topic}>
+            <Section title={review.topic} icon={MessagesSquare}>
               <p className="text-sm font-medium text-brand-deep">{formatLabels[review.format]} · Время московское</p>
               {review.format !== "online" && <p className="text-sm">Очно · {office}</p>}
-              <ul className="grid gap-2">
-                {intervals.map((slot) => <li key={slot.date + slot.from} className="rounded-xl bg-brand-soft p-3 font-semibold">{intervalLabel(slot)}</li>)}
-              </ul>
+              <TimeOptions times={intervals}/>
               {resume && <p className="rounded-xl bg-canvas p-3 text-sm">Резюме · {resume.name}</p>}
               {review.comment && <p className="whitespace-pre-wrap">{review.comment}</p>}
             </Section>
-            <Section title="Данные студента">
+            <Section title="Данные студента" icon={UserRound}>
               <div className="space-y-1 text-[15px]">
                 <p className="font-semibold">{review.fullName}</p>
                 <p>{review.email}</p><p>{review.phone}</p>
@@ -241,7 +243,7 @@ export function StudentFields({ defaults, errors, prefix = "" }: {
       "aria-describedby": errors[name] ? id + "-error" : undefined };
   }
   return (
-    <Section title="Данные студента">
+    <Section title="Данные студента" icon={UserRound}>
       <Field name={prefix + "fullName"} error={errors.fullName} label="ФИО">
         <input className={inputClass} {...field("fullName")} autoComplete="name" placeholder="Иванов Иван Иванович" maxLength={150} required />
       </Field>

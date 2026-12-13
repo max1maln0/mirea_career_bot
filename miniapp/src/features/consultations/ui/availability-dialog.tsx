@@ -65,8 +65,9 @@ export function AvailabilityDialog({ initial, existing, onSave, onClose }: Avail
       className="fixed inset-x-0 top-auto bottom-0 mx-auto my-0 max-h-[90dvh] w-full max-w-[30rem] overflow-auto rounded-t-3xl border border-line bg-surface p-0 text-ink backdrop:bg-ink/35 sm:top-1/2 sm:bottom-auto sm:-translate-y-1/2 sm:rounded-3xl"
     >
       <div className="space-y-4 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:p-5">
+        <div aria-hidden="true" className="mx-auto h-1 w-9 rounded-full bg-[#d5deed] sm:hidden"/>
         <header className="flex items-center justify-between gap-2">
-          <h2 id="availability-title" className="text-xl font-semibold">
+          <h2 id="availability-title" className="text-[22px] font-bold">
             {step === "date" ? "Выбери дату" : "Укажи время"}
           </h2>
           <button type="button" onClick={onClose} className={iconButton} aria-label="Закрыть">
@@ -103,7 +104,7 @@ export function AvailabilityDialog({ initial, existing, onSave, onClose }: Avail
                     aria-label={longDate.format(new Date(value + "T00:00:00Z"))}
                     onClick={() => { setDate(value); setError(undefined); }}
                     className={"grid min-h-10 place-items-center rounded-xl text-sm font-semibold disabled:text-muted disabled:opacity-40 " +
-                      (selected ? "bg-brand text-white" : "enabled:bg-brand-soft enabled:text-brand-deep enabled:hover:bg-blue-100")}>
+                      (selected ? "bg-brand text-white" : "enabled:bg-[#edf3ff] enabled:text-brand-deep enabled:hover:bg-blue-100")}>
                     {day}
                   </button>
                 );

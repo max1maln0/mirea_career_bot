@@ -106,7 +106,7 @@ function Inbox({ archive }: { archive: boolean }) {
   return (
     <main className="space-y-4">
       <header className="pt-1">
-        <p className="mb-1.5 text-[13px] font-medium text-muted">Кабинет консультанта{demo && " · Тест"}</p>
+        <p className="mb-1.5 text-[13px] font-medium text-brand">Кабинет консультанта{demo && " · Тест"}</p>
         <h1 className="text-3xl font-bold">Заявки студентов</h1>
       </header>
       <div className="grid grid-cols-2 gap-2">
@@ -116,14 +116,17 @@ function Inbox({ archive }: { archive: boolean }) {
             className={"flex min-h-12 items-center gap-1.5 rounded-[14px] border px-2.5 text-[13px] font-medium min-[385px]:gap-2 min-[385px]:px-3 min-[385px]:text-sm " +
               (index === 4 ? "col-span-2 " : "") + (index === filter ? "border-brand bg-brand text-white" : "border-line bg-surface text-ink")}>
             <Icon aria-hidden="true" size={17} className={"max-[345px]:hidden shrink-0 " + (index === filter ? "" : "text-muted")}/>
-            {label}<span className="ml-auto font-semibold tabular-nums">{counts[index]}</span>
+            {label}<span className={"ml-auto min-w-5 rounded-md px-1 py-0.5 text-[13px] font-semibold tabular-nums " +
+              (index === filter ? "bg-white/20 text-white" : "bg-canvas text-muted")}>{counts[index]}</span>
           </button>;
         })}
       </div>
       <SearchField label="Поиск заявок" placeholder="ФИО, группа или тема" value={search}
         onChange={value => { setSearch(value); setLimit(30); }} />
       {!items.length ? (
-        <p className="rounded-xl border border-dashed border-line p-5 text-muted">{search ? "Ничего не найдено" : "Здесь пока нет заявок"}</p>
+        <p role="status" className="py-8 text-center text-[15px] text-muted">{search
+          ? "По этому запросу ничего не найдено"
+          : ["Все заявки разобраны", "Нет заявок в ожидании ответа", "Нет назначенных встреч", "Нет отменённых заявок", "Все итоги внесены"][filter]}</p>
       ) : (
         <ul className="request-list divide-y divide-line rounded-2xl border border-line bg-surface px-4">
           {items.slice(0, limit).map((item) => {

@@ -4,7 +4,8 @@ import { ArrowLeft, ChevronDown } from "lucide-react";
 import { StudentLink } from "@/components/student-link";
 import { ResumeDownload } from "../ui/resume";
 import { useState } from "react";
-import { optionsError, intervalError, intervalLabel, type Availability } from "../model/availability";
+import { optionsError, intervalError, type Availability } from "../model/availability";
+import { TimeOptions } from "../ui/time-options";
 import { AvailabilityFields } from "../ui/availability-fields";
 import { PendingLink, AppointmentDetails, StatusBadge } from "../ui/consultation-cards";
 import { formatLabels, pastLabel, isPastMeeting } from "../model/consultation";
@@ -21,14 +22,6 @@ function meetingLink(value: string) {
   } catch {
     // Older records can contain malformed URLs.
   }
-}
-
-function TimesList({ times }: { times: Availability[] }) {
-  return (
-    <ul className="space-y-1">
-      {times.map((time) => <li key={time.date + time.from}>{intervalLabel(time)}</li>)}
-    </ul>
-  );
 }
 
 export function ConsultationDetail({ id }: { id: string }) {
@@ -109,14 +102,14 @@ export function ConsultationDetail({ id }: { id: string }) {
                 <aside className="space-y-2 rounded-xl bg-brand-soft p-3 text-sm">
                   <p className="font-semibold">Запрошен перенос</p>
                   <p>Текущая встреча в силе до согласования нового времени.</p>
-                  <TimesList times={item.rescheduleOptions} />
+                  <TimeOptions times={item.rescheduleOptions} />
                 </aside>
               )}
             </section>
           )}
 
           {item.status === "in_review" && (
-            <p role="status" className="rounded-xl border border-line bg-brand-soft p-4 text-brand-deep">
+            <p role="status" className="border-l-[3px] border-brand pl-3 text-[15px] text-muted">
               Ждём ответа Центра карьеры. Встреча ещё не назначена.
             </p>
           )}
@@ -141,9 +134,12 @@ export function ConsultationDetail({ id }: { id: string }) {
             <section className={panel} aria-labelledby="request-details">
               <h2 id="request-details" className="text-xl font-semibold">Детали заявки</h2>
               <div className="space-y-2 text-sm">
-                <p><span className="font-semibold">Предпочтительный формат:</span> {formatLabels[item.format]}</p>
-                <p className="font-semibold">Твои интервалы</p>
-                <TimesList times={item.intervals} />
+                <p className="mb-4 flex flex-wrap items-center justify-between gap-1 border-b border-line pb-3">
+                  <span className="text-muted">Формат консультации</span>
+                  <span className="font-medium">{formatLabels[item.format]}</span>
+                </p>
+                <p className="font-semibold">Предложенное время <span className="font-normal text-muted">· МСК</span></p>
+                <TimeOptions times={item.intervals} />
               </div>
               {mode === "view" && error && <p role="alert" className="text-sm text-red-800">{error}</p>}
               {canChange && mode === "view" && (
@@ -155,7 +151,7 @@ export function ConsultationDetail({ id }: { id: string }) {
           )}
 
           {canChange && mode === "view" && (
-            <button disabled={busy} type="button" className="min-h-11 px-3 font-semibold text-red-800" onClick={() => setMode("cancel")}>
+            <button disabled={busy} type="button" className="min-h-11 w-full text-sm font-medium text-red-800" onClick={() => setMode("cancel")}>
               Отменить заявку
             </button>
           )}
@@ -171,7 +167,7 @@ export function ConsultationDetail({ id }: { id: string }) {
           )}
 
           <details className={panel + " group"}>
-            <summary className="flex items-center justify-between gap-2 font-semibold">Мои данные и комментарий
+            <summary className="flex items-center justify-between gap-2 font-medium">Мои данные и комментарий
               <ChevronDown size={18} className="shrink-0 text-muted group-open:rotate-180"/>
             </summary>
             <div className="space-y-2 text-sm wrap-anywhere">

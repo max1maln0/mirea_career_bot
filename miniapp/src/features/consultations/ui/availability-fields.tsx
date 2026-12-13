@@ -29,7 +29,7 @@ export function AvailabilityFields({ intervals, onChange }: AvailabilityFieldsPr
       {intervals.length > 0 && (
         <ul className="space-y-2" aria-label="Удобные интервалы">
           {intervals.map((interval, index) => (
-            <li key={interval.date + interval.from} className="flex items-center gap-1 rounded-xl bg-canvas p-2">
+            <li key={interval.date + interval.from} className="flex items-center gap-1 rounded-xl bg-brand-soft px-1.5 py-1">
               <span className="min-w-0 grow pl-1 text-sm font-semibold">{intervalLabel(interval)}</span>
               <button type="button" className={intervalAction} onClick={() => setEditing(index)}
                 aria-label={"Изменить " + intervalLabel(interval)}>
@@ -47,7 +47,7 @@ export function AvailabilityFields({ intervals, onChange }: AvailabilityFieldsPr
 
       {intervals.length < maxIntervals ? (
         <button type="button" onClick={() => setEditing("new")}
-          className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-dashed border-brand px-3 font-semibold text-brand-deep hover:bg-brand-soft">
+          className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#bfceef] bg-brand-soft px-3 text-[15px] font-semibold text-brand-deep hover:border-brand">
           <CalendarPlus className="size-5" aria-hidden="true" />
           {!intervals.length ? "Выбрать дату" : dateCount(intervals) < 2 ? "Добавить другой день" : "Добавить ещё вариант"}
         </button>
