@@ -66,7 +66,9 @@ function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) =
     if (busy) return;
     const values = new FormData(event.currentTarget);
     const read = (key: string) => String(values.get(key) ?? "").trim();
-    const published = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") !== "hide";
+    const action = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+    if (action !== "publish" && action !== "hide") return;
+    const published = action === "publish";
     const data: Draft = { id, version: item?.version ?? 0, title: read("title"), description: read("description"),
       date, time: read("time"), place: read("place"), url: read("url"), published, photo: photo ? photo.data : photo };
     setError("");
@@ -96,7 +98,10 @@ function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) =
       <ArrowLeft size={18} /> К календарю
     </button>
     <h1 className="text-3xl font-bold tracking-tight">{item ? "Редактирование" : "Новое мероприятие"}</h1>
-    <form className="space-y-4" noValidate onSubmit={submit}>
+    <form className="space-y-4" noValidate onSubmit={submit}
+      onKeyDown={e => {
+        if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type !== "file") e.preventDefault();
+      }}>
       <fieldset disabled={busy} className={panel + " min-w-0 text-sm font-semibold"}>
         <label className="block">Название<input {...check.field("title")} className={field} required minLength={2} maxLength={120}
           placeholder="Например, День карьеры" defaultValue={item?.title}/>{check.hint("title")}</label>
@@ -133,7 +138,7 @@ function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) =
         {(photo || (item?.hasPhoto && photo === null)) && <button type="button" className="min-h-10 text-red-800" onClick={() => setPhoto("")}>Убрать обложку</button>}
       </fieldset>
       {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
-      <button className={button} disabled={busy}>{busy ? "Сохраняем…" : item?.published ? "Сохранить изменения" : "Опубликовать"}</button>
+      <button className={button} value="publish" disabled={busy}>{busy ? "Сохраняем…" : item?.published ? "Сохранить изменения" : "Опубликовать"}</button>
       <button className="min-h-11 w-full rounded-xl border border-line font-semibold text-brand" value="hide" disabled={busy}>
         {item?.published ? "Снять с публикации" : "Сохранить черновик"}
       </button>
