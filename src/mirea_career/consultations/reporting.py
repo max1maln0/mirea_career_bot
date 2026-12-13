@@ -13,6 +13,7 @@ from pydantic import Field, StrictBool, model_validator
 from .errors import Problem
 from .models import MOSCOW, Model
 from .validation import OPTIONS
+from .workflow import current_item
 
 FORMATS = {"online": "Онлайн", "in_person": "Очно", "any": "Любой"}
 STATES = {
@@ -78,9 +79,16 @@ class Filters(Model):
 class Export(Model):
     mode: Literal["preview", "download", "telegram"]
     filters: Filters
+    offset: int | None = Field(default=None, ge=0, strict=True)
     # Keep older clients' full exports. The Mini App explicitly selects the scope.
     includeRegistry: StrictBool = True
     revision: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+
+    @model_validator(mode="after")
+    def check_page(self) -> Self:
+        if self.offset is not None and (self.mode != "preview" or (self.offset and not self.revision)):
+            raise ValueError("Only a versioned preview can be continued")
+        return self
 
 
 def submitted(item):
@@ -105,13 +113,14 @@ class Row:
 
 
 def make_row(item, basis, now):
+    item = current_item(item, now)
     created = submitted(item)
     meeting = item.get("meeting") or item.get("_cancelledMeeting") or {}
     day = meeting.get("date") if basis == "meeting" else (created.date().isoformat() if created else None)
     status = item["status"]
     if item.get("outcome"):
         status = item["outcome"]
-    elif item.get("rescheduleOptions"):
+    elif item.get("rescheduleOptions") and not item.get("proposal"):
         status = "move"
     elif status == "scheduled" and meeting["date"] + meeting["to"] <= now:
         status = "pending"
@@ -125,6 +134,8 @@ def counts(rows):
 
 
 class Report:
+    PAGE_SIZE = 30
+
     def __init__(self, path, filters, revision=None):
         self.filters = filters
         self.now = datetime.now(MOSCOW)
@@ -154,10 +165,12 @@ class Report:
         self.options = {key: {v: v for v in values} for key, values in options.items()}
         self.options.update(status=STATES, format=FORMATS)
 
-    def preview(self):
+    def preview(self, offset=None):
+        # Older clients omit offset. Totals and export always use the full selection.
+        page = self.rows if offset is None else self.rows[offset:offset + self.PAGE_SIZE]
         return {"revision": self.revision, "years": self.years, "options": self.options,
                 "counts": counts(self.rows), "items": [
                     {"id": row.item["id"], "day": row.day, "status": STATES[row.status],
                      **{key: row.item[key] for key in ("fullName", "group", "topic")}}
-                    for row in self.rows
+                    for row in page
                 ]}

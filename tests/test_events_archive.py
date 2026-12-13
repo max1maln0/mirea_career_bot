@@ -130,9 +130,64 @@ class DashboardTests(AioHTTPTestCase):
         self.assertNotIn("private staff note", str(summary))
         self.assertNotIn("private staff note", await (await self.call("/consultations", 1)).text())
         self.assertEqual((await (await self.call(path, 9)).json())["staffNote"], result["note"])
+        self.assertEqual((await (await self.call("/consultations", 9)).json())["items"], [])
         await self.call(path, 9, result, 409)
         await self.call(path, 9, dict(action="cancel", version=3, reason="Отмена"), 409)
         await self.call(path, 9, {**result, "version": 3, "outcome": "no_show"})
+
+    async def test_paged_archive_keeps_totals_export_and_snapshot_consistent(self):
+        requests = [dict(sample_request(), status="scheduled", version=3, _owner=i, _meeting=9,
+                         meeting={**MEETING, "date": "2025-01-13"}, outcome="conducted")
+                    for i in range(65)]
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.executemany("INSERT INTO consultations VALUES (?,?,?)",
+                           [(r["id"], r["_owner"], json.dumps(r)) for r in requests])
+        body = dict(mode="preview", filters={}, offset=0)
+        first = await (await self.call("/archive", 9, body)).json()
+        self.assertEqual(len(first["items"]), 30)
+        self.assertEqual(first["counts"]["conducted"], 65)
+        await self.call("/archive", 9, dict(body, offset=30), 422)
+        body["revision"] = first["revision"]
+        keys = [r["id"] for r in first["items"]]
+        for offset in (30, 60):
+            page = await (await self.call("/archive", 9, dict(body, offset=offset))).json()
+            keys.extend(r["id"] for r in page["items"])
+            self.assertEqual(page["counts"], first["counts"])
+        self.assertEqual(keys, [r["id"] for r in reversed(requests)])
+        export = dict(mode="download", filters={}, revision=body["revision"], includeRegistry=True)
+        with ZipFile(BytesIO(await (await self.call("/archive", 9, export)).read())) as book:
+            text = book.read("xl/sharedStrings.xml").decode()
+            for key in keys:
+                self.assertIn(key, text)
+        await self.call("/archive", 9, dict(export, offset=30), 422)
+        await self.call("/consultations", 1, sample_request())
+        await self.call("/archive", 9, dict(body, offset=30), 409)
+
+    async def test_expired_proposal_restores_staff_action_without_erasing_booking(self):
+        for booked in (False, True):
+            request = sample_request()
+            key = request["id"]
+            path = "/consultations?id=" + key
+            await self.call("/consultations", 1, request)
+            version = 1
+            if booked:
+                await self.call(path, 9, dict(action="confirm", version=version, appointment=MEETING))
+                version += 1
+                await self.call(path, 9, dict(action="offer", version=version, appointment=MEETING), 409)
+            alternative = {**MEETING, "from": "13:00", "to": "14:00"}
+            await self.call(path, 9, dict(action="offer", version=version, appointment=alternative))
+            with closing(sqlite3.connect(self.path)) as db, db:
+                db.execute("UPDATE consultations SET payload=json_set(payload,'$.proposal.date','2020-01-13') WHERE id=?", (key,))
+            expected = "scheduled" if booked else "in_review"
+            for user in (1, 9):
+                inbox = await (await self.call("/consultations", user)).json()
+                item = next(row for row in inbox["items"] if row["id"] == key)
+                self.assertEqual(item["status"], expected)
+                self.assertNotIn("proposal", item)
+                self.assertEqual("meeting" in item, booked)
+            await self.call(path, 1, dict(action="accept", version=version + 1), 409)
+            report = await (await self.call("/archive", 9, dict(mode="preview", filters=dict(status=[expected])))).json()
+            self.assertIn(key, [row["id"] for row in report["items"]])
 
     async def test_filtered_preview_and_workbook_share_one_selection(self):
         created = datetime(2025, 12, 31, 23, 59, tzinfo=MOSCOW)

@@ -100,6 +100,9 @@ class ApiTests(AioHTTPTestCase):
         cancelled = (await self.call())["items"][0]
         self.assertEqual(cancelled["cancellationReason"], reason)
         self.assertNotIn("meeting", cancelled)
+        summary = (await self.call(user=9, staff=True))["items"][0]
+        self.assertEqual(summary["cancelledMeeting"], {**SLOT, "format": "online"})
+        self.assertNotIn("cancelledMeeting", cancelled)
         await self.call({**update, "version": 4}, user=9, staff=True, status=409)
 
     async def test_reschedule(self):

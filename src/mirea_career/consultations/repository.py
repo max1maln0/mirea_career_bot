@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .errors import Problem
 from .models import Change, Request
-from .views import public, summary
+from .views import cancelled_slot, public, summary
 from .workflow import transition
 from .reminders import notify_change
 
@@ -76,7 +76,10 @@ class ConsultationRepository:
             revision = db.execute("SELECT revision FROM inbox_state WHERE id=1").fetchone()[0]
             if revision == known:
                 return {"unchanged": True, "revision": revision}
-            rows = db.execute("SELECT payload FROM consultations ORDER BY rowid DESC").fetchall()
+            # Completed records remain available in the archive and by direct link.
+            rows = db.execute("""SELECT payload FROM consultations
+                                 WHERE json_extract(payload, '$.outcome') IS NULL
+                                 ORDER BY rowid DESC""").fetchall()
         return {"items": [summary(json.loads(raw)) for (raw,) in rows], "revision": revision}
 
     def staff_detail(self, key: str):
@@ -85,7 +88,7 @@ class ConsultationRepository:
             if not row:
                 raise Problem(404, "Заявка не найдена.")
             item = json.loads(row[0])
-            return {**public(item), "staffNote": item.get("_note", "")}
+            return {**public(item), **cancelled_slot(item), "staffNote": item.get("_note", "")}
 
     def resume(self, user: int, staff: bool, key: str):
         with closing(sqlite3.connect(self.path)) as db:

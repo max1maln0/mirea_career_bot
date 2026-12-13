@@ -2,6 +2,7 @@
 from datetime import datetime
 
 from .models import MOSCOW
+from .workflow import current_item
 from ..urls import checked_https
 
 
@@ -21,6 +22,7 @@ def for_consultant(channel):
 
 def notice(item, channel):
     now = datetime.now(MOSCOW).strftime("%Y-%m-%d%H:%M")
+    item = current_item(item, now)
     slot = item.get("meeting")
     proposal = item.get("proposal")
     active = slot and not item.get("outcome") and slot["date"] + slot["to"] > now

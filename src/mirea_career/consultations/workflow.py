@@ -5,8 +5,21 @@ from .errors import Problem
 from .models import MOSCOW, Appointment, Change
 
 
+def current_item(item: dict, now: str | None = None) -> dict:
+    """Unaccepted proposals expire at the start time. Keep any existing booking."""
+    proposal = item.get("proposal")
+    if not proposal or proposal["date"] + proposal["from"] > (now or datetime.now(MOSCOW).strftime("%Y-%m-%d%H:%M")):
+        return item
+    result = item.copy()
+    result.pop("proposal")
+    result.pop("_proposal", None)
+    result["status"] = "scheduled" if item.get("meeting") else "in_review"
+    return result
+
+
 def check_availability(others: Iterable[dict], item: dict, slot: dict, staff_id: int) -> None:
     for other in others:
+        other = current_item(other)
         for key in ("meeting", "proposal"):
             busy = other.get(key)
             if not busy or busy["date"] != slot["date"]:
@@ -19,7 +32,7 @@ def check_availability(others: Iterable[dict], item: dict, slot: dict, staff_id:
 
 def transition(item: dict, change: Change, user: int, staff: bool, others: Iterable[dict]) -> dict:
     """Build the next state without mutating the previous snapshot."""
-    item = item.copy()
+    item = current_item(item).copy()
     action = change.action
     if staff and action not in ("confirm", "offer", "cancel", "link", "result"):
         raise Problem(403, "Это действие доступно только студенту.")
@@ -78,6 +91,11 @@ def transition(item: dict, change: Change, user: int, staff: bool, others: Itera
         else:
             slot = change.appointment.model_dump(by_alias=True)
             consultant = user
+            if meeting and all(meeting[key] == slot[key] for key in ("date", "from", "to", "format")):
+                if action == "offer":
+                    raise Problem(409, "Встреча уже назначена на это время. Измените время или формат.")
+                if not slot.get("location"):
+                    slot["location"] = meeting.get("location", "")
             if action == "confirm":
                 options = item.get("rescheduleOptions", item["intervals"])
                 allowed = any(

@@ -169,7 +169,7 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                     exports.check(user)
                 selection = await asyncio.to_thread(Report, store.path, export.filters, export.revision)
                 if export.mode == "preview":
-                    return web.json_response(selection.preview())
+                    return web.json_response(selection.preview(export.offset))
                 report = await asyncio.to_thread(registry, selection, include_registry=export.includeRegistry)
                 if export.filters.start:
                     period = f"{export.filters.start}_{export.filters.end}"
