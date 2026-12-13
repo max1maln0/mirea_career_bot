@@ -3,9 +3,9 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from aiogram.types import Message
 
-from mirea_career.bot.handlers.start import show_about, show_main, start
+from mirea_career.bot.handlers.start import router, show_about, show_main, start
 from mirea_career.bot.keyboards import SHOW_ABOUT, SHOW_MAIN
-from mirea_career.bot.texts import ABOUT, GREETING
+from mirea_career.bot.texts import ABOUT, GREETING, STAFF_GREETING, STUDENT_GREETING
 from mirea_career.config import Settings
 
 
@@ -37,12 +37,26 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_button_by_role(self):
         settings = self.config("https://example.org/app")
-        for user, expected in [(9, "Кабинет сотрудника"), (1, "Записаться на консультацию")]:
+        for user, expected in [(9, "Кабинет сотрудника"), (1, "Открыть кабинет")]:
             message = AsyncMock()
             message.chat.id = user
             await start(message, settings)
+            self.assertEqual(message.answer.await_args.args[0], STAFF_GREETING if user == 9 else STUDENT_GREETING)
             rows = message.answer.await_args.kwargs["reply_markup"].inline_keyboard
             self.assertIn(expected, rows[0][0].text)
+
+    async def test_commands_open_private_menu(self):
+        settings = self.config("https://example.org/app")
+        for command in ("/start", "/menu", "/help"):
+            for kind in ("private", "group"):
+                message = Message(message_id=12, date=1, text=command, chat={"id": 9, "type": kind})
+                with patch.object(Message, "answer", new_callable=AsyncMock) as answer:
+                    await router.propagate_event("message", message, bot=Mock(), settings=settings)
+                    if kind == "private":
+                        answer.assert_awaited_once()
+                        self.assertEqual(answer.await_args.args[0], STAFF_GREETING)
+                    else:
+                        answer.assert_not_awaited()
 
     async def test_navigation_with_app(self):
         settings = self.config("https://example.org/app")
@@ -53,8 +67,9 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         call = message.edit_text.await_args
         self.assertEqual(call.args[0], ABOUT)
         self.assertEqual(call.kwargs["reply_markup"].inline_keyboard[-1][0].callback_data, SHOW_MAIN)
+        callback.from_user.id = 1
         await show_main(callback, settings)
         call = message.edit_text.await_args
-        self.assertEqual(call.args[0], GREETING)
+        self.assertEqual(call.args[0], STUDENT_GREETING)
         self.assertEqual(call.kwargs["reply_markup"].inline_keyboard[0][0].web_app.url, settings.mini_app_url)
         self.assertEqual(callback.answer.await_count, 2)

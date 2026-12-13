@@ -24,7 +24,7 @@ def main_keyboard(mini_app_url: str | None, *, staff: bool = False) -> InlineKey
             0,
             [
                 InlineKeyboardButton(
-                    text="💼 Кабинет сотрудника" if staff else "📅 Записаться на консультацию",
+                    text="💼 Кабинет сотрудника" if staff else "🎓 Открыть кабинет",
                     web_app=WebAppInfo(url=mini_app_url),
                 ),
             ],
@@ -36,6 +36,6 @@ def about_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             career_links(),
-            [InlineKeyboardButton(text="⬅️ Назад", callback_data=SHOW_MAIN)],
+            [InlineKeyboardButton(text="⬅️ В главное меню", callback_data=SHOW_MAIN)],
         ],
     )

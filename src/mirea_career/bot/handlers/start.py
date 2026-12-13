@@ -1,6 +1,6 @@
 from aiogram import F, Router
 from aiogram.enums import ChatType, ParseMode
-from aiogram.filters import CommandStart
+from aiogram.filters import Command, CommandStart
 from aiogram.types import CallbackQuery, Message
 
 from mirea_career.bot.keyboards import (
@@ -9,17 +9,19 @@ from mirea_career.bot.keyboards import (
     about_keyboard,
     main_keyboard,
 )
-from mirea_career.bot.texts import ABOUT, GREETING
+from mirea_career.bot.texts import ABOUT, greeting
 from mirea_career.config import Settings
 
 router = Router(name="start")
 
 
+@router.message(Command("menu", "help"), F.chat.type == ChatType.PRIVATE)
 @router.message(CommandStart(), F.chat.type == ChatType.PRIVATE)
 async def start(message: Message, settings: Settings) -> Message:
+    staff = message.chat.id in settings.staff_ids
     return await message.answer(
-        GREETING,
-        reply_markup=main_keyboard(settings.mini_app_url, staff=message.chat.id in settings.staff_ids),
+        greeting(settings.mini_app_url, staff=staff),
+        reply_markup=main_keyboard(settings.mini_app_url, staff=staff),
         parse_mode=ParseMode.HTML,
     )
 
@@ -39,8 +41,9 @@ async def show_about(callback: CallbackQuery) -> None:
 async def show_main(callback: CallbackQuery, settings: Settings) -> None:
     await callback.answer()
     if isinstance(callback.message, Message):
+        staff = callback.from_user.id in settings.staff_ids
         await callback.message.edit_text(
-            GREETING,
-            reply_markup=main_keyboard(settings.mini_app_url, staff=callback.from_user.id in settings.staff_ids),
+            greeting(settings.mini_app_url, staff=staff),
+            reply_markup=main_keyboard(settings.mini_app_url, staff=staff),
             parse_mode=ParseMode.HTML,
         )

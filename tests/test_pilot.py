@@ -60,7 +60,7 @@ class PilotTests(AioHTTPTestCase):
         self.assertEqual([(e["chat_id"], e["message_id"]) for e in edits], [(1, 11), (9, 12)])
         buttons = [e["reply_markup"].inline_keyboard[0][0] for e in edits]
         self.assertEqual([b.web_app.url for b in buttons], [link.url, link.url])
-        self.assertIn("Записаться", buttons[0].text)
+        self.assertIn("Открыть кабинет", buttons[0].text)
         self.assertIn("Кабинет сотрудника", buttons[1].text)
         bot.send_message.assert_not_awaited()
 
