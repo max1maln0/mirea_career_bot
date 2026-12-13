@@ -59,7 +59,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
   const [errors, setErrors] = useState<Errors>({});
   const [showOffice, setShowOffice] = useState(false);
   const [customTopic, setCustomTopic] = useState(false);
-  const { createRequest, busy, demo, profile, consultations } = useStudentConsultations();
+  const { createRequest, busy, demo, profile, consultations, closures } = useStudentConsultations();
   const [prefill] = useState(() => ({
     data: profile.data ?? consultations[0],
     source: profile.data ? "профиля" : consultations[0] ? "последней заявки" : "",
@@ -79,7 +79,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
     if (name === "format") setShowOffice(new FormData(form).get("format") !== "online");
     if (!blur && !errors[key] && key !== "topic") return;
     const data = readRequest(form, intervals);
-    const next = validateRequest(data);
+    const next = validateRequest(data, closures);
     if (key === "topic") setCustomTopic(data.topic === "Другое");
     setErrors((old) => ({
       ...old, [key]: next[key],
@@ -98,7 +98,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
     const form = event.currentTarget;
     if (busy || readingResume || form.querySelector("dialog[open]")) return;
     const data = review ?? readRequest(form, intervals);
-    const next = validateRequest(data);
+    const next = validateRequest(data, closures);
     if (errors.resume) next.resume = errors.resume;
     if (Object.keys(next).length) return showErrors(form, next);
     if (!review) {
@@ -189,7 +189,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
               <p className="text-sm leading-relaxed text-muted">
                 Выбери минимум два разных рабочих дня. Можно добавить до трёх интервалов по московскому времени.
               </p>
-              <AvailabilityFields intervals={intervals} onChange={(next) => { setIntervals(next); setErrors((old) => ({ ...old, intervals: old.intervals ? optionsError(next) : undefined })); }} />
+              <AvailabilityFields intervals={intervals} onChange={(next) => { setIntervals(next); setErrors((old) => ({ ...old, intervals: old.intervals ? optionsError(next, closures) : undefined })); }} />
               {errors.intervals && <p id="intervals-error" role="alert" className="text-sm text-red-800">{errors.intervals}</p>}
             </Section>
           </div>
@@ -217,7 +217,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
             <Section title={review.topic} icon={MessagesSquare}>
               <p className="text-sm font-medium text-brand-deep">{formatLabels[review.format]} · Время московское</p>
               {review.format !== "online" && <p className="text-sm">Очно · {office}</p>}
-              <TimeOptions times={intervals}/>
+              <TimeOptions times={intervals} closures={closures}/>
               {resume && <p className="rounded-xl bg-canvas p-3 text-sm">Резюме · {resume.name}</p>}
               {review.comment && <p className="whitespace-pre-wrap">{review.comment}</p>}
             </Section>

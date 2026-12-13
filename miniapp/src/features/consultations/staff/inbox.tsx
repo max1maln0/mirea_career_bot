@@ -7,7 +7,7 @@ import { VacancyEditor } from "@/features/vacancies/editor";
 import { StaffCalendar } from "@/features/events/editor";
 import { Archive } from "./archive";
 import { useEffect, useRef, useState } from "react";
-import { moscowNow, intervalLabel } from "../model/availability";
+import { moscowNow, intervalLabel, closureIssue } from "../model/availability";
 import { isPastMeeting, type Consultation, type StaffSummary } from "../model/consultation";
 import { useStaffConsultations } from "../model/provider";
 
@@ -35,7 +35,7 @@ export function StaffScreen() {
 }
 
 function Inbox({ archive, id }: { archive: boolean; id?: string }) {
-  const { consultations, demo, openStaffRequest } = useStaffConsultations();
+  const { consultations, demo, openStaffRequest, closures } = useStaffConsultations();
   const router = useRouter();
   const started = useRef(false);
   const listPosition = useRef(0);
@@ -144,7 +144,7 @@ function Inbox({ archive, id }: { archive: boolean; id?: string }) {
             const choices = item.rescheduleOptions ?? item.intervals;
             const next = item.status === "cancelled" ? item.cancelledMeeting :
               item.proposal ?? (!item.rescheduleOptions && item.meeting ? item.meeting :
-                choices.find(slot => slot.date + slot.from > now.date + now.time));
+                choices.find(slot => slot.date + slot.from > now.date + now.time && !closureIssue(slot, closures)));
             return (
               <li key={item.id}>
                 <button disabled={!!opening} aria-busy={opening === item.id} onClick={() => void open(item.id)}

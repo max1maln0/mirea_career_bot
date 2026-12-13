@@ -4,7 +4,7 @@ import { ArrowLeft, ChevronDown } from "lucide-react";
 import { StudentLink } from "@/components/student-link";
 import { ResumeDownload } from "../ui/resume";
 import { useState } from "react";
-import { optionsError, intervalError, type Availability } from "../model/availability";
+import { optionsError, intervalError, closureIssue, type Availability } from "../model/availability";
 import { TimeOptions } from "../ui/time-options";
 import { AvailabilityFields } from "../ui/availability-fields";
 import { PendingLink, AppointmentDetails, StatusBadge } from "../ui/consultation-cards";
@@ -25,7 +25,7 @@ function meetingLink(value: string) {
 }
 
 export function ConsultationDetail({ id }: { id: string }) {
-  const { consultations, change, busy } = useStudentConsultations();
+  const { consultations, change, busy, closures } = useStudentConsultations();
   const [mode, setMode] = useState<"view" | "change" | "cancel">("view");
   const [times, setTimes] = useState<Availability[]>([]);
   const [error, setError] = useState<string>();
@@ -39,13 +39,13 @@ export function ConsultationDetail({ id }: { id: string }) {
   function startChange() {
     if (!item) return;
     const choices = item.rescheduleOptions ?? (meeting ? [] : item.intervals);
-    setTimes(choices.filter(slot => !intervalError(slot, [])));
+    setTimes(choices.filter(slot => !intervalError(slot, []) && !closureIssue(slot, closures)));
     setError(undefined);
     setMode("change");
   }
 
   async function saveChanges() {
-    const problem = optionsError(times);
+    const problem = optionsError(times, closures);
     if (problem) {
       setError(problem);
       return;
@@ -106,7 +106,7 @@ export function ConsultationDetail({ id }: { id: string }) {
                 <aside className="space-y-2 rounded-xl bg-brand-soft p-3 text-sm">
                   <p className="font-semibold">Варианты для переноса</p>
                   <p>{ended ? "Прежнее время прошло. Ждём ответа консультанта." : "Текущая встреча в силе до согласования нового времени."}</p>
-                  <TimeOptions times={item.rescheduleOptions} />
+                  <TimeOptions times={item.rescheduleOptions} closures={closures} />
                 </aside>
               )}
             </section>
@@ -143,7 +143,7 @@ export function ConsultationDetail({ id }: { id: string }) {
                   <span className="font-medium">{formatLabels[item.format]}</span>
                 </p>
                 <p className="font-semibold">Варианты из заявки <span className="font-normal text-muted">· МСК</span></p>
-                <TimeOptions times={item.intervals} />
+                <TimeOptions times={item.intervals} closures={item.status === "in_review" ? closures : undefined} />
               </div>
               {mode === "view" && error && <p role="alert" className="text-sm text-red-800">{error}</p>}
               {canChange && mode === "view" && (

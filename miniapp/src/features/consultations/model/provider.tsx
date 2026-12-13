@@ -5,14 +5,14 @@ import { OpeningScreen } from "@/components/opening-screen";
 import { EventsProvider } from "@/features/events/store";
 import { usePathname, useRouter } from "next/navigation";
 import { AccessError, api, FormError, resource } from "../api/client";
-import { moscowNow, type Availability } from "./availability";
+import { moscowNow, type Availability, type Closures, type ScheduleEdit } from "./availability";
 import type { Appointment, Consultation, NewConsultation, StaffSummary } from "./consultation";
 
 export type StudentData = Pick<Consultation, "fullName" | "email" | "phone" | "institute" | "course" | "group" | "direction">;
 type Profile = { version: number; data: StudentData | null; updates: boolean; reminders: boolean };
 type Edit = { version: number } & ({ data: StudentData; consent: boolean } | { updates: boolean; reminders: boolean });
 
-type Inbox = { demo: boolean; pilot?: boolean; channels?: string[] } & (
+type Inbox = { demo: boolean; pilot?: boolean; channels?: string[]; closures: Closures } & (
   | { role: "student"; items: Consultation[]; profile: Profile }
   | { role: "staff"; items: StaffSummary[]; revision: string }
 );
@@ -21,7 +21,7 @@ type StudentAction = { action: "cancel" | "accept" } | { action: "times"; interv
 type StaffAction = { action: "result"; outcome: "conducted" | "no_show"; note: string }
   | { action: "cancel"; reason: string; note?: string } | { action: "link"; link: string } | { action: "confirm" | "offer"; appointment: Appointment };
 
-type StoreValue = { channels: string[]; demo: boolean; busy: boolean } & (
+type StoreValue = { channels: string[]; demo: boolean; busy: boolean; closures: Closures } & (
   | {
       role: "student";
       consultations: Consultation[];
@@ -34,6 +34,7 @@ type StoreValue = { channels: string[]; demo: boolean; busy: boolean } & (
       role: "staff";
       consultations: StaffSummary[];
       inboxRevision: string;
+      saveSchedule: (edit: ScheduleEdit) => Promise<void>;
       openStaffRequest: (id: string) => Promise<Consultation | undefined>;
       change: (item: Consultation, action: StaffAction) => Promise<boolean>;
     }
@@ -143,7 +144,7 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
     }}/>;
   }
 
-  const common = { busy, channels: inbox.channels ?? [], demo: inbox.demo || !!inbox.pilot };
+  const common = { busy, closures: inbox.closures, channels: inbox.channels ?? [], demo: inbox.demo || !!inbox.pilot };
   const value: StoreValue = inbox.role === "student" ? {
     ...common, role: "student", consultations: inbox.items, profile: inbox.profile,
     saveProfile: async edit => {
@@ -167,6 +168,23 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
       api<Consultation>(false, { ...action, version: item.version }, item.id)),
   } : {
     ...common, role: "staff", consultations: inbox.items, inboxRevision: inbox.revision + proposalDeadline.current,
+    saveSchedule: async edit => {
+      if (saving.current) throw new Error("Сохранение уже выполняется.");
+      saving.current = true;
+      generation.current++;
+      setBusy(true);
+      try {
+        const closures: Closures = await (await resource("/api/schedule", edit)).json();
+        setInbox(prev => prev?.role === "staff" ? { ...prev, closures } : prev);
+      } catch (e) {
+        if (e instanceof AccessError) { revision.current = ""; setInbox(undefined); }
+        throw new Error(message(e));
+      } finally {
+        saving.current = false;
+        setBusy(false);
+        void load(true);
+      }
+    },
     openStaffRequest: async (id) => {
       try {
         return await api<Consultation>(true, undefined, id);
@@ -206,6 +224,12 @@ export function useStudentConsultations() {
   const value = useContext(Store);
   if (value?.role !== "student") throw new Error("Student view requires a student session.");
   return value;
+}
+
+export function useClosures() {
+  const store = useContext(Store);
+  if (!store) throw new Error("Schedule requires a session.");
+  return store.closures;
 }
 
 export function useStaffConsultations() {

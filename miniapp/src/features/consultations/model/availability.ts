@@ -13,6 +13,19 @@ export type Availability = {
   to: string;
 };
 
+export type Hours = Pick<Availability, "from" | "to">;
+export type DayClosure = { version: string; periods: Hours[] | null };
+export type Closures = Record<string, DayClosure | undefined>;
+export type ScheduleEdit = { date: string; version: string | null; periods: Hours[] | null };
+
+export function closureIssue(slot: Availability, closures: Closures) {
+  const day = closures[slot.date];
+  if (!day) return;
+  if (day.periods === null) return readableDate(slot.date) + " приёма нет.";
+  const overlap = day.periods.find(part => slot.from < part.to && part.from < slot.to);
+  if (overlap) return readableDate(slot.date) + " нет приёма с " + overlap.from + " до " + overlap.to + ".";
+}
+
 const moscowClock = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Europe/Moscow",
   year: "numeric",
@@ -35,11 +48,11 @@ export function dateCount(slots: Availability[]) {
   return new Set(slots.map((slot) => slot.date)).size;
 }
 
-export function optionsError(slots: Availability[]) {
+export function optionsError(slots: Availability[], closures: Closures) {
   if (dateCount(slots) < 2) return "Выбери минимум два разных рабочих дня.";
   if (slots.length > maxIntervals) return "Можно добавить до трёх интервалов.";
   for (const [i, slot] of slots.entries()) {
-    const problem = intervalError(slot, slots.filter((_, j) => i !== j));
+    const problem = intervalError(slot, slots.filter((_, j) => i !== j)) ?? closureIssue(slot, closures);
     if (problem) return problem;
   }
 }

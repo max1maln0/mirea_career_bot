@@ -2,7 +2,7 @@ import { courses, institutes, topics } from "./options";
 import { directionError } from "./directions";
 import type { StudentData } from "../model/provider";
 import type { NewConsultation } from "../model/consultation";
-import { optionsError, type Availability } from "../model/availability";
+import { optionsError, type Availability, type Closures } from "../model/availability";
 
 export type Errors = Partial<Record<keyof NewConsultation | "resume", string>>;
 
@@ -66,7 +66,7 @@ export function validateStudent(request: StudentData & { consent: boolean }): Er
   return errors;
 }
 
-export function validateRequest(request: NewConsultation): Errors {
+export function validateRequest(request: NewConsultation, closures: Closures): Errors {
   const errors = validateStudent(request);
   const { topic, comment, format, intervals } = request;
   if (!topics.includes(topic)) errors.topic = "Выбери тему.";
@@ -78,7 +78,7 @@ export function validateRequest(request: NewConsultation): Errors {
     errors.comment = "Убери скрытые управляющие символы из комментария.";
   }
   if (comment.length > 1000) errors.comment = "Максимум 1000 символов.";
-  const problem = optionsError(intervals);
+  const problem = optionsError(intervals, closures);
   if (problem) errors.intervals = problem;
   return errors;
 }

@@ -102,6 +102,21 @@ class MiniAppCheck(IsolatedAsyncioTestCase):
             self.assertEqual(response.status, 413)
         self.assertEqual((await self.call(1))["items"], [])
 
+    async def test_schedule(self):
+        async def edit(data):
+            headers = {"X-Mini-App": "1", "X-Telegram-Init-Data": signed(9)}
+            async with self.http.post(BASE + "/api/schedule", headers=headers, json=data) as response:
+                self.assertEqual(response.status, 200)
+                return await response.json()
+
+        day = SLOT["date"]
+        application = sample_request()
+        closed = await edit(dict(date=day, version=None, periods=None))
+        self.assertEqual((await self.call(1))["closures"], closed)
+        await self.call(1, application, expected=409)
+        await edit(dict(date=day, version=closed[day]["version"], periods=[]))
+        self.assertEqual((await self.call(1, application))["status"], "in_review")
+
     async def test_consultation(self):
         await self.call(None, expected=401)
         await self.call(1, role="1", expected=403)

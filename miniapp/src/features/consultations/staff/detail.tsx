@@ -7,7 +7,7 @@ import { IntervalText } from "../ui/time-options";
 import { useState } from "react";
 import { office } from "@contracts/options.json";
 import { AvailabilityDialog } from "../ui/availability-dialog";
-import { intervalError, intervalLabel, moscowNow, type Availability } from "../model/availability";
+import { closureIssue, intervalError, intervalLabel, moscowNow, type Availability } from "../model/availability";
 import { ResultForm } from "./result-form";
 import { isPastMeeting, formatLabels, type Appointment, type Consultation } from "../model/consultation";
 import { useStaffConsultations } from "../model/provider";
@@ -17,7 +17,7 @@ import { button, panel } from "./styles";
 const input = "mt-1 min-h-12 w-full min-w-0 rounded-xl border border-line bg-canvas px-3 text-base";
 
 export function StaffDetail({ item, close, archive }: { item: Consultation; close: () => void; archive?: boolean }) {
-  const { busy, change, channels, consultations } = useStaffConsultations();
+  const { busy, change, channels, consultations, closures } = useStaffConsultations();
   const check = useEditorValidation();
   const options = item.rescheduleOptions ?? item.intervals;
   const now = moscowNow();
@@ -33,7 +33,7 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
   }
   const [time, setTime] = useState(() => {
     const future = options.filter(slot => !intervalError(slot, []));
-    return future.find(slot => !conflict(slot)) ?? future[0] ?? options[0];
+    return future.find(slot => !closureIssue(slot, closures) && !conflict(slot)) ?? future[0] ?? options[0];
   });
   const [format, setFormat] = useState<Appointment["format"]>(item.format === "in_person" ? "in_person" : "online");
   const [location, setLocation] = useState("");
@@ -44,7 +44,8 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
   const activeMeeting = item.meeting && item.meeting.date + item.meeting.to > now.date + now.time;
   const [cancel, setCancel] = useState(false);
   const [error, setError] = useState("");
-  const timeIssue = intervalError(time, []);
+  const closed = closureIssue(time, closures);
+  const timeIssue = intervalError(time, []) ?? closed;
   const reserved = conflict(time);
   const canConfirm = (!item.meeting || !!item.rescheduleOptions) &&
     (item.format === "any" || item.format === format) &&
@@ -111,7 +112,7 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
             </button>
           ) : <form className={panel} noValidate onSubmit={async (event) => {
             event.preventDefault();
-            if (unchanged || reserved) return;
+            if (unchanged || reserved || closed) return;
             if (format === "online" && !check.valid(event.currentTarget, { location: linkIssue(location) })) return;
             const problem = intervalError(time, []);
             if (problem) return setError(problem);
@@ -123,17 +124,19 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
             <div className="grid gap-2">
               {options.map((slot) => {
                 const selected = slot.date === time.date && slot.from === time.from && slot.to === time.to;
-                const unavailable = !!intervalError(slot, []);
+                const unavailable = !!intervalError(slot, []) || closures[slot.date]?.periods === null;
+                const blocked = closureIssue(slot, closures);
                 const overlap = conflict(slot);
                 return <button type="button" key={slot.date + slot.from} disabled={unavailable}
                   aria-pressed={selected && !unavailable} onClick={() => {
-                    if (overlap) setEditing(slot);
+                    if (overlap || blocked) setEditing(slot);
                     else setTime(slot);
                     setError("");
                   }}
                   className="flex min-h-12 items-center justify-between gap-2 rounded-xl border border-line px-3 text-left disabled:text-muted disabled:bg-canvas text-sm font-medium aria-pressed:border-brand aria-pressed:bg-brand-soft aria-pressed:text-brand-deep">
                   <IntervalText slot={slot}/>
-                  {unavailable ? <span className="shrink-0 text-xs">Недоступно</span>
+                  {blocked ? <span className="shrink-0 text-xs text-attention">Нет приёма</span>
+                    : unavailable ? <span className="shrink-0 text-xs">Недоступно</span>
                     : overlap ? <span className="shrink-0 text-xs text-attention">Занято</span>
                     : selected && <Check size={18} aria-hidden="true" className="shrink-0"/>}
                 </button>;
@@ -163,7 +166,7 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
             ) : <p className="rounded-xl bg-canvas p-3 text-sm">Место встречи · {office}</p>}
             {error ? <p role="alert" className="text-red-800">{error}</p> : reserved ?
               <p className="text-sm text-attention">Занято с {reserved.from} до {reserved.to}. Выберите другое время.</p> : timeIssue &&
-              <p className="text-sm text-attention">Это время недоступно. Нажмите «Изменить», чтобы предложить другое.</p>}
+              <p className="text-sm text-attention">{closed ?? "Это время недоступно."} Нажмите «Изменить», чтобы предложить другое.</p>}
             {!canConfirm && <p className="text-sm text-muted">{unchanged
               ? "Встреча уже назначена на это время. Измените время или формат."
               : "Сначала студенту нужно подтвердить новые условия."}</p>}

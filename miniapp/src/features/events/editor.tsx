@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { Switcher } from "@/components/switcher";
+import { Schedule } from "../consultations/staff/schedule";
 import { linkIssue, useEditorValidation } from "@/components/editor-validation";
 import { eventPlaces } from "@contracts/options.json";
 import { ArrowLeft, Plus } from "lucide-react";
@@ -147,6 +149,7 @@ function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) =
 }
 
 export function StaffCalendar() {
+  const [schedule, setSchedule] = useState(false);
   const [edit, setEdit] = useState<CareerEvent | "new">();
   const [month, setMonth] = useState(moscowNow().date.slice(0, 7));
   if (edit) return <Editor item={edit === "new" ? undefined : edit} close={(value) => {
@@ -154,8 +157,11 @@ export function StaffCalendar() {
     setEdit(undefined); window.scrollTo(0, 0);
   }} />;
   return <main className="space-y-4">
-    <h1 className="text-3xl font-bold tracking-tight">Календарь мероприятий</h1>
-    <button className={button + " flex items-center justify-center gap-2"} onClick={() => setEdit("new")}><Plus size={18}/>Добавить мероприятие</button>
-    <Calendar initialMonth={month} edit={(item) => { setMonth(item.date.slice(0,7)); setEdit(item); window.scrollTo(0,0); }} />
+    <h1 className="text-3xl font-bold tracking-tight">Календарь</h1>
+    <Switcher labels={["Мероприятия", "Приём"]} second={schedule} change={setSchedule}/>
+    {schedule ? <Schedule/> : <>
+      <button className={button + " flex items-center justify-center gap-2"} onClick={() => setEdit("new")}><Plus size={18}/>Добавить мероприятие</button>
+      <Calendar initialMonth={month} edit={(item) => { setMonth(item.date.slice(0,7)); setEdit(item); window.scrollTo(0,0); }} />
+    </>}
   </main>;
 }
