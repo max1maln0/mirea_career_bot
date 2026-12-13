@@ -1,11 +1,13 @@
 "use client";
 
 import { ArrowLeft, Check } from "lucide-react";
+import { linkIssue, useEditorValidation } from "@/components/editor-validation";
 import { ResumeDownload } from "../ui/resume";
+import { IntervalText } from "../ui/time-options";
 import { useState } from "react";
 import { office } from "@contracts/options.json";
 import { AvailabilityDialog } from "../ui/availability-dialog";
-import { bookable, intervalError, intervalLabel, moscowNow } from "../model/availability";
+import { intervalError, intervalLabel, moscowNow } from "../model/availability";
 import { ResultForm } from "./result-form";
 import { isPastMeeting, formatLabels, type Appointment, type Consultation } from "../model/consultation";
 import { useStaffConsultations } from "../model/provider";
@@ -16,8 +18,9 @@ const input = "mt-1 min-h-12 w-full min-w-0 rounded-xl border border-line bg-can
 
 export function StaffDetail({ item, close, archive }: { item: Consultation; close: () => void; archive?: boolean }) {
   const { busy, change, channels } = useStaffConsultations();
+  const check = useEditorValidation();
   const options = item.rescheduleOptions ?? item.intervals;
-  const [time, setTime] = useState(options[0]);
+  const [time, setTime] = useState(() => options.find(slot => !intervalError(slot, [])) ?? options[0]);
   const [format, setFormat] = useState<Appointment["format"]>(item.format === "in_person" ? "in_person" : "online");
   const [location, setLocation] = useState("");
   const [editing, setEditing] = useState(false);
@@ -28,6 +31,7 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
   const activeMeeting = item.meeting && item.meeting.date + item.meeting.to > now.date + now.time;
   const [cancel, setCancel] = useState(false);
   const [error, setError] = useState("");
+  const timeIssue = intervalError(time, []);
   const canConfirm = (!item.meeting || !!item.rescheduleOptions) &&
     (item.format === "any" || item.format === format) &&
     options.some((slot) => slot.date === time.date && slot.from <= time.from && slot.to >= time.to);
@@ -60,14 +64,15 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
       ) : (
         <>
           {activeMeeting && item.meeting?.format === "online" && (
-            <form className={panel} onSubmit={async (event) => {
+            <form className={panel} noValidate onSubmit={async (event) => {
               event.preventDefault();
+              if (!check.valid(event.currentTarget, { link: linkIssue(link) })) return;
               if (await change(item, { action: "link", link: link.trim() })) close();
             }}>
               <h2 className="text-lg font-semibold">Ссылка на назначенную встречу</h2>
               <label className="text-sm font-semibold">Ссылка для подключения
-                <input type="url" required maxLength={500} pattern="https://.+" placeholder="https://…"
-                  className={input} value={link} onChange={(e) => setLink(e.target.value)} />
+                <input type="url" {...check.field("link")} required maxLength={500} pattern="https://.+" placeholder="https://…"
+                  className={input} value={link} onChange={(e) => setLink(e.target.value)} />{check.hint("link")}
               </label>
               <p className="text-sm text-muted">Можно изменить до конца консультации.
                 {channels.includes("telegram") && " Бот отправит ссылку студенту в Telegram."}
@@ -82,8 +87,9 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
             <button className="min-h-11 font-semibold text-brand" onClick={() => setRescheduling(true)}>
               Предложить другое время
             </button>
-          ) : <form className={panel} onSubmit={async (event) => {
+          ) : <form className={panel} noValidate onSubmit={async (event) => {
             event.preventDefault();
+            if (format === "online" && !check.valid(event.currentTarget, { location: linkIssue(location) })) return;
             const problem = intervalError(time, []);
             if (problem) return setError(problem);
             const appointment = { ...time, format, location: format === "in_person" ? office : location.trim() };
@@ -94,11 +100,12 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
             <div className="grid gap-2">
               {options.map((slot) => {
                 const selected = slot.date === time.date && slot.from === time.from && slot.to === time.to;
-                return <button type="button" key={slot.date + slot.from} disabled={!bookable(slot.date)}
-                  aria-pressed={selected} onClick={() => { setTime(slot); setError(""); }}
-                  className="flex min-h-12 items-center justify-between gap-2 rounded-xl border border-line px-3 text-left text-sm font-medium aria-pressed:border-brand aria-pressed:bg-brand-soft aria-pressed:text-brand-deep">
-                  {intervalLabel(slot)}
-                  {selected && <Check size={18} aria-hidden="true" className="shrink-0"/>}
+                const unavailable = !!intervalError(slot, []);
+                return <button type="button" key={slot.date + slot.from} disabled={unavailable}
+                  aria-pressed={selected && !unavailable} onClick={() => { setTime(slot); setError(""); }}
+                  className="flex min-h-12 items-center justify-between gap-2 rounded-xl border border-line px-3 text-left disabled:text-muted disabled:bg-canvas text-sm font-medium aria-pressed:border-brand aria-pressed:bg-brand-soft aria-pressed:text-brand-deep">
+                  <IntervalText slot={slot}/>
+                  {unavailable ? <span className="shrink-0 text-xs">Недоступно</span> : selected && <Check size={18} aria-hidden="true" className="shrink-0"/>}
                 </button>;
               })}
             </div>
@@ -106,27 +113,28 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
               <p className="text-sm font-semibold">Дата и время встречи</p>
               <button type="button" className={input + " flex items-center justify-between gap-2"}
                 onClick={() => setEditing(true)}>
-                {intervalLabel(time)} <span className="text-sm font-semibold text-brand">Изменить</span>
+                <IntervalText slot={time}/> <span className="shrink-0 text-sm font-semibold text-brand">Изменить</span>
               </button>
               {editing && <AvailabilityDialog initial={time} existing={[]} onClose={() => setEditing(false)}
                 onSave={(slot) => { setTime(slot); setEditing(false); setError(""); }} />}
             </div>
             <label className="block text-sm font-semibold">Формат
               <select className={input} value={format} onChange={(e) => {
-                setFormat(e.target.value as Appointment["format"]); setLocation("");
+                setFormat(e.target.value as Appointment["format"]); setLocation(""); check.reset();
               }}>
                 <option value="online">Онлайн</option><option value="in_person">Очно</option>
               </select>
             </label>
             {format === "online" ? (
               <label className="block text-sm font-semibold">Ссылка на встречу (можно добавить позже)
-                <input type="url" maxLength={500} pattern="https://.+" placeholder="https://…"
-                  className={input} value={location} onChange={(e) => setLocation(e.target.value)} />
+                <input type="url" {...check.field("location")} maxLength={500} pattern="https://.+" placeholder="https://…"
+                  className={input} value={location} onChange={(e) => setLocation(e.target.value)} />{check.hint("location")}
               </label>
             ) : <p className="rounded-xl bg-canvas p-3 text-sm">Место встречи · {office}</p>}
-            {error && <p role="alert" className="text-red-800">{error}</p>}
+            {error ? <p role="alert" className="text-red-800">{error}</p> : timeIssue &&
+              <p className="text-sm text-attention">Это время недоступно. Нажмите «Изменить», чтобы предложить другое.</p>}
             {!canConfirm && <p className="text-sm text-muted">Сначала студенту нужно подтвердить новые условия.</p>}
-            <button disabled={busy} className={button}>{canConfirm ? "Назначить встречу" : "Предложить вариант"}</button>
+            <button disabled={busy || !!timeIssue} className={button + " disabled:opacity-50"}>{canConfirm ? "Назначить встречу" : "Предложить вариант"}</button>
           </form>}
           {cancel ? (
             <section className={panel}>
@@ -136,7 +144,9 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
                   placeholder="Объясните студенту причину отмены" value={reason}
                   onChange={(e) => setReason(e.target.value)} />
               </label>
-              <p className="text-sm text-muted">Студент увидит этот комментарий в карточке заявки.</p>
+              {reason && !/\p{L}/u.test(reason)
+                ? <p role="alert" className="text-sm text-red-800">Опишите причину словами.</p>
+                : <p className="text-sm text-muted">Студент увидит этот комментарий в карточке заявки.</p>}
               <button disabled={busy || !/\p{L}/u.test(reason)} className={button} onClick={async () => {
                 if (await change(item, { action: "cancel", reason: reason.trim() })) close();
               }}>Да, отменить</button>

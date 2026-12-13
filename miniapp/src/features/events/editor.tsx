@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { linkIssue, useEditorValidation } from "@/components/editor-validation";
 import { eventPlaces } from "@contracts/options.json";
 import { ArrowLeft, Plus } from "lucide-react";
 import { button, panel } from "../consultations/staff/styles";
@@ -9,7 +10,7 @@ import { Calendar } from "./calendar";
 import { Cover } from "./cover";
 import { useEvents, type CareerEvent, type Draft } from "./store";
 
-const field = "mt-1 min-h-12 w-full min-w-0 rounded-xl border border-line bg-canvas px-3 text-base font-normal";
+const field = "aria-invalid:border-red-600 aria-invalid:bg-red-50 mt-1 min-h-12 w-full min-w-0 rounded-xl border border-line bg-canvas px-3 text-base font-normal";
 
 function original(file: File) {
   return new Promise<string>((resolve, reject) => {
@@ -24,7 +25,9 @@ async function prepare(file: File) {
   if (file.size > 12 * 1024 * 1024 || !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
     throw new Error("Выберите JPEG, PNG или WebP до 12 МБ.");
   }
-  const bitmap = await createImageBitmap(file);
+  const bitmap = await createImageBitmap(file).catch(() => {
+    throw new Error("Не удалось открыть изображение. Выберите другой файл.");
+  });
   try {
     // Let the server encode the original once whenever it fits the upload budget.
     if (file.size <= 1_050_000 && bitmap.width * bitmap.height <= 8_000_000) {
@@ -51,6 +54,7 @@ async function prepare(file: File) {
 
 function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) => void }) {
   const { save } = useEvents();
+  const check = useEditorValidation();
   const [id] = useState(() => item?.id ?? crypto.randomUUID());
   const [photo, setPhoto] = useState<{ data: string; type: string } | null | "">(null);
   const [busy, setBusy] = useState(false);
@@ -65,8 +69,20 @@ function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) =
     const published = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") !== "hide";
     const data: Draft = { id, version: item?.version ?? 0, title: read("title"), description: read("description"),
       date, time: read("time"), place: read("place"), url: read("url"), published, photo: photo ? photo.data : photo };
-    setBusy(true);
     setError("");
+    const now = moscowNow();
+    const past = published && date + data.time <= now.date + now.time;
+    if (!check.valid(event.currentTarget, {
+      title: Array.from(data.title).length < 2 ? "Введите название от двух символов." : undefined,
+      date: !date || date.length !== 10 ? "Выберите дату." :
+        past && date < now.date ? "Нельзя опубликовать прошедшее событие." : undefined,
+      time: !data.time ? "Укажите время начала." :
+        past && date === now.date ? "Выберите время позже " + now.time + " по Москве." : undefined,
+      place: !data.place ? "Выберите место из списка." : undefined,
+      description: Array.from(data.description).length < 3 ? "Добавьте описание от трёх символов." : undefined,
+      url: linkIssue(data.url),
+    })) return;
+    setBusy(true);
     try {
       await save(data);
       close(date.slice(0, 7));
@@ -80,25 +96,25 @@ function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) =
       <ArrowLeft size={18} /> К календарю
     </button>
     <h1 className="text-3xl font-bold tracking-tight">{item ? "Редактирование" : "Новое мероприятие"}</h1>
-    <form className="space-y-4" onSubmit={submit}>
+    <form className="space-y-4" noValidate onSubmit={submit}>
       <fieldset disabled={busy} className={panel + " min-w-0 text-sm font-semibold"}>
-        <label className="block">Название<input name="title" className={field} required minLength={2} maxLength={120}
-          placeholder="Например, День карьеры" defaultValue={item?.title}/></label>
-        <div className="grid min-w-0 grid-cols-2 gap-3">
-          <label className="min-w-0">Дата<input name="date" type="date" className={field} required value={date} onChange={(e) => setDate(e.target.value)} /></label>
-          <label className="min-w-0">Время (МСК)<input name="time" type="time" className={field} required defaultValue={item?.time} /></label>
+        <label className="block">Название<input {...check.field("title")} className={field} required minLength={2} maxLength={120}
+          placeholder="Например, День карьеры" defaultValue={item?.title}/>{check.hint("title")}</label>
+        <div className="grid min-w-0 min-[390px]:grid-cols-[1.15fr_1fr] gap-3">
+          <label className="min-w-0">Дата<input {...check.field("date")} type="date" className={field} required value={date} onChange={(e) => setDate(e.target.value)} />{check.hint("date")}</label>
+          <label className="min-w-0">Время (МСК)<input {...check.field("time")} type="time" className={field} required defaultValue={item?.time}/>{check.hint("time")}</label>
         </div>
         <label className="block">Где пройдёт
-          <select name="place" className={field} required defaultValue={item?.place ?? ""}>
+          <select {...check.field("place")} className={field} required defaultValue={item?.place ?? ""}>
             <option value="" disabled>Выберите место</option>
             {item && !eventPlaces.includes(item.place) && <option value={item.place}>{item.place}</option>}
             {eventPlaces.map(place => <option key={place} value={place}>{place}</option>)}
-          </select>
+          </select>{check.hint("place")}
         </label>
-        <label className="block">Описание<textarea name="description" className={field + " py-3"} required rows={5} minLength={3}
-          placeholder="Что узнают участники и кому будет полезно" maxLength={2500} defaultValue={item?.description} /></label>
-        <label className="block">Ссылка на регистрацию · по желанию<input type="url" pattern="https://.+" name="url" className={field}
-          maxLength={500} placeholder="https://…" defaultValue={item?.url} /></label>
+        <label className="block">Описание<textarea {...check.field("description")} className={field + " py-3"} required rows={5} minLength={3}
+          placeholder="Что узнают участники и кому будет полезно" maxLength={2500} defaultValue={item?.description}/>{check.hint("description")}</label>
+        <label className="block">Ссылка на регистрацию · по желанию<input type="url" pattern="https://.+" {...check.field("url")} className={field}
+          maxLength={500} placeholder="https://…" defaultValue={item?.url}/>{check.hint("url")}</label>
         {photo ? <img alt="Предпросмотр" src={"data:" + photo.type + ";base64," + photo.data} className="max-h-52 w-full rounded-xl object-contain"/> :
           item && photo === null && <Cover item={item}/>}
         <label className="block">Обложка · по желанию

@@ -36,6 +36,7 @@ export function ResultForm({ item, close }: { item: Consultation; close: () => v
     {result === "cancelled" && <label className="block text-sm font-semibold">Причина отмены для студента
       <textarea required maxLength={500} className="mt-2 w-full rounded-xl border border-line p-3 text-base font-normal"
         value={reason} onChange={(e) => setReason(e.target.value)} />
+      {reason && !/\p{L}/u.test(reason) && <span role="alert" className="text-sm font-normal text-red-800">Опишите причину словами.</span>}
     </label>}
     <label className="block text-sm font-semibold">Заметка для сотрудников
       <textarea maxLength={1000} placeholder="Необязательно" value={note} onChange={(e) => setNote(e.target.value)}

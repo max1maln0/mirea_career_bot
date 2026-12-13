@@ -51,7 +51,9 @@ export function ReportFilters({ initial, options, years, apply, close }: {
   const ref = useRef<HTMLDialogElement>(null);
   const [draft, set] = useState(initial);
   const { period, year, month, start, end } = draft;
-  const invalid = period === "custom" && (!start || !end || start > end);
+  const invalid = period === "custom" && (
+    start.length !== 10 || end.length !== 10 || start < "1900-01-01" || end > "9999-12-31" || start > end
+  );
   useEffect(() => {
     const el = ref.current!;
     el.showModal();
@@ -92,11 +94,11 @@ export function ReportFilters({ initial, options, years, apply, close }: {
             </select>
           </label>}
           {period === "custom" && <>
-            <label className="min-w-0">С<input className={field} type="date" required min="1900-01-01" max="9999-12-31"
+            <label className="min-w-0 max-[389px]:col-span-2">С<input className={field} type="date" required min="1900-01-01" max="9999-12-31"
               value={start} onChange={e => set({ ...draft, start: e.target.value })}/></label>
-            <label className="min-w-0">По<input className={field} type="date" required min="1900-01-01" max="9999-12-31"
+            <label className="min-w-0 max-[389px]:col-span-2">По<input className={field} type="date" required min="1900-01-01" max="9999-12-31"
               value={end} onChange={e => set({ ...draft, end: e.target.value })}/></label>
-            {invalid && <p role="alert" className="col-span-2 text-red-800">Проверьте начало и конец периода.</p>}
+            {invalid && <p role="alert" className="col-span-2 text-red-800">{start && end && start > end ? "Дата окончания раньше даты начала." : "Укажите обе даты с 1900 по 9999 год."}</p>}
           </>}
         </div>
         {keys.map(key => <details key={key} className="group border-t border-line">

@@ -1,6 +1,7 @@
 "use client";
 
 import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, Pencil, Plus, RefreshCw } from "lucide-react";
+import { linkIssue, useEditorValidation } from "@/components/editor-validation";
 import { SearchField } from "@/components/search-field";
 import { useEffect, useState, type FormEvent } from "react";
 import { Switcher } from "@/components/switcher";
@@ -13,7 +14,7 @@ type Vacancy = {
   id: string; version: number; title: string; company: string; city: string; kind: keyof typeof kinds;
   mode: keyof typeof modes; salary: string; description: string; url: string; archived: boolean;
 };
-const field = "mt-1 block min-h-12 w-full min-w-0 rounded-xl border border-line bg-canvas px-3 text-base font-normal";
+const field = "aria-invalid:border-red-600 aria-invalid:bg-red-50 mt-1 block min-h-12 w-full min-w-0 rounded-xl border border-line bg-canvas px-3 text-base font-normal";
 const fields = [
   ["title", "Название вакансии", 160, "Стажёр Python"],
   ["company", "Работодатель", 160, "Название компании"],
@@ -23,6 +24,7 @@ const fields = [
 ] as const;
 
 export function VacancyEditor() {
+  const check = useEditorValidation();
   const [items, setItems] = useState<Vacancy[]>([]);
   const [draft, setDraft] = useState<Vacancy>();
   const [archive, setArchive] = useState(false);
@@ -42,7 +44,7 @@ export function VacancyEditor() {
   }, [revision]);
 
   function edit(item?: Vacancy) {
-    setDraft(item); setError(""); setNotice(""); window.scrollTo(0, 0);
+    check.reset(); setDraft(item); setError(""); setNotice(""); window.scrollTo(0, 0);
   }
   async function save(item: Vacancy) {
     if (busy) return;
@@ -59,22 +61,23 @@ export function VacancyEditor() {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!draft) return;
-    if (!draft.title.trim() || !draft.company.trim() || draft.description.trim().length < 3) {
-      setError("Заполните название, работодателя и описание вакансии."); return;
-    }
-    if (draft.url && !/^https:\/\//i.test(draft.url.trim())) {
-      setError("Для отклика укажите полную HTTPS-ссылку."); return;
-    }
+    setError("");
+    if (!check.valid(event.currentTarget, {
+      title: !draft.title.trim() ? "Укажите название вакансии." : undefined,
+      company: !draft.company.trim() ? "Укажите работодателя." : undefined,
+      description: Array.from(draft.description.trim()).length < 3 ? "Добавьте описание от трёх символов." : undefined,
+      url: linkIssue(draft.url),
+    })) return;
     void save(draft);
   }
   if (draft) return <main className="space-y-4">
     <button className="flex min-h-11 items-center gap-2 font-semibold text-brand" disabled={busy} onClick={() => edit()}><ArrowLeft size={18}/>К вакансиям</button>
     <h1 className="text-3xl font-bold tracking-tight">{draft.version ? "Редактирование" : "Новая вакансия"}</h1>
-    <form className={panel} onSubmit={submit}>
+    <form className={panel} noValidate onSubmit={submit}>
       <p className="text-sm text-muted">Черновик доступен только сотрудникам. Обязательны название, работодатель и описание.</p>
       {fields.map(([key,label,max,placeholder]) => <label className="block text-sm font-semibold" key={key}>{label}
-        <input name={key} type={key === "url" ? "url" : "text"} className={field} maxLength={max} placeholder={placeholder}
-          required={key === "company" || key === "title"} value={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.value })}/>
+        <input {...check.field(key)} type={key === "url" ? "url" : "text"} className={field} maxLength={max} placeholder={placeholder}
+          required={key === "company" || key === "title"} value={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.value })}/>{check.hint(key)}
       </label>)}
       <div className="grid grid-cols-2 gap-2">
         {(["kind","mode"] as const).map(key => <label className="min-w-0 text-sm font-semibold" key={key}>{key === "kind" ? "Тип" : "Формат"}
@@ -84,8 +87,8 @@ export function VacancyEditor() {
         </label>)}
       </div>
       <label className="block text-sm font-semibold">Описание
-        <textarea name="description" className={field + " py-3"} rows={6} required minLength={3} maxLength={4000}
-          placeholder="Задачи, требования и условия" value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })}/>
+        <textarea {...check.field("description")} className={field + " py-3"} rows={6} required minLength={3} maxLength={4000}
+          placeholder="Задачи, требования и условия" value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })}/>{check.hint("description")}
       </label>
       {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
       <button className={button} disabled={busy}>{busy ? "Сохраняем…" : "Сохранить черновик"}</button>
