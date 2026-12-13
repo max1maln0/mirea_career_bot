@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ChevronDown } from "lucide-react";
 import { StudentLink } from "@/components/student-link";
 import { ResumeDownload } from "../ui/resume";
 import { useState } from "react";
@@ -170,8 +170,10 @@ export function ConsultationDetail({ id }: { id: string }) {
             </section>
           )}
 
-          <details className={panel}>
-            <summary className="cursor-pointer font-semibold">Мои данные и комментарий</summary>
+          <details className={panel + " group"}>
+            <summary className="flex items-center justify-between gap-2 font-semibold">Мои данные и комментарий
+              <ChevronDown size={18} className="shrink-0 text-muted group-open:rotate-180"/>
+            </summary>
             <div className="space-y-2 text-sm wrap-anywhere">
               <p>{item.fullName}</p>
               <p>{item.email} · {item.phone}</p>

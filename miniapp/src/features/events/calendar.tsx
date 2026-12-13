@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { CalendarDays, Clock3, ChevronLeft, ChevronRight, ArrowUpRight, MapPin } from "lucide-react";
+import { useEffect, useState } from "react";
+import { CalendarDays, Clock3, ChevronDown, ChevronLeft, ChevronRight, ArrowUpRight, MapPin } from "lucide-react";
 import { Switcher } from "@/components/switcher";
 import { StudentLink } from "@/components/student-link";
 import { moscowNow } from "../consultations/model/availability";
@@ -11,15 +11,21 @@ import { useEvents, type CareerEvent } from "./store";
 const label = new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric", timeZone: "UTC" });
 const dateLabel = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", weekday: "short", timeZone: "UTC" });
 
+const monthShort = new Intl.DateTimeFormat("ru-RU", { month: "short", timeZone: "UTC" });
+const dayMonth = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", timeZone: "UTC" });
+const fullDate = new Intl.DateTimeFormat("ru-RU", { dateStyle: "long", timeZone: "UTC" });
+const weekday = new Intl.DateTimeFormat("ru-RU", { weekday: "long", timeZone: "UTC" });
+
+function eventDate(date: string, today: string) {
+  const value = new Date(date);
+  const format = date.slice(0, 4) === today.slice(0, 4) ? dayMonth : fullDate;
+  return format.format(value) + ", " + weekday.format(value);
+}
+
 function Card({ item, edit, feed }: { item: CareerEvent; edit?: (item: CareerEvent) => void; feed?: boolean }) {
   return (
     <article className="overflow-hidden rounded-3xl border border-line bg-surface wrap-anywhere">
-      {feed && !item.hasPhoto ? <div aria-hidden="true" className="relative isolate grid min-h-32 content-between gap-4 overflow-hidden bg-linear-to-br from-[#173765] to-brand p-4 text-white">
-        <span className="text-xs font-semibold tracking-widest">РТУ МИРЭА</span>
-        <span className="text-2xl leading-none font-bold tracking-tight">ЦЕНТР<br/>КАРЬЕРЫ</span>
-        <span className="absolute top-8 -right-14 -z-10 h-24 w-65 -rotate-35 rounded-[100%] border-[15px] border-[#a8d8f9] ring-8 ring-[#5083c5]"/>
-        <span className="absolute top-19 -right-17 -z-10 h-24 w-60 -rotate-35 rounded-[100%] border-[13px] border-[#c1db7a]"/>
-      </div> : <Cover key={item.version} item={item} />}
+      <Cover key={item.version} item={item} />
       <div className="space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-brand-deep">
           {feed ? <Clock3 size={16}/> : <><CalendarDays size={16}/>{dateLabel.format(new Date(item.date))} · </>}{item.time} МСК
@@ -27,8 +33,8 @@ function Card({ item, edit, feed }: { item: CareerEvent; edit?: (item: CareerEve
         </div>
         <h3 className="text-xl leading-tight font-bold tracking-tight">{item.title}</h3>
         <p className="flex items-start gap-1.5 text-sm text-muted"><MapPin size={17} className="shrink-0" />{item.place}</p>
-        <details className="text-sm leading-relaxed">
-          <summary className="flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-brand py-3 font-semibold text-white">О мероприятии <ChevronRight size={16}/></summary>
+        <details className="group border-t border-line text-sm leading-relaxed">
+          <summary className="flex min-h-11 items-center justify-between pt-2 font-semibold text-brand">О мероприятии <ChevronDown className="group-open:rotate-180" size={17}/></summary>
           <p className="mt-1 whitespace-pre-wrap">{item.description}</p>
         </details>
         {item.url && <a href={item.url} target="_blank" rel="noopener noreferrer"
@@ -44,30 +50,34 @@ function Card({ item, edit, feed }: { item: CareerEvent; edit?: (item: CareerEve
 export function Upcoming() {
   const { items, loaded, error, reload } = useEvents();
   const now = moscowNow();
-  const next = items.find((item) => item.published && item.date + item.time >= now.date + now.time);
+  const upcoming = items.filter(item => item.published && item.date + item.time >= now.date + now.time).slice(0, 2);
   return (
-    <section className="space-y-3">
+    <section className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-xl font-semibold tracking-tight">Ближайшие события</h2>
-        <StudentLink className="flex min-h-10 items-center gap-1 text-sm font-semibold text-brand-deep" href="/events">
-          Все <ChevronRight size={17} />
+        <h2 className="text-xl font-semibold">Ближайшие события</h2>
+        <StudentLink className="flex min-h-10 items-center gap-0.5 text-sm font-medium text-brand" href="/events">
+          Все <ChevronRight size={16}/>
         </StudentLink>
       </div>
-      {!loaded ? <EventSkeleton compact/> : error && !next ?
+      {!loaded ? <EventSkeleton compact/> : error && !upcoming.length ?
         <button className="min-h-12 text-sm text-brand" onClick={reload}>{error} Повторить</button> :
-        next ? <StudentLink href="/events" className="flex items-center gap-3 rounded-[1.375rem] border border-line bg-surface p-3">
-        <span className="grid size-19 shrink-0 place-content-center rounded-xl bg-linear-to-br from-brand-deep to-brand text-center text-white">
-          <strong className="text-2xl">{next.date.slice(-2)}</strong>
-          <span className="text-xs uppercase">{new Date(next.date).toLocaleDateString("ru-RU", { month: "short", timeZone: "UTC" })}</span>
-        </span>
-        <span className="grid min-w-0 grow gap-1 wrap-anywhere">
-          <strong className="line-clamp-2 leading-tight">{next.title}</strong>
-          <span className="line-clamp-2 text-[13px] text-muted">{next.time} · {next.place}</span>
-        </span>
-        <ChevronRight size={18} className="shrink-0"/>
-      </StudentLink> :
-        <StudentLink href="/events" className="flex items-center gap-3 rounded-2xl bg-brand-soft p-4 text-sm text-brand-deep">
-          <CalendarDays className="shrink-0" />Здесь появятся ближайшие мероприятия Центра карьеры.
+        upcoming.length ? <ul className="divide-y divide-line rounded-2xl border border-line bg-surface px-4">
+          {upcoming.map(event => <li key={event.id}>
+            <StudentLink href={"/events#event-" + event.id} className="flex items-center gap-3.5 py-4">
+              <time dateTime={event.date} className="grid w-11 shrink-0 justify-items-center text-brand">
+                <strong className="text-[25px] leading-none font-semibold tracking-tight">{Number(event.date.slice(-2))}</strong>
+                <span className="mt-1 text-[13px] leading-none font-medium">{monthShort.format(new Date(event.date)).replace(".", "")}</span>
+              </time>
+              <span className="grid min-w-0 grow gap-1 border-l border-line pl-3.5 wrap-anywhere">
+                <strong className="line-clamp-2 text-[15px] leading-tight font-semibold">{event.title}</strong>
+                <span className="text-[13px] text-muted">{event.time} · {event.place.replace(", ", ",\u00a0")}</span>
+              </span>
+              <ChevronRight size={17} className="shrink-0 text-muted"/>
+            </StudentLink>
+          </li>)}
+        </ul> :
+        <StudentLink href="/events" className="flex items-center gap-3 rounded-2xl bg-surface p-4 text-sm text-muted">
+          <CalendarDays className="shrink-0 text-brand" />Ближайших мероприятий пока нет
         </StudentLink>}
     </section>
   );
@@ -134,6 +144,13 @@ export function Calendar({ edit, initialMonth }: { edit?: (item: CareerEvent) =>
 export function StudentEvents() {
   const [calendar, setCalendar] = useState(false);
   const { items, error, loaded, reload } = useEvents();
+  useEffect(() => {
+    if (!loaded || !location.hash.startsWith("#event-")) return;
+    const target = document.getElementById(location.hash.slice(1));
+    const details = target?.querySelector("details");
+    if (details) details.open = true;
+    target?.scrollIntoView({ block: "nearest" });
+  }, [loaded]);
   const now = moscowNow();
   const upcoming = items.filter(item => item.published && item.date + item.time >= now.date + now.time);
   return <main className="space-y-4">
@@ -143,10 +160,9 @@ export function StudentEvents() {
       {error && <button onClick={reload} className="text-sm text-brand">{error} Повторить</button>}
       {!loaded && <EventSkeleton/>}
       {loaded && !error && !upcoming.length && <p className="rounded-2xl border border-line bg-surface p-4 text-muted">Ближайших мероприятий пока нет.</p>}
-      {upcoming.map((item, i) => <section className="space-y-3" key={item.id}>
-        {upcoming[i - 1]?.date !== item.date && <h2 className="text-xl font-semibold tracking-tight">
-          {new Date(item.date).toLocaleDateString("ru-RU", { day: "numeric", month: "long", timeZone: "UTC",
-            year: item.date.slice(0,4) === now.date.slice(0,4) ? undefined : "numeric" })}, {new Date(item.date).toLocaleDateString("ru-RU", { weekday: "long", timeZone: "UTC" })}
+      {upcoming.map((item, i) => <section id={"event-" + item.id} className="space-y-3" key={item.id}>
+        {upcoming[i - 1]?.date !== item.date && <h2 className="pt-1 text-lg font-semibold first-letter:uppercase">
+          {eventDate(item.date, now.date)}
         </h2>}
         <Card item={item} feed/>
       </section>)}

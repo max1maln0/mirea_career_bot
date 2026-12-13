@@ -8,14 +8,14 @@ import {
 
 const badgeStyles: Record<ConsultationStatus, string> = {
   needs_reply: "bg-attention-soft text-attention",
-  in_review: "bg-brand-soft text-brand-deep",
+  in_review: "bg-[#f0f5ff] text-brand-deep",
   scheduled: "bg-success-soft text-success",
   cancelled: "bg-canvas text-muted",
 };
 
 export function StatusBadge({ status }: { status: ConsultationStatus }) {
   return (
-    <span className={"inline-block rounded-md px-2 py-1 text-xs leading-tight font-semibold " + badgeStyles[status]}>
+    <span className={"inline-flex items-center gap-1.5 rounded-lg px-2 py-1 before:size-1.5 before:rounded-full before:bg-current text-xs leading-tight font-semibold " + badgeStyles[status]}>
       {statusLabels[status]}
     </span>
   );
@@ -27,7 +27,7 @@ export function AppointmentDetails({ appointment }: { appointment: Appointment }
 
   return (
     <>
-      <p className="font-mono text-[clamp(1.9rem,9vw,2.7rem)] leading-none font-semibold tracking-[-0.065em] tabular-nums">
+      <p className="text-[clamp(1.75rem,8vw,2.25rem)] leading-none font-semibold tracking-tight tabular-nums">
         {appointment.from}<span className="mx-0.5">–</span>{appointment.to}
       </p>
       <dl className="grid grid-cols-2 gap-2 border-t border-line pt-4 text-sm">
@@ -77,7 +77,7 @@ export function ConsultationList({ consultations }: { consultations: Consultatio
           <li key={consultation.id}>
             <StudentLink href={consultationHref(consultation.id)} className="flex items-start gap-3 rounded-[1.375rem] p-3.5 hover:bg-canvas/60">
               {date && (
-                <div className="flex min-h-13 w-12 shrink-0 flex-col items-center justify-center rounded-xl bg-canvas text-sm text-muted">
+                <div className="flex min-h-13 w-12 shrink-0 flex-col items-center justify-center rounded-xl bg-brand-soft text-sm text-brand-deep">
                   <strong className="text-lg leading-tight text-ink">{date.day}</strong>
                   <span>{date.month}</span>
                 </div>

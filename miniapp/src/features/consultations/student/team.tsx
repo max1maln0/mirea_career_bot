@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import Image from "next/image";
 
 const experience = [
@@ -9,19 +10,19 @@ const experience = [
 
 export function Team() {
   return (
-    <section aria-labelledby="expert-heading" className="space-y-4">
+    <section aria-labelledby="expert-heading" className="space-y-3">
       <h2 id="expert-heading" className="text-xl leading-tight font-semibold tracking-tight">
-        Кто проводит консультации
+        Твой консультант
       </h2>
-      <details className="overflow-hidden rounded-[1.375rem] border border-line bg-surface">
-        <summary className="flex cursor-pointer items-center gap-3 p-3">
+      <details className="group overflow-hidden rounded-[1.375rem] border border-line bg-surface">
+        <summary className="flex cursor-pointer items-center gap-3.5 p-3.5">
           <Image unoptimized src="/team/galkinamu.webp" width={100} height={130} alt=""
-            className="h-20 w-17 shrink-0 rounded-xl bg-brand-soft object-cover object-top"/>
-          <span className="grid gap-1">
-            <strong className="leading-snug">Марина Юрьевна Галкина</strong>
+            className="size-15 shrink-0 rounded-full bg-brand-soft object-cover object-top"/>
+          <span className="grid grow gap-1">
+            <strong className="text-[15px] leading-snug font-semibold">Марина Юрьевна Галкина</strong>
             <span className="text-[13px] text-muted">Директор Центра карьеры</span>
-            <span className="text-sm font-semibold text-brand">Об эксперте</span>
           </span>
+          <ChevronDown size={18} className="shrink-0 text-muted group-open:rotate-180"/>
         </summary>
         <div className="space-y-3 border-t border-line p-4 text-sm leading-relaxed">
           <p>Марина Юрьевна 20 лет работает в сфере подбора и развития персонала. Она знает, на что работодатели обращают внимание в резюме и на собеседовании.</p>

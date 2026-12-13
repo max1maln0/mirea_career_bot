@@ -8,9 +8,14 @@ import { StudentFields } from "../request/form";
 import { readRequest, validateStudent, type Errors } from "../request/validation";
 
 const box = "divide-y divide-line rounded-[1.375rem] border border-line bg-surface px-4";
-const row = "flex min-h-14 w-full items-center gap-3 text-left text-[15px] [&>svg]:size-5 [&>svg]:shrink-0 [&>svg]:text-brand [&>svg:last-child]:ml-auto";
+const row = "flex min-h-14 w-full items-center gap-3 text-left text-[15px] [&>svg]:size-5 [&>svg]:shrink-0 [&>svg]:text-brand [&>svg:last-child]:ml-auto [&>svg:last-child]:size-4 [&>svg:last-child]:text-muted";
 const primary = "min-h-12 w-full rounded-2xl bg-brand px-3 font-semibold text-white disabled:opacity-60";
 const privacy = "https://www.mirea.ru/docs/256610/";
+
+export function StudentInitials({ name }: { name: string }) {
+  const initials = name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join("");
+  return initials ? initials.toUpperCase() : <UserRound size={20}/>;
+}
 
 export function ProfileScreen() {
   const { profile, consultations, saveProfile, busy, firstName, channels, demo } = useStudentConsultations();
@@ -82,12 +87,11 @@ export function ProfileScreen() {
   </main>;
 
   return <main className="space-y-4">
-    <div className="flex items-center justify-between"><h1 className="text-3xl font-bold tracking-tight">Профиль</h1>
-      <StudentLink href="/" className="flex min-h-10 items-center gap-1 text-sm font-semibold text-brand">На главную<ArrowUpRight size={17}/></StudentLink></div>
+    <h1 className="text-3xl font-bold tracking-tight">Профиль</h1>
     {notice && <p role="status" className="rounded-xl bg-success-soft p-3 text-sm text-success">{notice}</p>}
-    <section className="flex items-center gap-3 rounded-[1.375rem] border border-line bg-surface p-4">
-      <span className="grid size-14 shrink-0 place-items-center rounded-full bg-brand text-xl font-semibold text-white">
-        {name ? name.split(/ +/).slice(0,2).map(s => Array.from(s)[0]).join("").toUpperCase() : <UserRound/>}
+    <section className="flex items-center gap-4 py-1">
+      <span className="grid size-14 shrink-0 place-items-center rounded-full bg-[#dfe9ff] text-xl font-semibold text-brand-deep">
+        <StudentInitials name={name}/>
       </span>
       <div className="min-w-0 space-y-1 wrap-anywhere">
         <h2 className="text-xl font-semibold tracking-tight">{name || "Студент РТУ МИРЭА"}</h2>

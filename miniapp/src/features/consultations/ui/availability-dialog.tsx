@@ -102,8 +102,8 @@ export function AvailabilityDialog({ initial, existing, onSave, onClose }: Avail
                     aria-current={value === today ? "date" : undefined}
                     aria-label={longDate.format(new Date(value + "T00:00:00Z"))}
                     onClick={() => { setDate(value); setError(undefined); }}
-                    className={"grid min-h-10 place-items-center rounded-xl text-sm font-semibold disabled:opacity-35 " +
-                      (selected ? "bg-brand text-white" : "hover:bg-brand-soft")}>
+                    className={"grid min-h-10 place-items-center rounded-xl text-sm font-semibold disabled:text-muted disabled:opacity-40 " +
+                      (selected ? "bg-brand text-white" : "enabled:bg-brand-soft enabled:text-brand-deep enabled:hover:bg-blue-100")}>
                     {day}
                   </button>
                 );

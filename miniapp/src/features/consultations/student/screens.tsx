@@ -2,10 +2,10 @@
 
 import { Activity, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { GraduationCap, UserRound } from "lucide-react";
+import { UniversityCrest } from "@/components/opening-screen";
 import { StudentLink } from "@/components/student-link";
 import { useStudentConsultations } from "../model/provider";
-import { ProfileScreen } from "./profile";
+import { ProfileScreen, StudentInitials } from "./profile";
 import { VacancyPlaceholder } from "@/features/vacancies/placeholder";
 import { StudentEvents } from "@/features/events/calendar";
 import { RequestForm } from "../request/form";
@@ -27,7 +27,6 @@ export function StudentScreens() {
   const path = usePathname();
   const { firstName, profile, demo, consultations } = useStudentConsultations();
   const name = profile.data?.fullName || consultations[0]?.fullName || firstName;
-  const initials = name?.trim().split(/ +/).slice(0, 2).map(part => Array.from(part)[0]).join("").toUpperCase();
   const editing = path === "/request";
   const [keepDraft, setKeepDraft] = useState(editing);
   const [formKey, setFormKey] = useState(0);
@@ -40,15 +39,17 @@ export function StudentScreens() {
   return (
     <>
       {!editing && !path.startsWith("/consultations/") && (
-        <header className="mb-4 flex items-center justify-between gap-2">
-          <StudentLink href="/" className="flex items-center gap-2 text-sm font-semibold text-brand-deep">
-            <GraduationCap size={25}/>Карьера РТУ МИРЭА
+        <header className="mb-6 flex items-center justify-between gap-3">
+          <StudentLink href="/" className="flex items-center gap-2.5">
+            <UniversityCrest className="h-auto w-9 rounded-md mix-blend-multiply" />
+            <span className="text-[16px] leading-tight font-semibold tracking-tight">Центр карьеры
+              <span className="mt-0.5 block text-[12px] font-medium tracking-wide text-muted">РТУ МИРЭА{demo && " · Тест"}</span>
+            </span>
           </StudentLink>
-          {demo && <span className="ml-auto rounded-lg bg-attention-soft px-2 py-1 text-xs text-attention">Тест</span>}
-          <StudentLink href="/profile" aria-label="Профиль студента" aria-current={path === "/profile" ? "page" : undefined}
-            className="grid size-10 shrink-0 place-items-center rounded-full bg-brand text-sm font-semibold text-white aria-[current=page]:ring-3 aria-[current=page]:ring-blue-200">
-            {initials || <UserRound size={19}/>}
-          </StudentLink>
+          {path !== "/profile" && <StudentLink href="/profile" aria-label="Профиль студента"
+            className="grid size-11 shrink-0 place-items-center rounded-full bg-[#dfe9ff] text-[15px] font-semibold text-brand-deep">
+            <StudentInitials name={name}/>
+          </StudentLink>}
         </header>
       )}
       {path === "/" && <HomeScreen />}

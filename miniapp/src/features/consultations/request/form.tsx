@@ -14,7 +14,7 @@ import { courses, directions, institutes, topics } from "./options";
 import { office } from "@contracts/options.json";
 import { normalizePhone, readRequest, validateRequest, type Errors } from "./validation";
 
-const inputClass = "aria-invalid:border-red-600 aria-invalid:bg-red-50 min-h-12 min-w-0 w-full rounded-xl border border-line bg-canvas px-3 text-base text-ink placeholder:text-muted";
+const inputClass = "aria-invalid:border-red-600 aria-invalid:bg-red-50 min-h-12 min-w-0 w-full rounded-xl border border-[#d7dfeb] bg-[#fafbfd] px-3 text-base text-ink placeholder:text-muted";
 const primaryButton = "flex min-h-14 w-full items-center justify-center rounded-2xl bg-brand px-4 font-semibold text-white hover:bg-brand-deep";
 function Field({ label, children, name, error }: {
   label: string; children: ReactNode; name: string; error?: string;
@@ -115,7 +115,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
   }
 
   return (
-    <main className="space-y-5">
+    <main className="space-y-4">
       <div className="flex items-center justify-between text-sm font-semibold text-brand-deep">
         {review ? (
           <button type="button" disabled={busy} onClick={() => setReview(undefined)} className="inline-flex min-h-10 items-center gap-2">
@@ -135,9 +135,9 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
 
       <header>
         <h1 className="text-4xl font-bold tracking-[-0.045em]">{review ? "Проверь заявку" : "Новая заявка"}</h1>
-        <p className="mt-2 leading-relaxed text-muted">
-          {review ? "Проверь контакты и удобное время перед отправкой." : "Расскажи, с чем нужна помощь, и предложи время для встречи."}
-        </p>
+        {!review && <p className="mt-2 text-[15px] leading-relaxed text-muted">
+          Выбери тему и предложи время минимум в два разных рабочих дня.
+        </p>}
       </header>
 
       {demo && <p className="rounded-xl bg-attention-soft p-3 text-sm text-attention">Тестовый режим. Используй вымышленные данные. Заявку увидит сотрудник тестового стенда.</p>}
@@ -201,9 +201,9 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
           </div>
         </fieldset>
         {review && (
-          <div className="space-y-4 wrap-anywhere">
+          <div className="space-y-3 wrap-anywhere">
             <Section title={review.topic}>
-              <p className="font-semibold text-brand-deep">{formatLabels[review.format]} · Время московское</p>
+              <p className="text-sm font-medium text-brand-deep">{formatLabels[review.format]} · Время московское</p>
               {review.format !== "online" && <p className="text-sm">Очно · {office}</p>}
               <ul className="grid gap-2">
                 {intervals.map((slot) => <li key={slot.date + slot.from} className="rounded-xl bg-brand-soft p-3 font-semibold">{intervalLabel(slot)}</li>)}
@@ -212,7 +212,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
               {review.comment && <p className="whitespace-pre-wrap">{review.comment}</p>}
             </Section>
             <Section title="Данные студента">
-              <div className="space-y-1">
+              <div className="space-y-1 text-[15px]">
                 <p className="font-semibold">{review.fullName}</p>
                 <p>{review.email}</p><p>{review.phone}</p>
                 <p>{review.institute} · {review.course} · {review.group}</p>
@@ -221,7 +221,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
             </Section>
             <button type="button" disabled={busy} className="min-h-11 w-full rounded-xl border border-line bg-surface font-semibold text-brand"
               onClick={() => { setReview(undefined); window.scrollTo(0, 0); }}>Исправить данные</button>
-            <p className="text-sm text-muted">Встреча появится в расписании после согласования с консультантом.</p>
+            <p className="text-sm text-muted">Встречу подтвердит консультант.</p>
           </div>
         )}
         <button type="submit" disabled={busy} className={primaryButton}>
@@ -243,7 +243,7 @@ export function StudentFields({ defaults, errors, prefix = "" }: {
   return (
     <Section title="Данные студента">
       <Field name={prefix + "fullName"} error={errors.fullName} label="ФИО">
-        <input className={inputClass} {...field("fullName")} autoComplete="name" placeholder="Фамилия Имя Отчество" maxLength={150} required />
+        <input className={inputClass} {...field("fullName")} autoComplete="name" placeholder="Иванов Иван Иванович" maxLength={150} required />
       </Field>
       <Field name={prefix + "email"} error={errors.email} label="Электронная почта">
         <input className={inputClass} {...field("email")} type="email" autoComplete="email" placeholder="name@edu.mirea.ru" maxLength={254} required />
@@ -262,10 +262,10 @@ export function StudentFields({ defaults, errors, prefix = "" }: {
           <Options placeholder="Выбери институт" values={institutes} />
         </select>
       </Field>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-[1fr_1.1fr] gap-3">
         <Field name={prefix + "course"} error={errors.course} label="Курс">
           <select className={inputClass} {...field("course")} required>
-            <Options placeholder="Выбери курс" values={courses} />
+            <Options placeholder="Курс" values={courses} />
           </select>
         </Field>
         <Field name={prefix + "group"} error={errors.group} label="Группа">
