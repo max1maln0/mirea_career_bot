@@ -10,6 +10,7 @@ from .models import Change, Request
 from .views import cancelled_slot, public, summary
 from .workflow import transition
 from .reminders import notify_change
+from .schedule import check_open, upcoming
 
 
 class ConsultationRepository:
@@ -53,6 +54,9 @@ class ConsultationRepository:
                 CREATE TABLE IF NOT EXISTS student_profiles (
                     owner INTEGER PRIMARY KEY, payload TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS closures (
+                    day TEXT PRIMARY KEY, version TEXT NOT NULL, periods TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS recent_requests (
                     owner INTEGER NOT NULL, created INTEGER NOT NULL
                 );
@@ -80,7 +84,12 @@ class ConsultationRepository:
             rows = db.execute("""SELECT payload FROM consultations
                                  WHERE json_extract(payload, '$.outcome') IS NULL
                                  ORDER BY rowid DESC""").fetchall()
-        return {"items": [summary(json.loads(raw)) for (raw,) in rows], "revision": revision}
+            closures = upcoming(db)
+        return {"items": [summary(json.loads(raw)) for (raw,) in rows], "revision": revision, "closures": closures}
+
+    def closures(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            return upcoming(db)
 
     def staff_detail(self, key: str):
         with closing(sqlite3.connect(self.path)) as db:
@@ -112,6 +121,7 @@ class ConsultationRepository:
                 if {k: v for k, v in previous.items() if k not in ("_consent", "_submittedAt")} == item:
                     return public(previous)
                 raise Problem(409, "Заявка уже существует. Проверьте список консультаций.")
+            check_open(db, item["intervals"])
             now = int(time.time())
             item["_submittedAt"] = now
             item["_consent"] = {"version": "pilot-v2", "acceptedAt": now}
@@ -137,6 +147,10 @@ class ConsultationRepository:
             previous = item
             day = change.appointment.date if change.appointment else item.get("proposal", {}).get("date")
             item = transition(item, change, user, staff, self._others(db, key, day))
+            if change.action == "times":
+                check_open(db, item.get("rescheduleOptions", item["intervals"]))
+            elif change.action in ("confirm", "offer", "accept"):
+                check_open(db, [item["proposal" if change.action == "offer" else "meeting"]])
             if item["version"] != previous["version"]:
                 notify_change(db, previous, item, change.action, staff, self.channels, self.consultant)
             db.execute("UPDATE consultations SET payload=? WHERE id=?", (json.dumps(item), key))

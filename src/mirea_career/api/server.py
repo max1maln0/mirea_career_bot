@@ -18,6 +18,7 @@ from mirea_career.cabinet import Cabinet, ProfileEdit, Vacancy
 from mirea_career.consultations.errors import Problem
 from mirea_career.consultations.models import Change, Request
 from mirea_career.consultations.repository import ConsultationRepository
+from mirea_career.consultations.schedule import ScheduleEdit, update_schedule
 from mirea_career.consultations.resume import MAX_BODY, decode_resume
 from mirea_career.consultations.validation import MESSAGES
 from mirea_career.notifications import enable_notifications
@@ -141,6 +142,11 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                     return web.json_response(await asyncio.to_thread(cabinet.vacancies))
                 vacancy = Vacancy.model_validate(await read_json(req))
                 return web.json_response(await asyncio.to_thread(cabinet.save_vacancy, vacancy))
+            if req.path == "/schedule":
+                if not staff:
+                    raise Problem(403, "Управление расписанием доступно только сотрудникам.")
+                edit = ScheduleEdit.model_validate(await read_json(req))
+                return web.json_response(await asyncio.to_thread(update_schedule, store.path, edit))
             if req.path == "/profile":
                 if staff:
                     raise Problem(403, "Доступ только для студентов.")
@@ -208,6 +214,7 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                 else:
                     result["items"] = await asyncio.to_thread(store.list, user, False)
                     result["profile"] = await asyncio.to_thread(cabinet.profile, user)
+                    result["closures"] = await asyncio.to_thread(store.closures)
             else:
                 if req.path == "/events":
                     if not staff:
@@ -233,6 +240,8 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
         except Problem as exc:
             return web.json_response({"error": str(exc)}, status=exc.status)
         except ValidationError as exc:
+            if req.path == "/schedule":
+                return web.json_response({"error": "Выберите рабочую дату и непересекающиеся интервалы."}, status=422)
             errors = {}
             for issue in exc.errors(include_input=False):
                 location = issue["loc"]
@@ -258,6 +267,7 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
     app.router.add_post("/resume", handle)
     app.router.add_get("/resume", handle, allow_head=False)
     app.router.add_post("/profile", handle)
+    app.router.add_post("/schedule", handle)
     app.router.add_get("/vacancies", handle, allow_head=False)
     app.router.add_post("/vacancies", handle)
     app.router.add_post("/archive", handle)
