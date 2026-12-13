@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Download, SlidersHorizontal, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, SlidersHorizontal, X } from "lucide-react";
 import { SearchField } from "@/components/search-field";
 import { useEffect, useState } from "react";
 import { resource } from "../api/client";
@@ -13,11 +13,19 @@ type Preview = {
   revision: string; years: number[]; options: Options; counts: Record<string, number>;
   items: { id: string; day: string | null; status: string; fullName: string; topic: string; group: string }[];
 };
-const metrics = { total: "Заявок", conducted: "Проведено", waiting: "Ожидают решения", cancelled: "Отменено" };
-const more = { scheduled: "Назначено", pending: "Итог не указан", no_show: "Неявки" };
+const statuses = {
+  waiting: "Ожидают решения", scheduled: "Назначено", pending: "Итог не указан",
+  conducted: "Проведено", no_show: "Неявки", cancelled: "Отменено",
+};
+
+const plural = new Intl.PluralRules("ru");
+function meetings(n: number) {
+  const ending = plural.select(n);
+  return ending === "one" ? "встреча проведена" : ending === "few" ? "встречи проведены" : "встреч проведено";
+}
 
 function quantity(n: number) {
-  const ending = new Intl.PluralRules("ru").select(n);
+  const ending = plural.select(n);
   return n + (ending === "one" ? " заявка" : ending === "few" ? " заявки" : " заявок");
 }
 
@@ -26,6 +34,7 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
   const [filters, setFilters] = useState(defaults);
   const [query, setQuery] = useState("");
   const [dialog, setDialog] = useState(false);
+  const [includeRegistry, setIncludeRegistry] = useState(false);
   const [pending, setPending] = useState(false);
   const [sent, setSent] = useState("");
   const [error, setError] = useState("");
@@ -63,12 +72,12 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
     setPending(true); setError(""); setSent("");
     try {
       const response = await resource("/api/archive", { mode: telegram ? "telegram" : "download",
-        filters: JSON.parse(params), revision: report.revision });
+        filters: JSON.parse(params), revision: report.revision, includeRegistry });
       if (telegram) { setSent(request); return; }
       const url = URL.createObjectURL(await response.blob());
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = "ЦК РТУ МИРЭА — " + periodLabel(filters) + ".xlsx";
+      anchor.download = (includeRegistry ? "Реестр и статистика" : "Статистика") + " — " + periodLabel(filters) + ".xlsx";
       document.body.append(anchor);
       anchor.click(); anchor.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -79,7 +88,7 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
   }
 
   function reset() {
-    setFilters(defaults()); setQuery(""); setError(""); setLimit(30); setSent("");
+    setFilters(defaults()); setIncludeRegistry(false); setQuery(""); setError(""); setLimit(30); setSent("");
   }
 
   return <main className="space-y-4">
@@ -107,24 +116,44 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
     {problem ? <section role="alert" className={panel}><p>{problem}</p>
       <button className={button} onClick={() => setRetry(n => n + 1)}>Обновить список</button></section> :
     <section className={panel} aria-busy={!report}>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
-        {Object.entries(metrics).map(([key, label]) => <div key={key} className="flex flex-col-reverse border-l-2 border-brand-soft pl-3 first:border-brand">
-          <dt className="text-xs text-muted">{label}</dt>
-          <dd className="text-[26px] font-semibold tracking-tight tabular-nums text-ink">{report?.counts[key] ?? "–"}</dd>
-        </div>)}
-      </dl>
-      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
-        {Object.entries(more).map(([key, label]) => <span key={key}>{label} · {report?.counts[key] ?? "–"}</span>)}
-      </div>
+      <details className="group border-b border-line pb-3">
+        <summary className="flex min-h-11 items-center gap-3">
+          <span className="grow">
+            <strong className="block text-lg">Сводка</strong>
+            <span className="text-sm text-muted">{report
+              ? quantity(report.counts.total) + " · " + report.counts.conducted + " " + meetings(report.counts.conducted)
+              : "Обновляем…"}</span>
+          </span>
+          <ChevronDown className="text-muted group-open:rotate-180" size={18}/>
+        </summary>
+        <dl className="mt-3 divide-y divide-line">
+          {Object.entries(statuses).map(([key, label]) => <div key={key} className="flex justify-between gap-2 py-2 text-sm">
+            <dt>{label}</dt><dd className="font-semibold tabular-nums">{report?.counts[key] ?? "–"}</dd>
+          </div>)}
+        </dl>
+      </details>
+      <label className="flex min-h-11 cursor-pointer items-start gap-3">
+        <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-brand" disabled={pending}
+          checked={includeRegistry} onChange={event => {
+            setIncludeRegistry(event.target.checked); setSent(""); setError("");
+          }}/>
+        <span className="grid gap-1">
+          <span className="text-[15px] font-medium">Добавить реестр заявок</span>
+          <span className="text-[13px] leading-snug text-muted">{includeRegistry
+            ? "В файле будут ФИО, контакты и комментарии студентов."
+            : "Только статистика по институтам, темам и месяцам."}</span>
+        </span>
+      </label>
       <button className={button + " flex items-center justify-center gap-2 disabled:opacity-50"}
         disabled={pending || !report?.items.length} onClick={() => download()}>
-        <Download size={18}/>{pending ? "Готовим файл…" : report ? "Скачать Excel · " + quantity(report.items.length) : "Обновляем…"}
+        <Download size={18}/>{pending ? "Готовим файл…" : report ? "Скачать Excel · " + (includeRegistry ? "5 листов" : "4 листа") : "Обновляем…"}
       </button>
       {channels.includes("telegram") && !!report?.items.length && <button disabled={pending} onClick={() => download(true)}
         className="min-h-11 w-full rounded-xl border border-line font-semibold text-brand-deep">Получить Excel в чате с ботом</button>}
       {sent === request && <p role="status" className="text-sm text-success">Файл отправлен в личный чат с ботом.</p>}
       {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
     </section>}
+    {report && !!report.items.length && <h2 className="text-lg font-semibold">Заявки · {report.items.length}</h2>}
     {report && !report.items.length && <div className="text-center text-muted"><p>Заявок не найдено</p>
       {(active > 0 || query) && <button onClick={reset} className="min-h-11 text-brand">Сбросить фильтры и поиск</button>}</div>}
     <ul className="request-list divide-y divide-line rounded-2xl border border-line bg-surface px-4 empty:hidden">{report?.items.slice(0, limit).map(item => <li key={item.id}>

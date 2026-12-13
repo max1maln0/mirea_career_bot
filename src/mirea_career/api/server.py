@@ -165,22 +165,24 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                 selection = await asyncio.to_thread(Report, store.path, export.filters, export.revision)
                 if export.mode == "preview":
                     return web.json_response(selection.preview())
-                report = await asyncio.to_thread(registry, selection)
+                report = await asyncio.to_thread(registry, selection, include_registry=export.includeRegistry)
                 if export.filters.start:
                     period = f"{export.filters.start}_{export.filters.end}"
                 else:
                     period = "unknown" if export.filters.undated else "all"
+                scope = "registry" if export.includeRegistry else "statistics"
+                filename = f"consultations-{scope}-{period}.xlsx"
                 if export.mode == "telegram":
                     # Only the authenticated staff member can request their own private copy.
                     try:
                         async with Bot(token=token) as bot:
-                            document = BufferedInputFile(report, filename=f"consultations-{period}.xlsx")
+                            document = BufferedInputFile(report, filename=filename)
                             await bot.send_document(user, document, protect_content=True, request_timeout=20)
                     except (TelegramAPIError, TimeoutError) as exc:
                         raise Problem(502, "Не удалось отправить файл. Попробуйте скачать его напрямую.") from exc
                     return web.json_response({"sent": True})
                 return web.Response(body=report, content_type=MIME, headers={
-                    "Content-Disposition": f'attachment; filename="consultations-{period}.xlsx"'
+                    "Content-Disposition": f'attachment; filename="{filename}"'
                 })
             if req.path == "/events" and req.method == "GET":
                 if key:

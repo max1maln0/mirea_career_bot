@@ -9,91 +9,121 @@ from xlsxwriter import Workbook
 from .reporting import CHOICES, FORMATS, STATES, Report, counts
 
 MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-NAVY, BLUE, INK, PALE = "#15345B", "#22588F", "#183654", "#EDF4FB"
+# Each printed registry panel starts with the applicant and submission time.
 DETAILS = [
-    ("Дата подачи (МСК)", 21), ("Статус", 24), ("ФИО студента", 35), ("Институт", 15), ("Группа", 18),
-    ("Курс", 21), ("Направление подготовки", 40), ("Тема обращения", 33), ("Телефон", 20),
-    ("Электронная почта", 34), ("Желаемый формат", 17), ("Предложенные интервалы (МСК)", 35),
-    ("Комментарий студента", 44), ("Дата встречи", 17), ("Начало (МСК)", 15), ("Окончание (МСК)", 16),
-    ("Формат встречи", 17), ("Причина отмены", 38), ("Номер заявки", 40),
+    ("ФИО студента", 37), ("Дата подачи (МСК)", 23), ("Статус", 26), ("Институт", 16),
+    ("Группа", 18), ("Курс", 17), ("Направление подготовки", 40), ("Тема обращения", 37),
+    ("Телефон", 21), ("Электронная почта", 35), ("Желаемый формат", 19),
+    ("Предложенные интервалы (МСК)", 33), ("Комментарий студента", 57),
+    ("Дата встречи", 18), ("Начало (МСК)", 16), ("Окончание (МСК)", 18), ("Формат встречи", 19),
+    ("Причина отмены", 45), ("Номер заявки", 43),
 ]
 METRICS = [("total", "Всего заявок"), ("waiting", "Ожидают решения"), ("scheduled", "Назначено"),
-           ("pending", "Без итога"), ("conducted", "Проведено"), ("no_show", "Неявки"), ("cancelled", "Отменено")]
+           ("pending", "Итог не указан"), ("conducted", "Проведено"), ("no_show", "Неявки"), ("cancelled", "Отменено")]
 
 
 def height(text, width):
     lines = sum(max(1, len(wrap(line, width=max(5, int(width * .84))))) for line in str(text).splitlines())
-    return min(405, max(28, 16 * lines + 8))
+    return min(405, max(22, 15 * lines + 6))
 
 
 class Layout:
-    def __init__(self, book, report):
-        self.book, self.report = book, report
-        self.title = self.style(NAVY, "white", 15, True)
-        self.brand = self.style(PALE, BLUE, 10, True)
-        self.heading = self.style(BLUE, "white", 10, True)
-        self.caption = self.style("white", INK, 10)
-        self.total = self.style(NAVY, "white", 11, True, align="center")
-        self.cells = [{key: self.style(bg, INK, 10, align=align, num_format=fmt)
-                       for key, align, fmt in [("text", "left", "General"), ("count", "center", "#,##0"),
-                                               ("date", "center", "dd.mm.yyyy"), ("time", "center", "hh:mm"),
-                                               ("stamp", "center", "dd.mm.yyyy hh:mm")]}
-                      for bg in ("#F2F6FB", "white")]
+    def __init__(self, book, report, include_registry):
+        self.book, self.report, self.include_registry = book, report, include_registry
+        self.title = self.style(font_size=14, bold=True, align="center")
+        self.unit = self.style(bold=True, align="center")
+        self.caption = self.style()
+        self.period = self.style(align="center")
+        self.heading = self.style(border=1, bold=True, align="center")
+        self.label = self.style(border=1, indent=1)
+        self.total_label = self.style(border=1, bold=True, indent=1)
+        self.total = self.style(border=1, bold=True, align="center", num_format="#,##0")
+        self.number = self.style(border=1, align="center", num_format="#,##0")
+        self.temporal = {key: self.style(border=1, align="center", num_format=fmt) for key, fmt in
+                         [("date", "dd.mm.yyyy"), ("time", "hh:mm"), ("stamp", "dd.mm.yyyy hh:mm"),
+                          ("month", "mm.yyyy")]}
 
-    def style(self, bg, fg, size, bold=False, **props):
-        return self.book.add_format(dict(font_name="Calibri", font_size=size, bold=bold, bg_color=bg,
-                                         font_color=fg, valign="vcenter", text_wrap=True, **props))
+    def style(self, **props):
+        return self.book.add_format({"font_name": "Arial", "font_size": 10, "font_color": "#000000",
+                                     "valign": "vcenter", "text_wrap": True, **props})
 
     def sheet(self, name, title, widths):
         sheet = self.book.add_worksheet(name)
         sheet.hide_gridlines(2)
-        sheet.set_tab_color(NAVY if name == "Сводка" else BLUE)
+        sheet.print_black_and_white()
+        sheet.center_horizontally()
         sheet.set_paper(8 if name == "Заявки" else 9)
         if name != "Сводка":
             sheet.set_landscape()
-        sheet.set_margins(.35, .35, .45, .55)
-        sheet.fit_to_pages(1, 1 if name == "Сводка" else 0)
-        sheet.set_footer("&LРТУ МИРЭА   /   Центр карьеры&C&A&RСтр. &P из &N")
+        sheet.set_margins(.42, .42, .55, .6)
+        if name == "Заявки":
+            # A single page across 19 columns made a normal printout illegible.
+            sheet.repeat_columns(0, 1)
+            sheet.set_v_pagebreaks([8, 13])
+            sheet.set_print_scale(80)
+            sheet.print_across()
+        else:
+            sheet.fit_to_pages(1, 1 if name == "Сводка" else 0)
+        sheet.set_footer("&LЦентр карьеры РТУ МИРЭА&C&A&RСтр. &P из &N")
         for col, width in enumerate(widths):
             sheet.set_column(col, col, width)
-        last = min(len(widths) - 1, 5)
-        stamp = self.report.now.strftime("%d.%m.%Y, %H:%M МСК")
-        for i, (value, style, h) in enumerate([
-            ("РТУ МИРЭА    /    ЦЕНТР КАРЬЕРЫ", self.brand, 24),
-            (title, self.title, 38),
-            (self.report.filters.period + "     •     " + stamp, self.caption, 26),
-        ]):
-            sheet.merge_range(i, 0, i, last, value, style)
-            sheet.set_row(i, h)
+        stamp = self.report.now.strftime("%d.%m.%Y в %H:%M МСК")
+        sheet.merge_range(0, 0, 0, len(widths) - 1 if name != "Заявки" else 1,
+                          "Центр карьеры РТУ МИРЭА", self.unit)
+        sheet.set_row(0, 21)
+        last = 1 if name == "Заявки" else len(widths) - 1
+        sheet.merge_range(1, 0, 1, last, title, self.title)
+        sheet.set_row(1, 30)
+        period = self.report.filters.period.replace(" · ", "  —  ")
+        if name == "Заявки":
+            for start, end, label in [(2, 7, "Сведения об обучении и обращении"),
+                                      (8, 12, "Контакты и пожелания студента"),
+                                      (13, 18, "Сведения о встрече")]:
+                sheet.merge_range(0, start, 0, end, "Для служебного использования", self.period)
+                sheet.merge_range(1, start, 1, end, label, self.unit)
+                sheet.merge_range(2, start, 2, end, "Сформировано " + stamp, self.period)
+        else:
+            period += "     |     Сформировано " + stamp
+        sheet.merge_range(2, 0, 2, last, period, self.period)
+        sheet.set_row(2, 28)
         return sheet
 
     def summary(self):
-        sheet = self.sheet("Сводка", "Отчёт о карьерных консультациях", [20, 17, 14, 16, 15, 16])
+        sheet = self.sheet("Сводка", "Отчёт о карьерных консультациях", [21, 17, 15, 15, 14, 14])
         filters = self.report.filters
         values = counts(self.report.rows)
-        sheet.merge_range("A4:F4", "Распределение заявок по статусам", self.heading)
+        sheet.merge_range("A4:D4", "Статус заявки", self.heading)
+        sheet.merge_range("E4:F4", "Количество заявок", self.heading)
         sheet.set_row(3, 26)
-        for i, (key, label) in enumerate([("total", "Всего заявок"), *STATES.items()], 4):
-            style = self.cells[i % 2]
-            sheet.merge_range(i, 0, i, 3, label, self.brand if i == 4 else style["text"])
-            sheet.merge_range(i, 4, i, 5, values[key], self.total if i == 4 else style["count"])
-            sheet.set_row(i, 26)
-        sheet.merge_range("A14:F14", "Параметры отбора", self.heading)
-        sheet.set_row(13, 26)
+        row = 4
+        for key, label in STATES.items():
+            sheet.merge_range(row, 0, row, 3, label, self.label)
+            sheet.merge_range(row, 4, row, 5, values[key], self.number)
+            sheet.set_row(row, 23)
+            row += 1
+        sheet.merge_range(row, 0, row, 3, "Всего заявок", self.total_label)
+        sheet.merge_range(row, 4, row, 5, values["total"], self.total)
+        sheet.set_row(row, 25)
+        row += 2
         selected = [(label, ", ".join(self.report.options[key].get(v, v) for v in getattr(filters, key)))
                     for key, label in CHOICES.items() if getattr(filters, key)]
         if filters.search:
-            selected.append(("Поиск", filters.search))
-        row = 14
-        for label, value in selected or [("Выборка", "Все заявки за указанный период")]:
-            sheet.write_string(row, 0, label, self.brand)
-            sheet.merge_range(row, 1, row, 5, value, self.caption)
-            sheet.set_row(row, height(value, 75))
+            selected.append(("Поиск", filters.search if self.include_registry else "Применён поисковый фильтр"))
+        if selected:
+            sheet.merge_range(row, 0, row, 5, "Параметры отбора", self.heading)
+            sheet.set_row(row, 24)
+            row += 1
+            for label, value in selected:
+                sheet.write_string(row, 0, label, self.label)
+                sheet.merge_range(row, 1, row, 5, value, self.label)
+                sheet.set_row(row, height(value, 69))
+                row += 1
             row += 1
         for note in [
-            "В число проведённых входят только встречи, которые консультант отметил как проведённые.",
-            "В графе «Ожидают решения» учтены заявки на рассмотрении, запросы переноса и ожидание ответа студента.",
-            "Источник данных — реестр заявок Центра карьеры РТУ МИРЭА. Лист «Заявки» содержит персональные данные.",
+            "Проведёнными считаются встречи, для которых консультант подтвердил результат.",
+            "Категория «Ожидают решения» объединяет заявки на рассмотрении, запросы на перенос "
+            "и ожидание ответа студента.",
+            "Источник данных — реестр заявок Центра карьеры РТУ МИРЭА.",
         ]:
             sheet.merge_range(row, 0, row, 5, note, self.caption)
             sheet.set_row(row, height(note, 90))
@@ -104,29 +134,34 @@ class Layout:
         sheet = self.sheet(name, title, [width for _, width in columns])
         sheet.freeze_panes(4, 2 if name == "Заявки" else 1)
         sheet.repeat_rows(0, 3)
-        sheet.set_row(3, 44)
+        sheet.set_row(3, 48)
         for col, (label, _) in enumerate(columns):
             sheet.write_string(3, col, label, self.heading)
         index = 3
         for index, values in enumerate(rows, 4):
-            style = self.cells[index % 2]
-            h = 28
+            h = 22
             for col, value in enumerate(values):
                 if isinstance(value, (datetime, time)):
-                    kind = "time" if isinstance(value, time) else "stamp" if col == 0 else "date"
-                    sheet.write_datetime(index, col, value, style[kind])
+                    if name == "По месяцам":
+                        kind = "month"
+                    elif isinstance(value, time):
+                        kind = "time"
+                    else:
+                        kind = "stamp" if col == 1 else "date"
+                    sheet.write_datetime(index, col, value, self.temporal[kind])
                 elif isinstance(value, int):
-                    sheet.write_number(index, col, value, style["count"])
+                    sheet.write_number(index, col, value, self.number)
                 else:
-                    sheet.write_string(index, col, value, style["text"])
-                    h = max(h, height(value, columns[col][1]))
+                    sheet.write_string(index, col, value, self.label)
+                    h = max(h, height(value, columns[col][1] - 3))
             sheet.set_row(index, h)
         if index > 3:
             sheet.autofilter(3, 0, index, len(columns) - 1)
         if totals is not None:
             index += 1
-            sheet.write_row(index, 0, ["Итого", *totals], self.total)
-            sheet.set_row(index, 30)
+            sheet.write_string(index, 0, "Итого", self.total_label)
+            sheet.write_row(index, 1, totals, self.total)
+            sheet.set_row(index, 25)
         sheet.print_area(0, 0, index, len(columns) - 1)
 
     def breakdown(self, name, label, field):
@@ -153,18 +188,19 @@ class Layout:
             for key in sorted(groups):
                 display = key
                 if field == "month" and key != "Без даты":
-                    display = key[5:] + "." + key[:4]
+                    display = datetime.fromisoformat(key + "-01")
                 yield [display, *metrics(groups[key])]
 
         self.table(name, "Карьерные консультации " + name.lower(),
-                   [(label, 37)] + [(text, 16) for _, text in METRICS], lines(), metrics(self.report.rows))
+                   [(label, 37)] + [(text, 17) for _, text in METRICS], lines(), metrics(self.report.rows))
 
 
 def details(rows):
     for row in rows:
         item, meeting = row.item, row.meeting
-        times = "\n".join(f"{s['date']}   {s['from']}–{s['to']}" for s in item["intervals"])
-        yield [row.created or "Без даты", STATES[row.status], item["fullName"], item["institute"],
+        times = "\n".join(f"{datetime.fromisoformat(s['date']):%d.%m.%Y}   {s['from']}–{s['to']}"
+                          for s in (item.get("rescheduleOptions") or item["intervals"]))
+        yield [item["fullName"], row.created or "Без даты", STATES[row.status], item["institute"],
                item["group"], item["course"], item["direction"], item["topic"], item["phone"], item["email"],
                FORMATS[item["format"]], times, item.get("comment", ""),
                datetime.fromisoformat(meeting["date"]) if meeting else "",
@@ -173,13 +209,14 @@ def details(rows):
                item.get("cancellationReason", ""), item["id"]]
 
 
-def registry(report: Report):
+def registry(report: Report, *, include_registry: bool = True):
     buffer = BytesIO()
     with Workbook(buffer, {"in_memory": True, "strings_to_formulas": False, "strings_to_urls": False}) as book:
         book.set_properties({"title": "Отчёт о карьерных консультациях", "author": "Центр карьеры РТУ МИРЭА"})
-        layout = Layout(book, report)
+        layout = Layout(book, report, include_registry)
         layout.summary()
-        layout.table("Заявки", "Реестр заявок студентов", DETAILS, details(report.rows))
+        if include_registry:
+            layout.table("Заявки", "Реестр заявок студентов", DETAILS, details(report.rows))
         layout.breakdown("По институтам", "Институт", "institute")
         layout.breakdown("По темам", "Тема обращения", "topic")
         layout.breakdown("По месяцам", "Месяц подачи" if report.filters.basis == "submitted" else "Месяц встречи", "month")

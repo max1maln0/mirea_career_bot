@@ -185,6 +185,42 @@ class DashboardTests(AioHTTPTestCase):
             self.assertEqual(len(sheet.findall(".//{*}row")), 17)
             self.assertEqual(sheet.find(".//{*}c[@r='B17']/{*}v").text, "0")
 
+    async def test_statistics_omit_registry_and_personal_search(self):
+        record = dict(sample_request(), fullName="Романова Мария Петровна", comment="Личный вопрос")
+        await self.call("/consultations", 1, record)
+        body = dict(mode="download", includeRegistry=False, filters={"search": "Романова"})
+        response = await self.call("/archive", 9, body)
+        self.assertIn("statistics", response.headers["Content-Disposition"])
+        with ZipFile(BytesIO(await response.read())) as book:
+            xml = ElementTree.fromstring(book.read("xl/workbook.xml"))
+            self.assertEqual([node.get("name") for node in xml.findall(".//{*}sheet")],
+                             ["Сводка", "По институтам", "По темам", "По месяцам"])
+            strings = book.read("xl/sharedStrings.xml").decode()
+            for value in ("Романова", record["phone"], record["email"], record["comment"], record["group"], record["id"]):
+                self.assertNotIn(value, strings)
+            sheet = ElementTree.fromstring(book.read("xl/worksheets/sheet1.xml"))
+            self.assertEqual(sheet.find(".//{*}c[@r='E13']/{*}v").text, "1")
+        await self.call("/archive", 9, dict(body, includeRegistry="false"), 422)
+
+    async def test_registry_layout(self):
+        record = dict(sample_request(), fullName="Романова Мария Петровна")
+        await self.call("/consultations", 1, record)
+        response = await self.call("/archive", 9, dict(mode="download", includeRegistry=True, filters={}))
+        self.assertIn("registry", response.headers["Content-Disposition"])
+        with ZipFile(BytesIO(await response.read())) as book:
+            styles = ElementTree.fromstring(book.read("xl/styles.xml"))
+            self.assertFalse(styles.findall(".//{*}fgColor"))
+            self.assertIn(record["fullName"], book.read("xl/sharedStrings.xml").decode())
+            for i in range(1, 6):
+                sheet = ElementTree.fromstring(book.read(f"xl/worksheets/sheet{i}.xml"))
+                self.assertIsNone(sheet.find(".//{*}tabColor"))
+                self.assertEqual(sheet.find(".//{*}pageSetup").get("blackAndWhite"), "1")
+                if i > 1:
+                    self.assertIsNotNone(sheet.find(".//{*}autoFilter"))
+                if i == 2:
+                    self.assertEqual(sheet.find(".//{*}pane").get("topLeftCell"), "C5")
+                    self.assertEqual([br.get("id") for br in sheet.findall(".//{*}colBreaks/{*}brk")], ["8", "13"])
+
     async def test_invalid_report_requests(self):
         for filters in [dict(start="2025-02-29", end="2025-03-15"),
                         dict(start="2026-01-02", end="2026-01-01"), dict(status=["bad"]),

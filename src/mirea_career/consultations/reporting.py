@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, StrictBool, model_validator
 
 from .errors import Problem
 from .models import MOSCOW, Model
@@ -78,6 +78,8 @@ class Filters(Model):
 class Export(Model):
     mode: Literal["preview", "download", "telegram"]
     filters: Filters
+    # Keep older clients' full exports. The Mini App explicitly selects the scope.
+    includeRegistry: StrictBool = True
     revision: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
 
 
