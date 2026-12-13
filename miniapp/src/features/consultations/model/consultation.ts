@@ -86,8 +86,14 @@ export function consultationDate(date: string) {
   };
 }
 
-export function primaryInterval(consultation: Consultation): Availability | undefined {
-  return consultation.proposal ?? consultation.meeting ?? consultation.intervals[0];
+export function meetingEnded(meeting: Availability, now = moscowNow()) {
+  return meeting.date + meeting.to <= now.date + now.time;
+}
+
+export function primaryInterval(item: Consultation, now = moscowNow()): Appointment | undefined {
+  if (item.proposal) return item.proposal;
+  if (item.meeting && item.rescheduleOptions && meetingEnded(item.meeting, now)) return;
+  return item.meeting;
 }
 
 export function pastLabel(item: Consultation) {
@@ -97,16 +103,18 @@ export function pastLabel(item: Consultation) {
 
 export function isPastMeeting(item: StaffSummary, now = moscowNow()) {
   if (item.status !== "scheduled" || !item.meeting || item.rescheduleOptions) return false;
-  return item.meeting.date + item.meeting.to <= now.date + now.time;
+  return meetingEnded(item.meeting, now);
 }
 
 export function sortConsultations(consultations: Consultation[]) {
+  const now = moscowNow();
   return [...consultations].sort((a, b) => {
     const difference = statusOrder[a.status] - statusOrder[b.status];
-    if (difference || a.status !== "scheduled") return difference;
-    const first = primaryInterval(a);
-    const second = primaryInterval(b);
-    return (first?.date + " " + first?.from).localeCompare(second?.date + " " + second?.from);
+    if (difference) return difference;
+    const first = primaryInterval(a, now);
+    const second = primaryInterval(b, now);
+    if (!first || !second) return Number(!!second) - Number(!!first);
+    return (first.date + first.from).localeCompare(second.date + second.from);
   });
 }
 

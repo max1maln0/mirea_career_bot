@@ -72,11 +72,11 @@ export function ConsultationList({ consultations }: { consultations: Consultatio
         return (
           <li key={consultation.id}>
             <StudentLink href={consultationHref(consultation.id)} className="flex items-start gap-3 rounded-md py-3 hover:bg-canvas/60">
-              {pending ? (
+              {!date ? (
                 <div className="grid min-h-15 w-14 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand">
                   <CalendarDays size={24} aria-hidden="true"/>
                 </div>
-              ) : date && (
+              ) : (
                 <div className="flex min-h-15 w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-brand-soft text-sm text-brand-deep">
                   <strong className="text-[23px] leading-tight text-ink">{date.day}</strong>
                   <span>{date.month}</span>
@@ -88,10 +88,10 @@ export function ConsultationList({ consultations }: { consultations: Consultatio
                   : consultation.rescheduleOptions && !consultation.proposal
                     ? <span className="text-sm font-semibold text-attention">Запрошен перенос</span>
                     : <StatusBadge status={consultation.status} />}
-                {interval && consultation.status !== "cancelled" && (
+                {(interval || pending) && (
                   <p className="mt-1.5 flex items-center gap-1.5 text-sm text-muted">
                     <Clock3 className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span>{pending ? "Варианты времени · " + consultation.intervals.length
+                    <span>{!interval ? "Варианты времени · " + consultation.intervals.length
                       : interval.from + "–" + interval.to + " · " + formatLabels[format]}</span>
                   </p>
                 )}

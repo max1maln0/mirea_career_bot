@@ -4,7 +4,7 @@ import { ArrowRight, CalendarDays, CalendarPlus, ChevronRight, MapPin, Video } f
 import { StudentLink } from "@/components/student-link";
 import { CareerPass } from "@/components/career-pass";
 import { Upcoming } from "@/features/events/calendar";
-import { consultationHref, isPastMeeting, sortConsultations } from "../model/consultation";
+import { consultationHref, isPastMeeting, primaryInterval, sortConsultations } from "../model/consultation";
 import { intervalLabel, moscowNow } from "../model/availability";
 import { useStudentConsultations } from "../model/provider";
 import { StatusBadge } from "../ui/consultation-cards";
@@ -15,7 +15,7 @@ export function HomeScreen() {
   const now = moscowNow();
   const active = sortConsultations(consultations.filter(item => item.status !== "cancelled" && !isPastMeeting(item, now)));
   const item = active[0];
-  const meeting = item?.proposal ?? item?.meeting;
+  const meeting = item && primaryInterval(item, now);
   return <main className="space-y-6">
     {item ? <section className="rounded-2xl border border-[#cedbf9] bg-[#eff4ff]">
       <StudentLink href={consultationHref(item.id)} className="block p-5">
@@ -26,7 +26,7 @@ export function HomeScreen() {
           <p className="flex items-center gap-2"><CalendarDays size={17}/>{intervalLabel(meeting)} МСК</p>
           <p className="flex items-center gap-2">{meeting.format === "online" ? <><Video size={17}/>Онлайн</> : <><MapPin size={17}/>{meeting.location}</>}</p>
         </div> : <p className="mt-2 text-[15px] leading-snug text-muted">Консультант проверит даты и подтвердит встречу или предложит другое время.</p>}
-        {item.rescheduleOptions && !item.proposal && <p className="mt-2 text-sm text-muted">
+        {meeting && item.rescheduleOptions && !item.proposal && <p className="mt-2 text-sm text-muted">
           Пока перенос не согласован, действует прежнее время встречи.
         </p>}
         <span className="mt-4 flex min-h-12 items-center justify-between rounded-[14px] bg-brand px-4 text-[15px] font-semibold text-white">

@@ -8,7 +8,7 @@ import { optionsError, intervalError, type Availability } from "../model/availab
 import { TimeOptions } from "../ui/time-options";
 import { AvailabilityFields } from "../ui/availability-fields";
 import { PendingLink, AppointmentDetails, StatusBadge } from "../ui/consultation-cards";
-import { formatLabels, pastLabel, isPastMeeting } from "../model/consultation";
+import { formatLabels, pastLabel, isPastMeeting, meetingEnded } from "../model/consultation";
 import { useStudentConsultations } from "../model/provider";
 
 const panel = "space-y-4 rounded-[1.375rem] border border-line bg-surface p-5";
@@ -32,12 +32,14 @@ export function ConsultationDetail({ id }: { id: string }) {
   const item = consultations.find((entry) => entry.id === id);
   const proposal = item?.status === "needs_reply" ? item.proposal : undefined;
   const meeting = item?.meeting;
-  const link = meeting?.format === "online" ? meetingLink(meeting.location) : undefined;
+  const ended = meeting && meetingEnded(meeting);
+  const link = !ended && meeting?.format === "online" ? meetingLink(meeting.location) : undefined;
   const canChange = item && item.status !== "cancelled" && !isPastMeeting(item);
 
   function startChange() {
     if (!item) return;
-    setTimes(item.rescheduleOptions ?? (item.status === "scheduled" ? [] : item.intervals));
+    const choices = item.rescheduleOptions ?? (meeting ? [] : item.intervals);
+    setTimes(choices.filter(slot => !intervalError(slot, [])));
     setError(undefined);
     setMode("change");
   }
@@ -65,7 +67,9 @@ export function ConsultationDetail({ id }: { id: string }) {
       ) : (
         <>
           <header className="space-y-2">
-            {isPastMeeting(item) ? <p className="text-sm text-muted">{pastLabel(item)}</p> : <StatusBadge status={item.status} />}
+            {isPastMeeting(item) ? <p className="text-sm text-muted">{pastLabel(item)}</p>
+              : item.rescheduleOptions && !proposal ? <p className="text-sm font-semibold text-attention">Запрошен перенос</p>
+              : <StatusBadge status={item.status} />}
             <h1 className="text-[clamp(2rem,9vw,2.75rem)] leading-tight font-bold tracking-[-0.045em]">{item.topic}</h1>
           </header>
 
@@ -75,7 +79,7 @@ export function ConsultationDetail({ id }: { id: string }) {
               <h2 className="text-xl font-semibold">Предложение консультанта</h2>
               <AppointmentDetails appointment={proposal} />
               {proposal.format === "in_person" && <p>{proposal.location}</p>}
-              {meeting && <p className="text-sm text-brand">Пока ты не подтвердишь перенос, прежняя встреча остаётся в силе.</p>}
+              {meeting && !ended && <p className="text-sm text-brand">Пока ты не подтвердишь перенос, прежняя встреча остаётся в силе.</p>}
               <p className="text-sm text-muted">Московское время</p>
               {mode === "view" && (
                 <button disabled={busy} type="button" className={primary} onClick={() => {
@@ -89,7 +93,7 @@ export function ConsultationDetail({ id }: { id: string }) {
 
           {meeting && (
             <section className={panel} aria-label="Назначенная встреча">
-              <h2 className="text-xl font-semibold">{isPastMeeting(item) ? "Прошедшая встреча" : "Назначенная встреча"}</h2>
+              <h2 className="text-xl font-semibold">{ended ? "Прошедшая встреча" : "Назначенная встреча"}</h2>
               <AppointmentDetails appointment={meeting} />
               <p className="text-sm text-muted">Московское время</p>
               <p className="text-sm text-muted">
@@ -97,11 +101,11 @@ export function ConsultationDetail({ id }: { id: string }) {
                   ? link ? <a href={link} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand underline">Подключиться к встрече ↗</a> : null
                   : meeting.location}
               </p>
-              {meeting.format === "online" && !link && !isPastMeeting(item) && <PendingLink email={item.email} />}
-              {item.rescheduleOptions && (
+              {meeting.format === "online" && !link && !ended && <PendingLink email={item.email} />}
+              {item.rescheduleOptions && !proposal && (
                 <aside className="space-y-2 rounded-xl bg-brand-soft p-3 text-sm">
-                  <p className="font-semibold">Запрошен перенос</p>
-                  <p>Текущая встреча в силе до согласования нового времени.</p>
+                  <p className="font-semibold">Варианты для переноса</p>
+                  <p>{ended ? "Прежнее время прошло. Ждём ответа консультанта." : "Текущая встреча в силе до согласования нового времени."}</p>
                   <TimeOptions times={item.rescheduleOptions} />
                 </aside>
               )}
@@ -135,10 +139,10 @@ export function ConsultationDetail({ id }: { id: string }) {
               <h2 id="request-details" className="text-xl font-semibold">Детали заявки</h2>
               <div className="space-y-2 text-sm">
                 <p className="mb-4 flex flex-wrap items-center justify-between gap-1 border-b border-line pb-3">
-                  <span className="text-muted">Формат консультации</span>
+                  <span className="text-muted">Желаемый формат</span>
                   <span className="font-medium">{formatLabels[item.format]}</span>
                 </p>
-                <p className="font-semibold">Предложенное время <span className="font-normal text-muted">· МСК</span></p>
+                <p className="font-semibold">Варианты из заявки <span className="font-normal text-muted">· МСК</span></p>
                 <TimeOptions times={item.intervals} />
               </div>
               {mode === "view" && error && <p role="alert" className="text-sm text-red-800">{error}</p>}
