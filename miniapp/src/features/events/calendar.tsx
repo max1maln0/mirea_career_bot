@@ -51,6 +51,24 @@ export function Upcoming() {
   const { items, loaded, error, reload } = useEvents();
   const now = moscowNow();
   const upcoming = items.filter(item => item.published && item.date + item.time >= now.date + now.time).slice(0, 2);
+  if (loaded && !upcoming.length && !error) {
+    return <section className="space-y-2">
+      <h2 className="text-[22px] font-bold">До консультации</h2>
+      <details className="group border-y border-line">
+        <summary className="flex min-h-14 items-center justify-between gap-2 font-medium">
+          Что подготовить к встрече <ChevronDown size={18} className="shrink-0 text-muted group-open:rotate-180"/>
+        </summary>
+        <ul className="list-disc space-y-2 pb-4 pl-5 text-[15px] leading-snug text-muted">
+          <li>Запиши один вопрос, с которым хочешь разобраться.</li>
+          <li>Вспомни учебный проект или задачу, которая тебе понравилась.</li>
+          <li>Если есть резюме, можешь прикрепить его к заявке. Можно прийти и без него.</li>
+        </ul>
+      </details>
+      <StudentLink href="/events" className="flex min-h-12 items-center gap-3 text-[15px] font-medium text-brand">
+        <CalendarDays size={18}/>Календарь событий<ChevronRight size={17} className="ml-auto"/>
+      </StudentLink>
+    </section>;
+  }
   return (
     <section className="space-y-2">
       <div className="flex items-center justify-between gap-2">
@@ -61,7 +79,7 @@ export function Upcoming() {
       </div>
       {!loaded ? <EventSkeleton compact/> : error && !upcoming.length ?
         <button className="min-h-12 text-sm text-brand" onClick={reload}>{error} Повторить</button> :
-        upcoming.length ? <ul className="divide-y divide-line border-y border-line">
+        <ul className="divide-y divide-line border-y border-line">
           {upcoming.map(event => <li key={event.id}>
             <StudentLink href={"/events#event-" + event.id} className="flex items-center gap-3.5 py-4">
               <time dateTime={event.date} className="grid w-12 shrink-0 justify-items-center text-ink">
@@ -75,10 +93,7 @@ export function Upcoming() {
               <ChevronRight size={17} className="shrink-0 text-muted"/>
             </StudentLink>
           </li>)}
-        </ul> :
-        <StudentLink href="/events" className="flex items-center gap-3 border-y border-line py-4 text-sm text-muted">
-          <CalendarDays className="shrink-0 text-brand" />Новые встречи появятся здесь
-        </StudentLink>}
+        </ul>}
     </section>
   );
 }

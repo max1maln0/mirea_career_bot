@@ -25,7 +25,10 @@ export function HomeScreen() {
         {meeting ? <div className="mt-3 grid gap-2 text-sm">
           <p className="flex items-center gap-2"><CalendarDays size={17}/>{intervalLabel(meeting)} МСК</p>
           <p className="flex items-center gap-2">{meeting.format === "online" ? <><Video size={17}/>Онлайн</> : <><MapPin size={17}/>{meeting.location}</>}</p>
-        </div> : <p className="mt-2 text-sm text-brand-deep">Консультант проверит предложенное время.</p>}
+        </div> : <p className="mt-2 text-[15px] leading-snug text-muted">Консультант проверит даты и подтвердит встречу или предложит другое время.</p>}
+        {item.rescheduleOptions && !item.proposal && <p className="mt-2 text-sm text-muted">
+          Пока перенос не согласован, действует прежнее время встречи.
+        </p>}
         <span className="mt-4 flex min-h-12 items-center justify-between rounded-[14px] bg-brand px-4 text-[15px] font-semibold text-white">
           {item.proposal ? "Ответить консультанту" : meeting ? "Детали встречи" : "Открыть заявку"}<ArrowRight size={19}/>
         </span>
@@ -34,7 +37,7 @@ export function HomeScreen() {
       <CareerPass/>
       <h1 className="relative font-bold">Карьерная<br/>консультация</h1>
       <p className="relative mt-3 max-w-[64%] text-[15px] leading-snug text-[#edf3ff]">
-        Поможем найти стажировку, составить резюме и пройти собеседование.
+        Поможем с резюме, поиском стажировки и подготовкой к интервью.
       </p>
       <StudentLink href="/request" className="relative mt-6 inline-flex min-h-12 items-center gap-4 rounded-xl bg-white px-4 text-[15px] font-semibold text-[#143ca5]">
         Записаться <ArrowRight size={19}/>

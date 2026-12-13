@@ -1,7 +1,7 @@
 // The lanyard hangs from the edge of the banner. No external image request.
 export function CareerPass() {
   return (
-    <svg aria-hidden="true" viewBox="0 0 160 245" className="pointer-events-none absolute top-0 right-0 h-full w-[40%]" preserveAspectRatio="xMaxYMin slice">
+    <svg aria-hidden="true" viewBox="0 0 160 245" className="pointer-events-none absolute top-0 right-0 h-full w-[43%]" preserveAspectRatio="xMaxYMin meet">
       <g transform="rotate(13 108 125)">
         <path d="M92 -24 106 64l15-3-7-85" fill="#abe158"/>
         <path d="m105 64 17 2 20-96h-20Z" fill="#d7ff70"/>
