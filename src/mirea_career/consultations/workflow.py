@@ -111,5 +111,7 @@ def transition(item: dict, change: Change, user: int, staff: bool, others: Itera
             item.update(status="scheduled", meeting=slot, _meeting=consultant)
             for key in ("proposal", "_proposal", "rescheduleOptions"):
                 item.pop(key, None)
+    if action != "link":
+        item.pop("needsNewDates", None)
     item["version"] += 1
     return item

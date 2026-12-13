@@ -87,13 +87,13 @@ def finish(path, key, delay):
             db.execute("DELETE FROM link_outbox WHERE id=?", (key,))
 
 
-def keyboard(base, key, staff):
+def keyboard(base, key, staff, *, new_dates=False):
     if not base:
         return None
     route = "/staff/requests/" if staff else "/consultations/"
-    url = checked_https(urljoin(base, route + str(UUID(key))))
+    url = checked_https(urljoin(base, route + str(UUID(key)) + ("?edit=dates" if new_dates else "")))
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="Открыть заявку", web_app=WebAppInfo(url=url))
+        InlineKeyboardButton(text="Выбрать новые даты" if new_dates else "Открыть заявку", web_app=WebAppInfo(url=url))
     ]])
 
 
@@ -115,7 +115,8 @@ async def deliver_one(path, bot, mail, consultant=None, base=None):
                     raise RuntimeError("Channel unavailable")
                 await asyncio.to_thread(mail.send, item["email"], text)
             else:
-                await bot.send_message(recipient, text, reply_markup=keyboard(base, item["id"], staff),
+                markup = keyboard(base, item["id"], staff, new_dates=channel == "update:closed")
+                await bot.send_message(recipient, text, reply_markup=markup,
                                        link_preview_options=LinkPreviewOptions(is_disabled=True), request_timeout=12)
     except (TelegramForbiddenError, TelegramBadRequest, ValueError, KeyError, TypeError,
             smtplib.SMTPRecipientsRefused) as exc:

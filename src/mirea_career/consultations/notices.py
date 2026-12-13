@@ -82,6 +82,14 @@ def notice(item, channel):
                      "\nЗаявка остаётся на рассмотрении. Можно обновить удобные даты.")
         elif not active and staff and offered["date"] + offered["from"] >= slot["date"] + slot["to"]:
             body += "\nУкажите итог первоначальной встречи в карточке."
+    elif event == "closed":
+        if not item.get("needsNewDates") or proposal or item.get("outcome"):
+            return None
+        body = ("📅 Изменился график консультаций\n\n"
+                "Все выбранные варианты времени стали недоступны. Заявка сохранена. "
+                "Выберите в ней хотя бы два новых рабочих дня.")
+        if active:
+            body += "\n\nДо согласования переноса действует прежняя запись\n" + describe(slot)
     elif event == "create":
         body = ("📥 Новая заявка на консультацию\n" + item["topic"] + "\n\n" + choices(item, now) if staff else
                 "📨 Заявка принята\nКонсультант рассмотрит её и согласует с вами время.")

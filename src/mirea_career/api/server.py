@@ -146,7 +146,8 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                 if not staff:
                     raise Problem(403, "Управление расписанием доступно только сотрудникам.")
                 edit = ScheduleEdit.model_validate(await read_json(req))
-                return web.json_response(await asyncio.to_thread(update_schedule, store.path, edit))
+                result = await asyncio.to_thread(update_schedule, store.path, edit, "telegram" in store.channels)
+                return web.json_response(result, status=409 if "impact" in result else 200)
             if req.path == "/profile":
                 if staff:
                     raise Problem(403, "Доступ только для студентов.")
