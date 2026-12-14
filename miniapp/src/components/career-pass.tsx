@@ -2,17 +2,51 @@
 export function CareerPass() {
   return (
     <svg aria-hidden="true" viewBox="0 0 160 245" className="pointer-events-none absolute top-0 right-0 h-full w-[43%]" preserveAspectRatio="xMaxYMin meet">
+      <defs>
+        <linearGradient id="pass-back" x1="0" y1="0" x2="0" y2="1">
+          <stop stopColor="#d0fa70"/>
+          <stop offset=".58" stopColor="#b4e554"/>
+          <stop offset="1" stopColor="#70992c"/>
+        </linearGradient>
+        <linearGradient id="pass-front" gradientUnits="userSpaceOnUse" x1="109" y1="22" x2="126" y2="26">
+          <stop stopColor="#a0cf43"/>
+          <stop offset=".12" stopColor="#ccf866"/>
+          <stop offset=".72" stopColor="#dfff83"/>
+          <stop offset=".94" stopColor="#d1fb62"/>
+          <stop offset="1" stopColor="#a5d248"/>
+        </linearGradient>
+        <linearGradient id="pass-fold" x1="0" y1="0" x2="0" y2="1">
+          <stop stopColor="#b5de55"/>
+          <stop offset=".64" stopColor="#d7ff70"/>
+          <stop offset=".81" stopColor="#ecffa3"/>
+          <stop offset="1" stopColor="#91b937"/>
+        </linearGradient>
+        <linearGradient id="pass-steel" x1="0" y1="0" x2=".85" y2="1">
+          <stop stopColor="#829aca"/>
+          <stop offset=".32" stopColor="#fff"/>
+          <stop offset=".62" stopColor="#9bafd9"/>
+          <stop offset=".85" stopColor="#eef5ff"/>
+          <stop offset="1" stopColor="#829aca"/>
+        </linearGradient>
+      </defs>
       <g transform="rotate(13 108 125)">
-        <path d="M92 -24 106 64l15-3-7-85" fill="#abe158"/>
-        <path d="m105 64 17 2 20-96h-20Z" fill="#d7ff70"/>
-        <path d="m115 55 15-74" stroke="#284700" strokeWidth="2" strokeDasharray="2 6" />
-        <rect x="101" y="58" width="23" height="28" rx="8" fill="none" stroke="#071d5a" strokeWidth="5"/>
-        <rect x="101" y="58" width="23" height="28" rx="8" fill="none" stroke="#e1edff" strokeWidth="3"/>
+        {/* The rear strap tucks under the front one at the stitched fold. */}
+        <path d="M51 -22h21l47 72-16 5Z M117 -22h19l-17 79h-18Z" fill="#0b3295" opacity=".65"/>
+        <path d="M54 -22h21l46 70v10h-17V49Z" fill="url(#pass-back)"/>
+        <path d="m58 -21 47 67m-33-67 43 66" fill="none" stroke="#638c27" strokeOpacity=".6" strokeDasharray="2 2"/>
+        <path d="m55-21 48 68" stroke="#dfff8c" strokeWidth="1.3"/>
+        <path d="m106 25 15 23v6h-17l-2-8Z" fill="#527719" opacity=".36"/>
+        <path d="M119-22h19l-17 71v8h-17v-8Z" fill="url(#pass-front)"/>
+        <path d="M121-20 106 49m29-69-16 69" stroke="#739331" strokeOpacity=".7" strokeWidth=".9" strokeDasharray="2 2"/>
+        <rect x="101" y="58" width="23" height="15" rx="5" fill="none" stroke="#071d5a" strokeWidth="5"/>
+        <rect x="101" y="58" width="23" height="15" rx="5" fill="none" stroke="url(#pass-steel)" strokeWidth="3"/>
+        <path d="M104 48h17v10q0 3-3 3h-11q-3 0-3-3Z" fill="url(#pass-fold)"/>
+        <path d="M105.5 50h14m-14 3h14" stroke="#739831" strokeWidth="1" strokeDasharray="1.5 1"/>
         <rect x="53" y="84" width="111" height="145" rx="8" fill="#0b3295"/>
         <rect x="57" y="78" width="111" height="145" rx="8" fill="#faf8ef"/>
         <rect x="96" y="84" width="33" height="6" rx="3" fill="#0d3eb9"/>
-        <path d="M112 73v14" stroke="#879bd4" strokeWidth="6" strokeLinecap="round"/>
-        <path d="M111 73v12" stroke="white" strokeWidth="2" strokeLinecap="round"/>
+        <rect x="109" y="70" width="7" height="19" rx="3" fill="url(#pass-steel)" stroke="#486196" strokeWidth=".8"/>
+        <path d="M111 73v12" stroke="white" strokeWidth="1.4" strokeLinecap="round"/>
         <path fill="#172857" d="M70 101h76v5H70zm0 9h52v3H70z"/>
         <rect x="70" y="124" width="47" height="54" rx="3" fill="#c6d9fc"/>
         <g fill="#2050cb">
