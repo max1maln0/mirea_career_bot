@@ -6,8 +6,10 @@
 __pycache__/
 *.py[cod]
 *.egg-info/
-.pytest_cache/
+.*_cache/
 build/
 dist/
 /data/
+/backups/
+*.log
 *.sqlite3*
