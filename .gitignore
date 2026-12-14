@@ -13,3 +13,4 @@ dist/
 /backups/
 *.log
 *.sqlite3*
+*.dump
