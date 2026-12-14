@@ -1,11 +1,10 @@
 """Exceptions to the consultant's calendar, in Moscow local time."""
 import hashlib
 import json
-import sqlite3
-from contextlib import closing
 from datetime import date as calendar_date, datetime, timedelta
 from uuid import uuid4
 
+from psycopg.types.json import Jsonb
 from pydantic import Field, model_validator
 
 from .errors import Problem
@@ -51,17 +50,17 @@ def overlaps(periods, slot):
 def check_open(db, slots):
     """Run inside the same write transaction as request creation or scheduling."""
     for slot in slots:
-        row = db.execute("SELECT periods FROM closures WHERE day=?", (slot["date"],)).fetchone()
-        if row and overlaps(json.loads(row[0]), slot):
+        row = db.execute("SELECT periods FROM closures WHERE day=%s", (slot["date"],)).fetchone()
+        if row and overlaps(row[0], slot):
             date = calendar_date.fromisoformat(slot["date"]).strftime("%d.%m.%Y")
             raise Problem(409, f"На выбранное время {date} приём закрыт. Выберите другой интервал.")
 
 
 def upcoming(db):
     today = datetime.now(MOSCOW).date().isoformat()
-    return {day: {"version": version, "periods": json.loads(raw)}
+    return {day: {"version": version, "periods": raw}
             for day, version, raw in db.execute(
-                "SELECT day, version, periods FROM closures WHERE day >= ? ORDER BY day", (today,))}
+                "SELECT day::text, version, periods FROM closures WHERE day >= %s ORDER BY day", (today,))}
 
 
 def free_parts(slot, periods):
@@ -95,16 +94,15 @@ def review_requests(db, edit, periods, moment, telegram):
     restored = []
     rows = db.execute("""
         SELECT payload FROM consultations
-        WHERE json_extract(payload, '$.outcome') IS NULL
-          AND (json_extract(payload, '$.status') IN ('in_review', 'needs_reply')
-               OR json_extract(payload, '$.rescheduleOptions') IS NOT NULL)
-          AND EXISTS (SELECT 1 FROM json_each(COALESCE(json_extract(payload, '$.rescheduleOptions'),
-                                                       json_extract(payload, '$.intervals')))
-                      WHERE json_extract(value, '$.date') = ?)
+        WHERE payload ->> 'outcome' IS NULL
+          AND (payload ->> 'status' IN ('in_review', 'needs_reply') OR payload -> 'rescheduleOptions' IS NOT NULL)
+          AND EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(payload -> 'rescheduleOptions',
+                                                                  payload -> 'intervals')) AS slot
+                      WHERE slot ->> 'date' = %s)
         ORDER BY id
     """, (day,))
     for (raw,) in rows:
-        item = current_item(json.loads(raw), now)
+        item = current_item(raw, now)
         if item.get("proposal") or (item["status"] != "in_review" and not item.get("rescheduleOptions")):
             continue
         choices = item.get("rescheduleOptions") or item["intervals"]
@@ -134,7 +132,7 @@ def review_requests(db, edit, periods, moment, telegram):
                     "notifications": sum(send for _, send in lost), "confirmation": confirmation}
     for item in restored:
         item.pop("needsNewDates")
-        db.execute("DELETE FROM link_outbox WHERE request_id=? AND channel='update:closed'", (item["id"],))
+        db.execute("DELETE FROM link_outbox WHERE request_id=%s AND channel='update:closed'", (item["id"],))
     for item, send in lost:
         item["needsNewDates"] = True
         clear_updates(db, item["id"])
@@ -142,15 +140,14 @@ def review_requests(db, edit, periods, moment, telegram):
             enqueue(db, item, "update:closed")
     for item in restored + [record for record, _ in lost]:
         item["version"] += 1
-        db.execute("UPDATE consultations SET payload=? WHERE id=?", (json.dumps(item), item["id"]))
+        db.execute("UPDATE consultations SET payload=%s WHERE id=%s", (Jsonb(item), item["id"]))
 
 
-def update_schedule(path, edit: ScheduleEdit, telegram=False):
+def update_schedule(database, edit: ScheduleEdit, telegram=False):
     day = edit.date
     periods = edit.model_dump(by_alias=True)["periods"]
-    with closing(sqlite3.connect(path)) as db, db:
-        db.execute("BEGIN IMMEDIATE")
-        row = db.execute("SELECT version FROM closures WHERE day=?", (day,)).fetchone()
+    with database.calendar_write() as db:
+        row = db.execute("SELECT version FROM closures WHERE day=%s", (day,)).fetchone()
         if (row[0] if row else None) != edit.version:
             raise Problem(409, "Расписание изменилось. Закройте окно и выберите дату заново.")
         moment = datetime.now(MOSCOW)
@@ -159,9 +156,9 @@ def update_schedule(path, edit: ScheduleEdit, telegram=False):
             raise Problem(409, "Эта дата уже прошла.")
         if periods != []:
             rows = db.execute("""SELECT payload FROM consultations WHERE
-                json_extract(payload,'$.meeting.date')=? OR json_extract(payload,'$.proposal.date')=?""", (day, day))
+                payload #>> '{meeting,date}'=%s OR payload #>> '{proposal,date}'=%s""", (day, day))
             for (raw,) in rows:
-                item = current_item(json.loads(raw), now)
+                item = current_item(raw, now)
                 for key in ("meeting", "proposal"):
                     slot = item.get(key)
                     if not slot or slot["date"] != day or day + slot["to"] <= now:
@@ -173,9 +170,9 @@ def update_schedule(path, edit: ScheduleEdit, telegram=False):
         if impact:
             return {"impact": impact, "error": "Проверьте, как изменятся заявки, и подтвердите закрытие приёма."}
         if periods == []:
-            db.execute("DELETE FROM closures WHERE day=?", (day,))
+            db.execute("DELETE FROM closures WHERE day=%s", (day,))
         else:
-            db.execute("INSERT OR REPLACE INTO closures(day, version, periods) VALUES (?,?,?)",
-                       (day, uuid4().hex, json.dumps(periods)))
-        db.execute("UPDATE inbox_state SET revision=lower(hex(randomblob(16))) WHERE id=1")
+            db.execute("INSERT INTO closures(day, version, periods) VALUES (%s, %s, %s)"
+                       " ON CONFLICT (day) DO UPDATE SET version=EXCLUDED.version, periods=EXCLUDED.periods",
+                       (day, uuid4().hex, Jsonb(periods)))
         return upcoming(db)

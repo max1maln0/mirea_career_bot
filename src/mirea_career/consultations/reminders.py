@@ -1,5 +1,4 @@
 """Schedule notices in the same transaction as the consultation change."""
-import json
 import time
 from datetime import datetime
 
@@ -7,12 +6,12 @@ from .models import MOSCOW
 
 
 def preferences(db, owner):
-    row = db.execute("SELECT payload FROM student_profiles WHERE owner=?", (owner,)).fetchone()
-    return json.loads(row[0]) if row else {"version": 0, "data": None, "updates": True, "reminders": True}
+    row = db.execute("SELECT payload FROM student_profiles WHERE owner=%s", (owner,)).fetchone()
+    return row[0] if row else {"version": 0, "data": None, "updates": True, "reminders": True}
 
 
 def enqueue(db, item, channel, due=0):
-    db.execute("INSERT OR IGNORE INTO link_outbox(request_id, channel, due) VALUES (?, ?, ?)",
+    db.execute("INSERT INTO link_outbox(request_id, channel, due) VALUES (%s, %s, %s) ON CONFLICT (request_id, channel) DO NOTHING",
                (item["id"], channel, due))
 
 
@@ -21,7 +20,7 @@ def timestamp(slot, field):
 
 
 def schedule(db, item, profile):
-    db.execute("DELETE FROM link_outbox WHERE request_id=? AND channel='reminder'", (item["id"],))
+    db.execute("DELETE FROM link_outbox WHERE request_id=%s AND channel='reminder'", (item["id"],))
     if item["_owner"] > 0 and profile["updates"] and item.get("proposal"):
         expires = timestamp(item["proposal"], "from")
         if expires > time.time():
@@ -35,7 +34,7 @@ def schedule(db, item, profile):
 
 
 def clear_updates(db, key):
-    db.execute("DELETE FROM link_outbox WHERE request_id=? AND (channel='update' OR channel LIKE 'update:%')", (key,))
+    db.execute("DELETE FROM link_outbox WHERE request_id=%s AND (channel='update' OR channel LIKE 'update:%%')", (key,))
 
 
 def notify_change(db, before, item, action, by_staff, channels, consultant):
@@ -48,24 +47,24 @@ def notify_change(db, before, item, action, by_staff, channels, consultant):
     key = item["id"]
     profile = preferences(db, item["_owner"])
     if action in ("cancel", "result"):
-        db.execute("DELETE FROM link_outbox WHERE request_id=?", (key,))
+        db.execute("DELETE FROM link_outbox WHERE request_id=%s", (key,))
         if action == "result":
             return
     if action != "link":
         clear_updates(db, key)
-        db.execute("DELETE FROM link_outbox WHERE request_id=? AND channel LIKE 'staff:%'", (key,))
+        db.execute("DELETE FROM link_outbox WHERE request_id=%s AND channel LIKE 'staff:%%'", (key,))
 
     slot = item.get("meeting")
     previous = before.get("meeting")
     if slot != previous:
-        db.execute("DELETE FROM link_outbox WHERE request_id=? AND (channel IN ('telegram','email','missing_link') OR channel LIKE 'telegram:%' OR channel LIKE 'email:%')", (key,))
+        db.execute("DELETE FROM link_outbox WHERE request_id=%s AND (channel IN ('telegram','email','missing_link') OR channel LIKE 'telegram:%%' OR channel LIKE 'email:%%')", (key,))
         if slot and slot["format"] == "online":
             if slot.get("location"):
                 for channel in channels:
                     if previous:
                         channel += ":link" if action == "link" else ":move"
                     enqueue(db, item, channel)
-                db.execute("DELETE FROM link_outbox WHERE request_id=? AND channel IN ('update:confirm','update:accept','update:move','update')", (key,))
+                db.execute("DELETE FROM link_outbox WHERE request_id=%s AND channel IN ('update:confirm','update:accept','update:move','update')", (key,))
             elif consultant:
                 enqueue(db, item, "missing_link", timestamp(slot, "from") - 900)
 
@@ -79,7 +78,7 @@ def notify_change(db, before, item, action, by_staff, channels, consultant):
             if slot:
                 # If the offer outlives the original meeting, the expiry notice
                 # prompts for the result instead, even after an offline restart.
-                db.execute("DELETE FROM link_outbox WHERE request_id=? AND channel='outcome'", (key,))
+                db.execute("DELETE FROM link_outbox WHERE request_id=%s AND channel='outcome'", (key,))
                 if expires < timestamp(slot, "to") and not item.get("rescheduleOptions"):
                     enqueue(db, item, "outcome", timestamp(slot, "to"))
         if profile["updates"]:
@@ -87,7 +86,7 @@ def notify_change(db, before, item, action, by_staff, channels, consultant):
     if action in ("accept", "confirm"):
         schedule(db, item, profile)
         if consultant:
-            db.execute("DELETE FROM link_outbox WHERE request_id=? AND channel IN ('staff_reminder','outcome')", (key,))
+            db.execute("DELETE FROM link_outbox WHERE request_id=%s AND channel IN ('staff_reminder','outcome')", (key,))
             due = timestamp(slot, "from") - 3600
             if due > time.time():
                 enqueue(db, item, "staff_reminder", due)

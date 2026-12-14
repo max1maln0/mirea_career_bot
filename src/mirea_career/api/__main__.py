@@ -1,9 +1,9 @@
 import argparse
-from pathlib import Path
 
 from aiohttp import web
 
 from mirea_career.config import Settings
+from mirea_career.database import Database
 from mirea_career.consultations.repository import ConsultationRepository
 
 from .server import app_for
@@ -16,10 +16,11 @@ def main():
     settings = Settings.load()
     if args.container and (not settings.mini_app_url or not settings.consultant):
         raise SystemExit("Для запуска на сервере задайте адрес миниаппы и Telegram ID консультанта.")
-    store = ConsultationRepository(Path("data/career.sqlite3"))
-    app = app_for(store, settings.bot_token, settings.staff_ids, notify=True,
-                  consultant=settings.consultant, app_url=settings.mini_app_url)
-    web.run_app(app, host="0.0.0.0" if args.container else "127.0.0.1", port=8010, access_log=None)
+    with Database() as database:
+        store = ConsultationRepository(database)
+        app = app_for(store, settings.bot_token, settings.staff_ids, notify=True,
+                      consultant=settings.consultant, app_url=settings.mini_app_url)
+        web.run_app(app, host="0.0.0.0" if args.container else "127.0.0.1", port=8010, access_log=None)
 
 
 if __name__ == "__main__":

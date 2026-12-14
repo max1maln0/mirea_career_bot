@@ -15,6 +15,9 @@ packaging==26.4
 pikepdf==10.18.4
 pillow==13.0.0
 propcache==0.5.4
+psycopg==3.3.10
+psycopg-binary==3.3.10
+psycopg-pool==3.3.4
 pydantic==2.14.4
 pydantic_core==2.50.5
 python-dotenv==1.2.4

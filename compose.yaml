@@ -18,6 +18,24 @@ x-telegram: &telegram
   STAFF_TELEGRAM_IDS: ${STAFF_TELEGRAM_IDS:?Set STAFF_TELEGRAM_IDS}
 
 services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: career
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./tools/init_postgres.sql:/docker-entrypoint-initdb.d/01-career.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "career"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    logging:
+      driver: local
+
   api:
     <<: *runtime
     image: ${COMPOSE_PROJECT_NAME}-python:local
@@ -25,13 +43,16 @@ services:
     build: .
     environment:
       <<: *telegram
+      DB_HOST: db
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-465}
       SMTP_FROM: ${SMTP_FROM:-}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-    volumes:
-      - career_data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8010/health', timeout=3).close()"]
       interval: 15s
@@ -69,4 +90,4 @@ services:
         condition: service_healthy
 
 volumes:
-  career_data:
+  postgres_data:

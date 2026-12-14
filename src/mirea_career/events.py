@@ -1,18 +1,17 @@
 """Published career events and local, metadata-free covers."""
 import base64
-import json
-import sqlite3
-from contextlib import closing
 from datetime import datetime
 from io import BytesIO
 from uuid import UUID
 
 from PIL import Image, ImageOps
+from psycopg.types.json import Jsonb
 from pydantic import Field, ValidationError
 
 from .consultations.errors import Problem
 from .consultations.models import MOSCOW, Clock, Model
 from .consultations.validation import OPTIONS
+from .database import Database
 from .urls import checked_https
 
 
@@ -47,28 +46,22 @@ def cover(data: str) -> bytes:
 
 
 class Events:
-    def __init__(self, path):
-        self.path = path
-        with closing(sqlite3.connect(path)) as db, db:
-            db.execute("""CREATE TABLE IF NOT EXISTS events (
-                id TEXT PRIMARY KEY, starts TEXT NOT NULL, published INTEGER NOT NULL,
-                version INTEGER NOT NULL, payload TEXT NOT NULL, cover BLOB
-            )""")
-            db.execute("CREATE INDEX IF NOT EXISTS event_calendar ON events(starts)")
+    def __init__(self, database: Database):
+        self.database = database
 
     def list(self, staff):
-        with closing(sqlite3.connect(self.path)) as db:
+        with self.database.pool.connection() as db:
             sql = "SELECT payload FROM events"
             args = ()
             if not staff:
-                sql += " WHERE published=1 AND starts>=?"
+                sql += " WHERE published AND starts>=%s"
                 args = (datetime.now(MOSCOW).strftime("%Y-%m-%d %H:%M"),)
-            return [json.loads(row[0]) for row in db.execute(sql + " ORDER BY starts, id", args)]
+            return [row[0] for row in db.execute(sql + " ORDER BY starts, id", args)]
 
     def image(self, key, staff):
-        with closing(sqlite3.connect(self.path)) as db:
-            row = db.execute("""SELECT cover FROM events WHERE id=? AND
-                              (? OR (published=1 AND starts>=?))""",
+        with self.database.pool.connection() as db:
+            row = db.execute("""SELECT cover FROM events WHERE id=%s AND
+                              (%s OR (published AND starts>=%s))""",
                              (key, staff, datetime.now(MOSCOW).strftime("%Y-%m-%d %H:%M"))).fetchone()
             if not row or not row[0]:
                 raise Problem(404, "Обложка недоступна.")
@@ -87,20 +80,21 @@ class Events:
             raise Problem(422, "Для публикации выберите будущее время по Москве.")
         photo = cover(event.photo) if event.photo else None
         item = event.model_dump(mode="json", exclude={"photo"})
-        with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            previous = db.execute("SELECT version, cover, payload FROM events WHERE id=?", (item["id"],)).fetchone()
+        with self.database.edit_record("event", item["id"]) as db:
+            previous = db.execute("SELECT version, cover, payload FROM events WHERE id=%s", (item["id"],)).fetchone()
             if event.version != (previous[0] if previous else 0):
                 raise Problem(409, "Мероприятие изменилось. Откройте его заново.")
             # Previously saved free-text venues may be kept unchanged on that event only.
             if event.place not in OPTIONS["eventPlaces"] and (
-                not previous or json.loads(previous[2])["place"] != event.place
+                not previous or previous[2]["place"] != event.place
             ):
                 raise Problem(422, "Выберите место проведения из списка.")
             if previous and event.photo is None:
                 photo = previous[1]
             item.update(hasPhoto=bool(photo), version=event.version + 1)
-            db.execute("""INSERT OR REPLACE INTO events(id, starts, published, version, payload, cover)
-                          VALUES (?, ?, ?, ?, ?, ?)""",
-                       (item["id"], starts, event.published, item["version"], json.dumps(item), photo))
+            db.execute("""INSERT INTO events(id, starts, published, version, payload, cover)
+                          VALUES (%s, %s, %s, %s, %s, %s)
+                          ON CONFLICT (id) DO UPDATE SET starts=EXCLUDED.starts, published=EXCLUDED.published,
+                              version=EXCLUDED.version, payload=EXCLUDED.payload, cover=EXCLUDED.cover""",
+                       (item["id"], starts, event.published, item["version"], Jsonb(item), photo))
         return item

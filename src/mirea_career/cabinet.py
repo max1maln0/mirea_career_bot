@@ -1,17 +1,16 @@
 """Student-owned profile and staff-only vacancy drafts."""
-import json
-import sqlite3
 import time
-from contextlib import closing
 from typing import Literal
 from uuid import UUID
 
+from psycopg.types.json import Jsonb
 from pydantic import Field, StrictBool, field_validator, model_validator
 
 from .consultations.errors import Problem
 from .consultations.models import Model, StudentData, Text
 from .consultations.reminders import clear_updates, preferences, schedule
 from .consultations.validation import OPTIONS
+from .database import Database
 from .urls import checked_https
 
 
@@ -60,33 +59,31 @@ class Vacancy(Model):
 
 
 class Cabinet:
-    def __init__(self, path):
-        self.path = path
-        with closing(sqlite3.connect(path)) as db:
-            db.execute("CREATE TABLE IF NOT EXISTS vacancies (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+    def __init__(self, database: Database):
+        self.database = database
 
     def vacancies(self):
-        with closing(sqlite3.connect(self.path)) as db:
-            return [json.loads(row[0]) for row in db.execute("SELECT payload FROM vacancies ORDER BY rowid DESC")]
+        with self.database.pool.connection() as db:
+            return [row[0] for row in db.execute("SELECT payload FROM vacancies ORDER BY seq DESC")]
 
     def save_vacancy(self, draft):
         item = draft.model_dump(mode="json")
-        with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT payload FROM vacancies WHERE id=?", (item["id"],)).fetchone()
-            if (json.loads(row[0])["version"] if row else 0) != draft.version:
+        with self.database.edit_record("vacancy", item["id"]) as db:
+            row = db.execute("SELECT payload FROM vacancies WHERE id=%s", (item["id"],)).fetchone()
+            if (row[0]["version"] if row else 0) != draft.version:
                 raise Problem(409, "Вакансия изменилась. Обновите список и проверьте данные.")
             item["version"] += 1
-            db.execute("INSERT OR REPLACE INTO vacancies VALUES (?, ?)", (item["id"], json.dumps(item)))
+            db.execute("""INSERT INTO vacancies(id, payload) VALUES (%s, %s)
+                          ON CONFLICT (id) DO UPDATE SET payload=EXCLUDED.payload, seq=DEFAULT""",
+                       (item["id"], Jsonb(item)))
         return item
 
     def profile(self, user):
-        with closing(sqlite3.connect(self.path)) as db:
+        with self.database.pool.connection() as db:
             return preferences(db, user)
 
     def update(self, user, edit):
-        with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("BEGIN IMMEDIATE")
+        with self.database.calendar_write() as db:
             profile = preferences(db, user)
             if edit.version != profile["version"]:
                 raise Problem(409, "Профиль изменился. Открой его заново и проверь данные.")
@@ -95,10 +92,10 @@ class Cabinet:
                 profile.update(data=edit.data.model_dump(), acceptedAt=int(time.time()), consentVersion=OPTIONS["consent"]["version"])
             else:
                 profile.update(updates=edit.updates, reminders=edit.reminders)
-                for (raw,) in db.execute("SELECT payload FROM consultations WHERE owner=?", (user,)):
-                    item = json.loads(raw)
+                for (item,) in db.execute("SELECT payload FROM consultations WHERE owner=%s", (user,)):
                     if not edit.updates:
                         clear_updates(db, item["id"])
                     schedule(db, item, profile)
-            db.execute("INSERT OR REPLACE INTO student_profiles VALUES (?, ?)", (user, json.dumps(profile)))
+            db.execute("""INSERT INTO student_profiles(owner, payload) VALUES (%s, %s)
+                          ON CONFLICT (owner) DO UPDATE SET payload=EXCLUDED.payload""", (user, Jsonb(profile)))
             return profile

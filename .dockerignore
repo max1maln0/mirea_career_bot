@@ -2,7 +2,8 @@
 !requirements.lock
 !src/mirea_career/**/*.py
 !src/mirea_career/**/*.json
-!tools/snapshot.py
+!src/mirea_career/migrations/*.sql
+!tools/import_sqlite.py
 !miniapp/package.json
 !miniapp/package-lock.json
 !miniapp/tsconfig.json

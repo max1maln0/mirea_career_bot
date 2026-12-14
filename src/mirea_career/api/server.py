@@ -1,7 +1,6 @@
 import asyncio
 import json
 import re
-import sqlite3
 from collections.abc import Set as AbstractSet
 from uuid import UUID
 
@@ -9,6 +8,7 @@ from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import BufferedInputFile
 from aiohttp import web
+from psycopg import Error as DatabaseError
 from pydantic import ValidationError
 
 from mirea_career.consultations.archive import MIME, registry
@@ -73,8 +73,8 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
     if not token:
         raise ValueError("BOT_TOKEN required")
 
-    events = Events(store.path)
-    cabinet = Cabinet(store.path)
+    events = Events(store.database)
+    cabinet = Cabinet(store.database)
     exports = RequestLimit(5)
     uploads = RequestLimit(12)
     parsing = asyncio.Semaphore(2)
@@ -84,7 +84,7 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
     async def health(_request: web.Request):
         try:
             ready = await asyncio.to_thread(store.ready)
-        except sqlite3.Error:
+        except DatabaseError:
             ready = False
         return web.Response(status=204 if ready else 503)
 
@@ -146,7 +146,7 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                 if not staff:
                     raise Problem(403, "Управление расписанием доступно только сотрудникам.")
                 edit = ScheduleEdit.model_validate(await read_json(req))
-                result = await asyncio.to_thread(update_schedule, store.path, edit, "telegram" in store.channels)
+                result = await asyncio.to_thread(update_schedule, store.database, edit, "telegram" in store.channels)
                 return web.json_response(result, status=409 if "impact" in result else 200)
             if req.path == "/profile":
                 if staff:
@@ -174,7 +174,7 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                     raise Problem(403, "Получение в Telegram доступно только в боте.")
                 if export.mode != "preview":
                     exports.check(user)
-                selection = await asyncio.to_thread(Report, store.path, export.filters, export.revision)
+                selection = await asyncio.to_thread(Report, store.database, export.filters, export.revision)
                 if export.mode == "preview":
                     return web.json_response(selection.preview(export.offset))
                 report = await asyncio.to_thread(registry, selection, include_registry=export.includeRegistry)
@@ -235,7 +235,7 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
             return web.json_response({"error": "Слишком большой запрос."}, status=413)
         except TimeoutError:
             return web.json_response({"error": "Время ожидания истекло."}, status=408)
-        except sqlite3.Error:
+        except DatabaseError:
             return web.json_response({"error": "База временно недоступна. Повторите позже."}, status=503)
         except Problem as exc:
             return web.json_response({"error": str(exc)}, status=exc.status)

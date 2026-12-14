@@ -1,18 +1,16 @@
 """Deliver consultation notices and meeting links. The queue never copies contact data."""
 import asyncio
-import json
 import logging
 import os
 import smtplib
-import sqlite3
 import ssl
 import time
-from contextlib import closing
 from dataclasses import dataclass, field
 from urllib.parse import urljoin
 from uuid import UUID
 from email.message import EmailMessage
 
+from psycopg import Error as DatabaseError
 from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, WebAppInfo
@@ -61,30 +59,29 @@ class Mail:
             client.send_message(message)
 
 
-def claim(path, staff_enabled=True):
-    with closing(sqlite3.connect(path)) as db, db:
-        # Keep pending messages until a consultant is assigned.
-        db.create_function("for_consultant", 1, for_consultant)
-        db.execute("BEGIN IMMEDIATE")
+def claim(database, staff_enabled=True):
+    with database.pool.connection() as db:
         now = int(time.time())
         row = db.execute("""
             SELECT q.id, q.channel, q.attempts, c.payload FROM link_outbox q
             JOIN consultations c ON c.id=q.request_id
-            WHERE q.due <= ? AND (? OR NOT for_consultant(q.channel))
-            ORDER BY q.due, q.id LIMIT 1
+            WHERE q.due <= %s AND (%s OR NOT (
+                starts_with(q.channel, 'staff:') OR q.channel IN ('staff_reminder', 'missing_link', 'outcome')
+            ))
+            ORDER BY q.due, q.id LIMIT 1 FOR UPDATE OF q SKIP LOCKED
         """, (now, staff_enabled)).fetchone()
         if row:
-            db.execute("UPDATE link_outbox SET due=? WHERE id=?", (now + 120, row[0]))
+            db.execute("UPDATE link_outbox SET due=%s WHERE id=%s", (now + 120, row[0]))
         return row
 
 
-def finish(path, key, delay):
-    with closing(sqlite3.connect(path)) as db, db:
+def finish(database, key, delay):
+    with database.pool.connection() as db:
         if delay:
-            db.execute("UPDATE link_outbox SET due=?, attempts=attempts+1 WHERE id=?",
+            db.execute("UPDATE link_outbox SET due=%s, attempts=attempts+1 WHERE id=%s",
                        (int(time.time()) + delay, key))
         else:
-            db.execute("DELETE FROM link_outbox WHERE id=?", (key,))
+            db.execute("DELETE FROM link_outbox WHERE id=%s", (key,))
 
 
 def keyboard(base, key, staff, *, new_dates=False):
@@ -97,15 +94,14 @@ def keyboard(base, key, staff, *, new_dates=False):
     ]])
 
 
-async def deliver_one(path, bot, mail, consultant=None, base=None):
-    row = await asyncio.to_thread(claim, path, bool(consultant))
+async def deliver_one(database, bot, mail, consultant=None, base=None):
+    row = await asyncio.to_thread(claim, database, bool(consultant))
     if not row:
         return False
-    key, channel, attempts, raw = row
+    key, channel, attempts, item = row
     transport = channel.partition(":")[0]
     delay = 0
     try:
-        item = json.loads(raw)
         staff = for_consultant(channel)
         recipient = consultant if staff else item["_owner"]
         text = notice(item, channel)
@@ -129,7 +125,7 @@ async def deliver_one(path, bot, mail, consultant=None, base=None):
             if isinstance(exc, TelegramRetryAfter):
                 delay = max(delay, exc.retry_after)
         log.warning("Notification delivery failed (%s, %s)", channel, type(exc).__name__)
-    await asyncio.to_thread(finish, path, key, delay)
+    await asyncio.to_thread(finish, database, key, delay)
     return True
 
 
@@ -141,9 +137,9 @@ def enable_notifications(app, store, token, app_url: str | None = None):
         async with Bot(token=token) as bot:
             while True:
                 try:
-                    if await deliver_one(store.path, bot, mail, store.consultant, app_url):
+                    if await deliver_one(store.database, bot, mail, store.consultant, app_url):
                         continue
-                except sqlite3.Error:
+                except DatabaseError:
                     log.warning("Notification queue unavailable")
                 await asyncio.sleep(3)
 

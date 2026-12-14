@@ -1,9 +1,6 @@
 """One staff-only selection for the archive, statistics and both export channels."""
 import hashlib
-import json
-import sqlite3
 from collections import Counter
-from contextlib import closing
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Annotated, Literal, Self
@@ -136,7 +133,7 @@ def counts(rows):
 class Report:
     PAGE_SIZE = 30
 
-    def __init__(self, path, filters, revision=None):
+    def __init__(self, database, filters, revision=None):
         self.filters = filters
         self.now = datetime.now(MOSCOW)
         now = self.now.strftime("%Y-%m-%d%H:%M")
@@ -144,9 +141,9 @@ class Report:
         years = {self.now.year}
         options = {key: dict.fromkeys(OPTIONS[key + "s"]) for key in ("institute", "course", "topic")}
         digest = hashlib.sha256()
-        with closing(sqlite3.connect(path)) as db:
-            for (raw,) in db.execute("SELECT payload FROM consultations ORDER BY rowid DESC"):
-                row = make_row(json.loads(raw), filters.basis, now)
+        with database.pool.connection() as db:
+            for (item,) in db.execute("SELECT payload FROM consultations ORDER BY seq DESC"):
+                row = make_row(item, filters.basis, now)
                 if row.created:
                     years.add(row.created.year)
                 if row.meeting:
