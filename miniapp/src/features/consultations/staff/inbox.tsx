@@ -35,7 +35,7 @@ export function StaffScreen() {
 }
 
 function Inbox({ archive, id }: { archive: boolean; id?: string }) {
-  const { consultations, demo, openStaffRequest, closures } = useStaffConsultations();
+  const { consultations, openStaffRequest, closures } = useStaffConsultations();
   const router = useRouter();
   const started = useRef(false);
   const listPosition = useRef(0);
@@ -45,7 +45,7 @@ function Inbox({ archive, id }: { archive: boolean; id?: string }) {
   const [limit, setLimit] = useState(30);
   const [selected, setSelected] = useState<Consultation>();
   const [opening, setOpening] = useState("");
-  const current = consultations.find((item) => item.id === selected?.id);
+  const current = selected && consultations.find((item) => item.id === selected.id);
 
   function close() {
     if (id) {
@@ -117,7 +117,7 @@ function Inbox({ archive, id }: { archive: boolean; id?: string }) {
   return (
     <main className="space-y-4">
       <header className="pt-1">
-        <p className="mb-1.5 text-[13px] font-medium text-brand">Кабинет консультанта{demo && " · Тест"}</p>
+        <p className="mb-1.5 text-[13px] font-medium text-brand">Кабинет консультанта</p>
         <h1 className="text-3xl font-bold">Заявки студентов</h1>
       </header>
       <div className="grid grid-cols-2 gap-2">

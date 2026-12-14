@@ -5,19 +5,12 @@ function reject(status: number, error: string) {
 }
 
 export async function forward(request: NextRequest, resource: "events" | "consultations" | "archive" | "profile" | "vacancies" | "resume" | "schedule") {
-  const host = request.headers.get("host") ?? "";
   const init = request.headers.get("x-telegram-init-data") ?? "";
-  const demo = process.env.NODE_ENV === "development" && !init &&
-    /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
   const site = request.headers.get("sec-fetch-site");
-  if ((site && site !== "same-origin") || request.headers.get("x-mini-app") !== "1" ||
-      (demo && site !== "same-origin")) {
+  if ((site && site !== "same-origin") || request.headers.get("x-mini-app") !== "1" || init.length > 8192) {
     return reject(403, "Нет доступа.");
   }
-  if (init.length > 8192 || (process.env.NODE_ENV === "development" && !demo)) {
-    return reject(403, "Нет доступа.");
-  }
-  if (!demo && !init) {
+  if (!init) {
     return reject(401, "Откройте приложение через Telegram.");
   }
   if (request.headers.has("content-encoding")) return reject(415, "Сжатие запросов не поддерживается.");
@@ -27,7 +20,8 @@ export async function forward(request: NextRequest, resource: "events" | "consul
   if (request.method === "POST" && request.headers.get("content-type")?.split(";")[0] !== "application/json") {
     return reject(415, "Ожидается JSON.");
   }
-  const url = new URL("http://127.0.0.1:" + (demo ? "8011" : "8010") + "/" + resource);
+  const server = process.env.API_HOST === "api" ? "api:8010" : "127.0.0.1:8010";
+  const url = new URL("http://" + server + "/" + resource);
   for (const key of ["id", "staff", "period", "revision"]) {
     const values = request.nextUrl.searchParams.getAll(key);
     if (values.length > 1 || values[0] === "") return reject(400, "Некорректный параметр запроса.");

@@ -29,7 +29,7 @@ const startTelegram = `
         cache: "no-store", mode: "same-origin", redirect: "error", signal: controller.signal
       });
     } finally { clearTimeout(timer); }
-  }).catch(() => undefined);
+  }).catch(() => Response.error());
 })();`;
 
 const showSplash = `
@@ -56,12 +56,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html lang="ru">
       <head>
-        {process.env.NODE_ENV === "production" && (
-          <>
-            <script id="telegram-sdk" nonce={nonce} src="https://telegram.org/js/telegram-web-app.js?65" async />
-            <script nonce={nonce} dangerouslySetInnerHTML={{ __html: startTelegram }} />
-          </>
-        )}
+        <script id="telegram-sdk" nonce={nonce} src="https://telegram.org/js/telegram-web-app.js?65" async />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: startTelegram }} />
       </head>
       <body className="font-sans antialiased">
         <ConsultationProvider>
@@ -70,9 +66,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           </div>
           <BottomNav />
         </ConsultationProvider>
-        {process.env.NODE_ENV === "production" && (
-          <script nonce={nonce} dangerouslySetInnerHTML={{ __html: showSplash }} />
-        )}
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: showSplash }} />
       </body>
     </html>
   );

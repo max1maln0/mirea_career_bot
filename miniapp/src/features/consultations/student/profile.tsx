@@ -2,6 +2,7 @@
 
 import { ArrowLeft, ArrowUpRight, Bell, ChevronRight, FilePlus2, MessagesSquare, ShieldCheck, UserRound } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { consent as consentPolicy } from "@contracts/options.json";
 import { CampusArt } from "@/components/campus-art";
 import { StudentLink } from "@/components/student-link";
 import { useStudentConsultations } from "../model/provider";
@@ -12,7 +13,6 @@ import { focusInvalid, readRequest, validateStudent, type Errors } from "../requ
 const box = "divide-y divide-line border-y border-line";
 const row = "flex min-h-14 w-full items-center gap-3 text-left text-[15px] font-medium [&>svg]:size-5 [&>svg]:shrink-0 [&>svg]:text-brand [&>svg:last-child]:ml-auto [&>svg:last-child]:size-4 [&>svg:last-child]:text-muted";
 const primary = "min-h-12 w-full rounded-2xl bg-brand px-3 font-semibold text-white disabled:opacity-60";
-const privacy = "https://www.mirea.ru/docs/256610/";
 
 export function StudentInitials({ name }: { name: string }) {
   const initials = name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join("");
@@ -20,7 +20,7 @@ export function StudentInitials({ name }: { name: string }) {
 }
 
 export function ProfileScreen() {
-  const { profile, consultations, saveProfile, busy, channels, demo } = useStudentConsultations();
+  const { profile, consultations, saveProfile, busy, channels } = useStudentConsultations();
   const student = profile.data;
   const [section, setSection] = useState<"main" | "data" | "alerts">("main");
   const [draft, setDraft] = useState(profile);
@@ -84,7 +84,6 @@ export function ProfileScreen() {
         <p className="text-sm text-muted">{!draft.data && consultations.length
           ? "Мы подставили данные из последней заявки. Проверь их перед сохранением."
           : "Эти данные подставятся в новые заявки. Отправленные заявки и открытый черновик не изменятся."}</p>
-        {demo && <p className="rounded-xl bg-attention-soft p-3 text-sm text-attention">Тестовый режим. Используй вымышленные данные.</p>}
         <StudentFields prefix="profile-" defaults={draft.data ?? consultations[0]} errors={errors}
           clearDirectionError={() => setErrors(old => ({ ...old, direction: undefined }))}/>
         <div className="flex items-start gap-2 text-sm">
@@ -92,11 +91,11 @@ export function ProfileScreen() {
             aria-labelledby="profile-consent-label" aria-invalid={!!errors.consent}
             aria-describedby={errors.consent ? "profile-consent-error" : undefined}/>
           <span id="profile-consent-label"><label htmlFor="profile-consent">Даю согласие на </label>
-            <a className="text-brand underline" href={privacy} target="_blank" rel="noopener noreferrer">обработку персональных данных</a></span>
+            <a className="text-brand underline" href={consentPolicy.url} target="_blank" rel="noopener noreferrer">обработку персональных данных</a></span>
         </div>
         {errors.consent && <p id="profile-consent-error" role="alert" className="text-sm text-red-800">{errors.consent}</p>}
       </> : <>
-        <p className="text-sm text-muted">{telegram ? "Уведомления придут в личный чат с ботом." : "На этом стенде отправка в Telegram отключена."}</p>
+        <p className="text-sm text-muted">{telegram ? "Уведомления придут в личный чат с ботом." : "Отправка в Telegram отключена."}</p>
         <div className={box}>
           {([["updates", "Статусы заявок, переносы и отмены"], ["reminders", "Напоминание за час до встречи"]] as const).map(([key,label]) =>
             <label key={key} className={row}>{label}<input className="ml-auto size-5 shrink-0 accent-brand" type="checkbox" checked={draft[key]}
@@ -150,7 +149,7 @@ export function ProfileScreen() {
     <section className="space-y-3 pt-1"><h2 className="text-lg font-semibold">Настройки</h2>
       <div className={box}>
         <button className={row} onClick={() => edit("alerts")}><Bell/>Уведомления<ChevronRight/></button>
-        <a className={row} href={privacy} target="_blank" rel="noopener noreferrer"><ShieldCheck/>Персональные данные<ArrowUpRight/></a>
+        <a className={row} href={consentPolicy.url} target="_blank" rel="noopener noreferrer"><ShieldCheck/>Персональные данные<ArrowUpRight/></a>
       </div>
     </section>
   </main>;

@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import { resource } from "../consultations/api/client";
 
 export type CareerEvent = {
@@ -19,6 +20,8 @@ const Context = createContext<Calendar | null>(null);
 const sorted = (items: CareerEvent[]) => items.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 
 export function EventsProvider({ children }: { children: ReactNode }) {
+  const path = usePathname();
+  const active = path === "/" || path === "/events" || path === "/staff/calendar";
   const [items, setItems] = useState<CareerEvent[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
@@ -49,7 +52,9 @@ export function EventsProvider({ children }: { children: ReactNode }) {
     try {
       const next: CareerEvent[] = await (await resource("/api/events")).json();
       if (revision.current === ticket) {
-        setItems(next);
+        setItems(previous => previous.length === next.length && previous.every((item, index) =>
+          item.id === next[index].id && item.version === next[index].version
+        ) ? previous : next);
         setError("");
       }
     } catch {
@@ -61,6 +66,7 @@ export function EventsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (!active) return;
     void reload();
     const timer = window.setInterval(reload, 30000);
     document.addEventListener("visibilitychange", reload);
@@ -68,7 +74,7 @@ export function EventsProvider({ children }: { children: ReactNode }) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", reload);
     };
-  }, [reload]);
+  }, [active, reload]);
 
   async function save(event: Draft) {
     const item: CareerEvent = await (await resource("/api/events", event)).json();

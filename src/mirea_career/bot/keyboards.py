@@ -1,3 +1,5 @@
+from urllib.parse import urljoin
+
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
 SHOW_ABOUT = "menu:about"
@@ -25,7 +27,7 @@ def main_keyboard(mini_app_url: str | None, *, staff: bool = False) -> InlineKey
             [
                 InlineKeyboardButton(
                     text="💼 Кабинет сотрудника" if staff else "🎓 Открыть кабинет",
-                    web_app=WebAppInfo(url=mini_app_url),
+                    web_app=WebAppInfo(url=urljoin(mini_app_url, "/staff") if staff else mini_app_url),
                 ),
             ],
         )

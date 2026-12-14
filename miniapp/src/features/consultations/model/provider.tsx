@@ -12,8 +12,8 @@ export type StudentData = Pick<Consultation, "fullName" | "email" | "phone" | "i
 type Profile = { version: number; data: StudentData | null; updates: boolean; reminders: boolean };
 type Edit = { version: number } & ({ data: StudentData; consent: boolean } | { updates: boolean; reminders: boolean });
 
-type Inbox = { demo: boolean; pilot?: boolean; channels?: string[]; closures: Closures } & (
-  | { role: "student"; items: Consultation[]; profile: Profile }
+type Inbox = { channels?: string[]; closures: Closures } & (
+  | { role: "student"; items: Consultation[]; profile: Profile; studentRevision?: string }
   | { role: "staff"; items: StaffSummary[]; revision: string }
 );
 
@@ -21,7 +21,7 @@ type StudentAction = { action: "cancel" | "accept" } | { action: "times"; interv
 type StaffAction = { action: "result"; outcome: "conducted" | "no_show"; note: string }
   | { action: "cancel"; reason: string; note?: string } | { action: "link"; link: string } | { action: "confirm" | "offer"; appointment: Appointment };
 
-type StoreValue = { channels: string[]; demo: boolean; busy: boolean; closures: Closures } & (
+type StoreValue = { channels: string[]; busy: boolean; closures: Closures } & (
   | {
       role: "student";
       consultations: Consultation[];
@@ -70,7 +70,7 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
         // Refresh time-dependent labels even when no records changed.
         setInbox(prev => prev && { ...prev });
       } else {
-        revision.current = data.role === "staff" ? data.revision : "";
+        revision.current = data.role === "staff" ? data.revision : data.studentRevision ?? "";
         proposalDeadline.current = "";
         if (data.role === "staff") {
           for (const { proposal } of data.items) {
@@ -144,7 +144,7 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
     }}/>;
   }
 
-  const common = { busy, closures: inbox.closures, channels: inbox.channels ?? [], demo: inbox.demo || !!inbox.pilot };
+  const common = { busy, closures: inbox.closures, channels: inbox.channels ?? [] };
   const value: StoreValue = inbox.role === "student" ? {
     ...common, role: "student", consultations: inbox.items, profile: inbox.profile,
     saveProfile: async edit => {

@@ -63,7 +63,7 @@ class Mail:
 
 def claim(path, staff_enabled=True):
     with closing(sqlite3.connect(path)) as db, db:
-        # A student-only pilot must leave pending consultant messages in the queue.
+        # Keep pending messages until a consultant is assigned.
         db.create_function("for_consultant", 1, for_consultant)
         db.execute("BEGIN IMMEDIATE")
         now = int(time.time())
@@ -133,7 +133,7 @@ async def deliver_one(path, bot, mail, consultant=None, base=None):
     return True
 
 
-def enable_notifications(app, store, token, app_url=None):
+def enable_notifications(app, store, token, app_url: str | None = None):
     mail = Mail.load()
     store.channels = ("telegram", "email") if mail else ("telegram",)
 
@@ -141,10 +141,7 @@ def enable_notifications(app, store, token, app_url=None):
         async with Bot(token=token) as bot:
             while True:
                 try:
-                    base = app_url() if app_url else None
-                    # A reconnecting pilot tunnel must not delay time-sensitive messages.
-                    # keyboard() omits the Mini App button until a URL is available.
-                    if await deliver_one(store.path, bot, mail, store.consultant, base):
+                    if await deliver_one(store.path, bot, mail, store.consultant, app_url):
                         continue
                 except sqlite3.Error:
                     log.warning("Notification queue unavailable")

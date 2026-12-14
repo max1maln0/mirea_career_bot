@@ -10,6 +10,13 @@ declare global {
 
 export class AccessError extends Error {}
 
+function requestSignal(url: string, signal?: AbortSignal) {
+  // Keep the caller's cancellation on older Telegram WebViews.
+  if (!AbortSignal.timeout || (signal && !AbortSignal.any)) return signal;
+  const timeout = AbortSignal.timeout(url.startsWith("/api/consultations") ? 15000 : 45000);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
 export class FormError extends Error {
   constructor(public fields: Errors) {
     super("Проверь данные заявки.");
@@ -41,7 +48,7 @@ export async function resource(url: string, body?: unknown, signal?: AbortSignal
       "Content-Type": "application/json",
     },
     body: body ? JSON.stringify(body) : undefined,
-    cache: "no-store", signal,
+    cache: "no-store", signal: requestSignal(url, signal),
   });
   if (!response.ok) {
     const data = await response.clone().json().catch(() => ({}));

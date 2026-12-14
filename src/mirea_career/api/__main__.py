@@ -11,17 +11,15 @@ from .server import app_for
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--demo", action="store_true", help="Isolated local database without Telegram")
+    parser.add_argument("--container", action="store_true", help="Listen on the private Compose network")
     args = parser.parse_args()
-    demo = args.demo
-    settings = None if demo else Settings.load()
-    token = settings.bot_token if settings else ""
-    staff = settings.staff_ids if settings else frozenset()
-    store = ConsultationRepository(Path("data") / ("demo.sqlite3" if demo else "career.sqlite3"))
-    app = app_for(store, token, staff, demo=demo, notify=not demo,
-                  consultant=settings.consultant if settings else None,
-                  app_url=(lambda: settings.mini_app_url) if settings and settings.mini_app_url else None)
-    web.run_app(app, host="127.0.0.1", port=8011 if demo else 8010, access_log=None)
+    settings = Settings.load()
+    if args.container and (not settings.mini_app_url or not settings.consultant):
+        raise SystemExit("Для запуска на сервере задайте адрес миниаппы и Telegram ID консультанта.")
+    store = ConsultationRepository(Path("data/career.sqlite3"))
+    app = app_for(store, settings.bot_token, settings.staff_ids, notify=True,
+                  consultant=settings.consultant, app_url=settings.mini_app_url)
+    web.run_app(app, host="0.0.0.0" if args.container else "127.0.0.1", port=8010, access_log=None)
 
 
 if __name__ == "__main__":

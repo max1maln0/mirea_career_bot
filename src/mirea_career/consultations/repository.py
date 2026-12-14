@@ -7,9 +7,10 @@ from pathlib import Path
 
 from .errors import Problem
 from .models import Change, Request
+from .validation import OPTIONS
 from .views import cancelled_slot, public, summary
 from .workflow import transition
-from .reminders import notify_change
+from .reminders import notify_change, preferences
 from .schedule import check_open, upcoming
 
 
@@ -64,6 +65,10 @@ class ConsultationRepository:
                 CREATE INDEX IF NOT EXISTS by_sender ON recent_requests(owner);
             """)
 
+    def ready(self) -> bool:
+        with closing(sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+            return db.execute("SELECT 1 FROM inbox_state WHERE id=1").fetchone() is not None
+
     def list(self, user: int, staff: bool):
         with closing(sqlite3.connect(self.path)) as db:
             sql = "SELECT payload FROM consultations"
@@ -72,6 +77,24 @@ class ConsultationRepository:
             rows = db.execute(sql + " ORDER BY rowid DESC", () if staff else (user,))
             serialize = summary if staff else public
             return [serialize(json.loads(row[0])) for row in rows]
+
+    def student_inbox(self, user: int, known: str | None):
+        # A schedule update can change both closures and pending requests.
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("BEGIN")
+            rows = db.execute("SELECT payload FROM consultations WHERE owner=? ORDER BY rowid DESC", (user,)).fetchall()
+            profile = preferences(db, user)
+            closures = upcoming(db)
+
+        items = [public(json.loads(raw)) for (raw,) in rows]
+        # A proposal can expire without a write. Include its effective status.
+        state = (user, self.channels, profile["version"],
+                 [(day, entry["version"]) for day, entry in closures.items()],
+                 [(item["id"], item["version"], item["status"]) for item in items])
+        student_revision = hashlib.sha256(json.dumps(state).encode()).hexdigest()
+        if student_revision == known:
+            return {"unchanged": True}
+        return {"items": items, "profile": profile, "closures": closures, "studentRevision": student_revision}
 
     def staff_inbox(self, known: str | None):
         with closing(sqlite3.connect(self.path)) as db:
@@ -124,7 +147,7 @@ class ConsultationRepository:
             check_open(db, item["intervals"])
             now = int(time.time())
             item["_submittedAt"] = now
-            item["_consent"] = {"version": "pilot-v2", "acceptedAt": now}
+            item["_consent"] = {"version": OPTIONS["consent"]["version"], "acceptedAt": now}
             db.execute("DELETE FROM recent_requests WHERE created <= ?", (now - 600,))
             count = db.execute("SELECT count(*) FROM recent_requests WHERE owner=?", (user,)).fetchone()[0]
             if count >= 10:

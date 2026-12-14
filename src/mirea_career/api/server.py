@@ -68,13 +68,9 @@ async def private_response(request, handler):
     return response
 
 
-def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[int], *, demo=False, demo_staff=False, pilot=False, notify=False,
-            consultant=None, app_url=None):
-    if demo and (token or staff_ids):
-        raise ValueError("Demo cannot use Telegram credentials")
-    if demo_staff and not demo:
-        raise ValueError("Staff simulation requires demo mode")
-    if not demo and not token:
+def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[int], *,
+            notify=False, consultant=None, app_url=None):
+    if not token:
         raise ValueError("BOT_TOKEN required")
 
     events = Events(store.path)
@@ -85,21 +81,25 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
     reads = RequestLimit(120)
     writes = RequestLimit(60)
 
+    async def health(_request: web.Request):
+        try:
+            ready = await asyncio.to_thread(store.ready)
+        except sqlite3.Error:
+            ready = False
+        return web.Response(status=204 if ready else 503)
+
     async def handle(req: web.Request):
         try:
             for name in ("Host", "X-Mini-App", "X-Telegram-Init-Data", "Content-Type"):
                 if len(req.headers.getall(name, [])) > 1:
                     raise Problem(400, "Повторяющийся заголовок.")
-            if not re.fullmatch(r"(127\.0\.0\.1|localhost)(:[0-9]{1,5})?", req.headers.get("Host", "")):
+            host = req.headers.get("Host", "")
+            if host != "api:8010" and not re.fullmatch(r"(127\.0\.0\.1|localhost)(:[0-9]{1,5})?", host):
                 raise Problem(403, "Нет доступа.")
             if req.headers.get("X-Mini-App") != "1" or "Origin" in req.headers:
                 raise Problem(403, "Нет доступа.")
-            if demo:
-                user = 2 if demo_staff else 1
-                staff = demo_staff
-            else:
-                user = authenticate(token, req.headers.get("X-Telegram-Init-Data", ""))
-                staff = user in staff_ids
+            user = authenticate(token, req.headers.get("X-Telegram-Init-Data", ""))
+            staff = user in staff_ids
             (reads if req.method == "GET" else writes).check(user)
             # A client may assert its expected role, never select it.
             expected = req.query.getall("staff", [])
@@ -170,7 +170,7 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                     filters = (Filters(start=period + "-01-01", end=period + "-12-31")
                                if period.isdigit() else Filters(undated=period == "unknown"))
                     export = Export(mode="telegram" if req.method == "POST" else "download", filters=filters)
-                if export.mode == "telegram" and (demo or not notify):
+                if export.mode == "telegram" and not notify:
                     raise Problem(403, "Получение в Telegram доступно только в боте.")
                 if export.mode != "preview":
                     exports.check(user)
@@ -206,16 +206,15 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                     raise Problem(403, "Доступ только для сотрудников.")
                 result = await asyncio.to_thread(store.staff_detail, key)
             elif req.method == "GET":
-                result = {"role": "staff" if staff else "student", "demo": demo, "pilot": pilot,
+                result = {"role": "staff" if staff else "student",
                           "channels": list(store.channels)}
+                known = req.query.get("revision")
                 if staff:
-                    result.update(await asyncio.to_thread(store.staff_inbox, req.query.get("revision")))
-                    return web.Response(body=await asyncio.to_thread(compact_json, result),
-                                        content_type="application/json", charset="utf-8")
+                    result.update(await asyncio.to_thread(store.staff_inbox, known))
                 else:
-                    result["items"] = await asyncio.to_thread(store.list, user, False)
-                    result["profile"] = await asyncio.to_thread(cabinet.profile, user)
-                    result["closures"] = await asyncio.to_thread(store.closures)
+                    result.update(await asyncio.to_thread(store.student_inbox, user, known))
+                return web.Response(body=await asyncio.to_thread(compact_json, result),
+                                    content_type="application/json", charset="utf-8")
             else:
                 if req.path == "/events":
                     if not staff:
@@ -260,11 +259,12 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
 
     app = web.Application(client_max_size=32768, middlewares=[private_response],
                           handler_args={"auto_decompress": False})
-    if notify and not demo:
+    if notify:
         if consultant is not None and consultant not in staff_ids:
             raise ValueError("Консультанту нужен доступ к кабинету.")
         store.consultant = consultant if consultant is not None else (next(iter(staff_ids)) if len(staff_ids) == 1 else None)
         enable_notifications(app, store, token, app_url)
+    app.router.add_get("/health", health)
     app.router.add_post("/resume", handle)
     app.router.add_get("/resume", handle, allow_head=False)
     app.router.add_post("/profile", handle)

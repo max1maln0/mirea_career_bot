@@ -14,7 +14,7 @@ import { courses, institutes, topics } from "./options";
 import { DirectionPicker } from "./direction-picker";
 import { programmes, studyLevel } from "./directions";
 
-import { office } from "@contracts/options.json";
+import { consent as consentPolicy, office } from "@contracts/options.json";
 import { focusInvalid, normalizeGroup, normalizePhone, readRequest, validateRequest, type Errors } from "./validation";
 
 const inputClass = "aria-invalid:border-red-600 aria-invalid:bg-red-50 min-h-12 min-w-0 w-full rounded-xl border border-[#d7dfeb] bg-[#fafbfd] px-3 text-base text-ink placeholder:text-muted";
@@ -59,7 +59,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
   const [errors, setErrors] = useState<Errors>({});
   const [showOffice, setShowOffice] = useState(false);
   const [customTopic, setCustomTopic] = useState(false);
-  const { createRequest, busy, demo, profile, consultations, closures } = useStudentConsultations();
+  const { createRequest, busy, profile, consultations, closures } = useStudentConsultations();
   const [prefill] = useState(() => ({
     data: profile.data ?? consultations[0],
     source: profile.data ? "профиля" : consultations[0] ? "последней заявки" : "",
@@ -148,7 +148,6 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
         </p>}
       </header>
 
-      {demo && <p className="rounded-xl bg-attention-soft p-3 text-sm text-attention">Тестовый режим. Используй вымышленные данные. Заявку увидит сотрудник тестового стенда.</p>}
       <form method="post" noValidate onSubmit={submit} className="space-y-5"
         onBlur={(e) => !e.relatedTarget && updateField(e.currentTarget, e.target.getAttribute("name") ?? "", true)}
         onChange={(e) => updateField(e.currentTarget, e.target.getAttribute("name") ?? "")}>
@@ -203,7 +202,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
                 className="mt-0.5 size-5 shrink-0 cursor-pointer accent-brand" />
               <span id="consent-label">
                 <label htmlFor="consent" className="cursor-pointer">Даю согласие на </label>
-                <a href="https://www.mirea.ru/docs/256610/" target="_blank" rel="noopener noreferrer"
+                <a href={consentPolicy.url} target="_blank" rel="noopener noreferrer"
                   className="font-medium text-brand-deep underline underline-offset-2">
                   обработку персональных данных
                 </a>

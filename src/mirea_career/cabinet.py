@@ -11,6 +11,7 @@ from pydantic import Field, StrictBool, field_validator, model_validator
 from .consultations.errors import Problem
 from .consultations.models import Model, StudentData, Text
 from .consultations.reminders import clear_updates, preferences, schedule
+from .consultations.validation import OPTIONS
 from .urls import checked_https
 
 
@@ -91,7 +92,7 @@ class Cabinet:
                 raise Problem(409, "Профиль изменился. Открой его заново и проверь данные.")
             profile["version"] += 1
             if edit.data is not None:
-                profile.update(data=edit.data.model_dump(), acceptedAt=int(time.time()), consentVersion="pilot-v2")
+                profile.update(data=edit.data.model_dump(), acceptedAt=int(time.time()), consentVersion=OPTIONS["consent"]["version"])
             else:
                 profile.update(updates=edit.updates, reminders=edit.reminders)
                 for (raw,) in db.execute("SELECT payload FROM consultations WHERE owner=?", (user,)):
