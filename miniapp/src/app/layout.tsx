@@ -5,8 +5,8 @@ import { BottomNav } from "@/components/bottom-nav";
 import { ConsultationProvider } from "@/features/consultations/model/provider";
 import "./globals.css";
 
-// Run after the server-rendered splash is parsed. The SDK and the first inbox
-// request can finish while Next.js is still downloading. No interpolated data.
+// Start the first inbox request as soon as the SDK is available, even if the
+// rest of the streamed page hasn't arrived. Only signal ready after the splash.
 const startTelegram = `
 (() => {
   const script = document.getElementById("telegram-sdk");
@@ -20,7 +20,6 @@ const startTelegram = `
   window.careerStartup = sdk.then(async () => {
     const app = window.Telegram?.WebApp;
     if (!app) return;
-    app.ready();
     if (!app.initData || document.hidden) return;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 12000);
@@ -31,6 +30,13 @@ const startTelegram = `
       });
     } finally { clearTimeout(timer); }
   }).catch(() => undefined);
+})();`;
+
+const showSplash = `
+(() => {
+  const ready = () => window.Telegram?.WebApp?.ready();
+  if (window.Telegram?.WebApp) ready();
+  else document.getElementById("telegram-sdk")?.addEventListener("load", ready, { once: true });
 })();`;
 
 export const metadata: Metadata = {
@@ -51,7 +57,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang="ru">
       <head>
         {process.env.NODE_ENV === "production" && (
-          <script id="telegram-sdk" nonce={nonce} src="https://telegram.org/js/telegram-web-app.js?65" async />
+          <>
+            <script id="telegram-sdk" nonce={nonce} src="https://telegram.org/js/telegram-web-app.js?65" async />
+            <script nonce={nonce} dangerouslySetInnerHTML={{ __html: startTelegram }} />
+          </>
         )}
       </head>
       <body className="font-sans antialiased">
@@ -62,7 +71,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           <BottomNav />
         </ConsultationProvider>
         {process.env.NODE_ENV === "production" && (
-          <script nonce={nonce} dangerouslySetInnerHTML={{ __html: startTelegram }} />
+          <script nonce={nonce} dangerouslySetInnerHTML={{ __html: showSplash }} />
         )}
       </body>
     </html>
