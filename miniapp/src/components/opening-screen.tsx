@@ -2,9 +2,8 @@ import { RotateCw } from "lucide-react";
 import { PassClasp, PassClip } from "./pass-clasp";
 import styles from "./opening-screen.module.css";
 
-export function UniversityCrest({ className, alt = "" }: { className: string; alt?: string }) {
-  return <img width={256} height={275} className={className} alt={alt}
-    loading="eager" decoding="sync" src={process.env.MIREA_CREST_SRC} />;
+export function UniversityCrest({ className }: { className: string }) {
+  return <span aria-hidden="true" className={styles.emblem + " " + className}/>;
 }
 
 // Match the banner badge width and the 4:5 proportions of the opening card.

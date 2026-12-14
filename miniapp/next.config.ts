@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { NextConfig } from "next";
 
@@ -6,11 +5,6 @@ const config: NextConfig = {
   turbopack: { root: path.resolve(process.cwd(), "..") },
   poweredByHeader: false,
   images: { unoptimized: true },
-  // Inline the small public crest in the initial HTML, even before hydration.
-  env: {
-    MIREA_CREST_SRC: "data:image/webp;base64," +
-      readFileSync(path.resolve("src/components/mirea-crest.webp"), "base64"),
-  },
   async headers() {
     return [{
       source: "/team/:path*",

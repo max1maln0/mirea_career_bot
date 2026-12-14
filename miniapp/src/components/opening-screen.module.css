@@ -56,6 +56,13 @@
   border-radius: 10px;
   background: #0c2d7c;
 }
+.emblem {
+  display: block;
+  aspect-ratio: 256 / 275;
+  background-image: url("./mirea-crest.webp");
+  background-size: contain;
+  background-repeat: no-repeat;
+}
 .crest {
   width: 48%;
   height: auto;
