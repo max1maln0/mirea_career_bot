@@ -50,7 +50,7 @@ button:not(:disabled), summary, select {
 input:focus-visible, textarea:focus-visible, select:focus-visible {
   outline: 2px solid var(--color-brand);
   outline-offset: 2px;
-  background: var(--color-surface);
+  background-color: var(--color-surface);
 }
 
 /* The search row provides the focus indicator for the icon and input together. */
@@ -83,6 +83,86 @@ button:active:not(:disabled), a:active {
 
 body:has(dialog[open]) {
   overflow: hidden;
+}
+
+/* Keep the native control and keyboard navigation in every Telegram WebView. */
+main select, main .direction-picker {
+  appearance: none;
+  padding: .625rem 2.5rem .625rem .75rem;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  text-wrap: balance;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23184fc4' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 8 5 5 5-5'/%3E%3C/svg%3E");
+  background-position: right .75rem center;
+  background-size: 1.125rem;
+  background-repeat: no-repeat;
+}
+main select:required:invalid, main .direction-picker[data-empty=true] { color: #64748b; }
+main select option { color: var(--color-ink); }
+main .direction-picker:disabled { background-color: var(--color-canvas); opacity: .8; }
+@media (hover: hover) {
+  main :is(select,.direction-picker):enabled:not([aria-invalid=true]):hover { border-color: #9eb6e4; }
+}
+main :is(select,.direction-picker):focus-visible {
+  outline: 2px solid transparent;
+  border-color: var(--color-brand);
+  background-color: white;
+  box-shadow: 0 0 0 3px #184fc416;
+}
+
+/* Older engines keep their system menu and the same styled field. */
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  main select, main select::picker(select) { appearance: base-select; }
+  main select { align-items: center; }
+  main select::picker-icon, main select option:disabled[value=""] { display: none; }
+  main select:open {
+    border-color: var(--color-brand);
+    box-shadow: 0 0 0 3px #184fc416;
+  }
+  main select::picker(select) {
+    max-height: min(50dvh, 24rem);
+    width: anchor-size(width);
+    min-width: min(13rem, 80vw);
+    margin-block: .375rem;
+    padding: .375rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--color-line);
+    border-radius: 1rem;
+    background: var(--color-surface);
+    box-shadow: 0 8px 26px #1424431c, 0 2px 6px #1424430a;
+    scrollbar-width: thin;
+    scrollbar-color: #c5d1e5 transparent;
+  }
+  main select option {
+    display: flex;
+    align-items: center;
+    gap: .625rem;
+    min-height: 2.875rem;
+    padding: .625rem .75rem;
+    border-radius: .6875rem;
+    white-space: normal;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    font: 450 .96875rem/1.35 var(--font-sans);
+  }
+  main select option::checkmark {
+    order: 1;
+    margin-left: auto;
+    color: var(--color-brand);
+    font-weight: 700;
+  }
+  main select option:hover { background: var(--color-canvas); }
+  main select option:focus-visible { outline: 2px solid var(--color-brand); outline-offset: -2px; }
+  @media (pointer: coarse) {
+    main select option:checked:focus-visible { outline-color: transparent; }
+  }
+  main select option:checked {
+    color: var(--color-brand-deep);
+    background: var(--color-brand-soft);
+    font-weight: 550;
+  }
 }
 
 main h1 { font-size: clamp(1.625rem, 7.5vw, 2rem); line-height: 1.15; letter-spacing: -.04em; }

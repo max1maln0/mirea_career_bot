@@ -79,7 +79,7 @@ export function VacancyEditor() {
         <input {...check.field(key)} type={key === "url" ? "url" : "text"} className={field} maxLength={max} placeholder={placeholder}
           required={key === "company" || key === "title"} value={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.value })}/>{check.hint(key)}
       </label>)}
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid min-[390px]:grid-cols-2 gap-3">
         {(["kind","mode"] as const).map(key => <label className="min-w-0 text-sm font-semibold" key={key}>{key === "kind" ? "Тип" : "Формат"}
           <select name={key} className={field} value={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.value })}>
             {Object.entries(key === "kind" ? kinds : modes).map(([id,text]) => <option key={id} value={id}>{text}</option>)}

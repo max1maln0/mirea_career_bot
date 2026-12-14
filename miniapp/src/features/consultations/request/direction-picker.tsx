@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Pencil, X } from "lucide-react";
+import { Check, Pencil, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { SearchField } from "@/components/search-field";
 import { directionError, programmes } from "./directions";
@@ -63,10 +63,10 @@ function DirectionSheet({ institute, course, value, onPick, close }: Props & { c
         <div className="shrink-0 pb-2 font-normal">
           <SearchField label="Поиск направления" placeholder="Код или название" value={query} onChange={setQuery}/>
         </div>
-        <div key={term} className="grow divide-y divide-line overflow-y-auto overscroll-contain">
+        <div key={term} className="grow space-y-0.5 overflow-y-auto overscroll-contain">
           {results.map(label => <button type="button" key={label} onClick={() => onPick(label)}
             aria-pressed={value === label}
-            className="flex w-full items-center gap-2 py-3 text-left font-medium focus-visible:-outline-offset-2">
+            className="flex w-full items-center gap-2 rounded-xl px-2.5 py-3 text-left font-medium hover:bg-canvas aria-pressed:bg-brand-soft aria-pressed:text-brand-deep focus-visible:-outline-offset-2">
             <span className="min-w-0 grow">
               <span className="mb-0.5 block text-[13px] text-brand tabular-nums">
                 {label.split(" ")[0]}
@@ -94,10 +94,10 @@ export function DirectionPicker({ id, error, ...props }: Props & { id: string; e
     <input type="hidden" name="direction" value={props.value}/>
     <button id={id} type="button" disabled={!props.institute} aria-haspopup="dialog" aria-invalid={!!error}
       aria-describedby={error ? id + "-error" : undefined}
-      className="flex min-h-12 w-full items-center justify-between gap-2 rounded-xl border border-line bg-[#fafbfd] px-3 py-2 text-left text-base font-normal aria-invalid:border-red-600"
+      data-empty={!props.value}
+      className="direction-picker min-h-12 w-full rounded-xl border border-[#d7dfeb] bg-[#fafbfd] text-base font-normal aria-invalid:border-red-600 aria-invalid:bg-red-50"
       onClick={() => setOpen(true)}>
       <span className="min-w-0 wrap-anywhere">{props.value || (props.institute ? "Выбери направление" : "Сначала выбери институт")}</span>
-      <ChevronDown size={17} className="shrink-0 text-muted"/>
     </button>
     {open && <DirectionSheet {...props} close={() => setOpen(false)}
       onPick={value => { props.onPick(value); setOpen(false); }}/>}

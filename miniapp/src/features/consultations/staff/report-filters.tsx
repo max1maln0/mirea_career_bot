@@ -75,12 +75,12 @@ export function ReportFilters({ initial, options, years, apply, close }: {
           </select>
         </label>
         <div className="grid grid-cols-2 gap-3">
-          <label className={!size ? "col-span-2" : ""}>Период
+          <label className={!size ? "col-span-2" : "max-[359px]:col-span-2"}>Период
             <select className={field} value={period} onChange={e => set({ ...draft, period: e.target.value as Period })}>
               {Object.entries(periods).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </select>
           </label>
-          {!!size && <label>Год
+          {!!size && <label className="max-[359px]:col-span-2">Год
             <select className={field} value={year} onChange={e => set({ ...draft, year: Number(e.target.value) })}>
               {[...new Set([...years, year, ...Array.from({ length: 7 }, (_, i) => currentYear + 1 - i)])]
                 .sort((a,b) => b - a).map(y => <option key={y}>{y}</option>)}
