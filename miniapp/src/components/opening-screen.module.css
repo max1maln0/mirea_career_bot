@@ -23,37 +23,16 @@
 .pass {
   position: absolute;
   inset: 0;
-  transform-origin: 50% -12%;
+  /* The card swings around the lower bar of the stationary ring. */
+  transform-origin: 50% -3.6%;
 }
-.holder::before, .holder::after {
-  content: "";
+.hardware {
   position: absolute;
-  bottom: 111%;
-  height: 100vh;
-  height: 100lvh;
-  width: 15%;
-  left: 42.5%;
-  transform-origin: bottom;
-  transform: rotate(14deg);
-  background: #d7ff70;
-  border-inline: 1px solid #14244318;
-}
-.holder::before {
-  background: #adcf51;
-  transform: rotate(-21deg);
-}
-.holder::after {
-  background: repeating-linear-gradient(#20374f 0 2px, transparent 2px 9px) center / 2px 100% no-repeat #d7ff70;
-}
-.clasp {
-  position: absolute;
-  width: 18%;
-  height: 17%;
-  left: 41%;
-  bottom: 96%;
-  border: 4px solid #6f86ac;
-  border-radius: 9px;
-  box-shadow: inset 0 0 0 2px white;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
 }
 .card {
   position: absolute;
@@ -76,15 +55,6 @@
   height: 5%;
   border-radius: 10px;
   background: #0c2d7c;
-}
-.card::after {
-  content: "";
-  position: absolute;
-  bottom: 91%;
-  width: 7%;
-  height: 13%;
-  border-radius: 8px;
-  background: linear-gradient(90deg, #879bd4, white, #879bd4);
 }
 .crest {
   width: 48%;
