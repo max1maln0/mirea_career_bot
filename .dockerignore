@@ -1,0 +1,17 @@
+**
+!requirements.lock
+!src/mirea_career/**/*.py
+!src/mirea_career/**/*.json
+!tools/snapshot.py
+!miniapp/package.json
+!miniapp/package-lock.json
+!miniapp/tsconfig.json
+!miniapp/postcss.config.mjs
+!miniapp/next.config.ts
+!miniapp/src/**
+!miniapp/public/**
+**/.env*
+**/*.sqlite*
+**/node_modules
+**/.next
+**/__pycache__

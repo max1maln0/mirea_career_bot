@@ -2,7 +2,9 @@ import path from "node:path";
 import type { NextConfig } from "next";
 
 const config: NextConfig = {
+  outputFileTracingRoot: path.resolve(process.cwd(), ".."),
   turbopack: { root: path.resolve(process.cwd(), "..") },
+  ...(process.env.BUILD_STANDALONE === "1" ? { output: "standalone" as const } : {}),
   poweredByHeader: false,
   images: { unoptimized: true },
   async headers() {
