@@ -16,7 +16,8 @@ export async function forward(request: NextRequest, resource: "events" | "consul
   if (request.headers.has("content-encoding")) return reject(415, "Сжатие запросов не поддерживается.");
   const resumeLimit = 4 * Math.ceil(5 * 1024 * 1024 / 3) + 32768;
   const maxSize = resource === "resume" ? resumeLimit : resource === "events" ? 1450000 : 32768;
-  if (Number(request.headers.get("content-length")) > maxSize) return reject(413, "Слишком большой запрос.");
+  const tooLarge = () => reject(413, "Слишком большой запрос.");
+  if (Number(request.headers.get("content-length")) > maxSize) return tooLarge();
   if (request.method === "POST" && request.headers.get("content-type")?.split(";")[0] !== "application/json") {
     return reject(415, "Ожидается JSON.");
   }
@@ -27,16 +28,31 @@ export async function forward(request: NextRequest, resource: "events" | "consul
     if (values.length > 1 || values[0] === "") return reject(400, "Некорректный параметр запроса.");
     if (values.length) url.searchParams.set(key, values[0]);
   }
+  // Enforce the same byte budget while streaming, without a second full copy in Node.
+  let received = 0;
   try {
+    const body = request.method === "POST" ? request.body?.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          received += chunk.byteLength;
+          if (received > maxSize) {
+            controller.error(new RangeError("Request body too large"));
+            return;
+          }
+          controller.enqueue(chunk);
+        },
+      }),
+    ) : undefined;
     const response = await fetch(url, {
       method: request.method,
       redirect: "error",
       headers: { "Content-Type": "application/json", "X-Mini-App": "1", "X-Telegram-Init-Data": init },
-      body: request.method === "POST" ? request.body : undefined,
+      body,
       ...{ duplex: "half" },
       cache: "no-store",
-      signal: AbortSignal.timeout(resource === "consultations" ? 10000 : 35000),
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(resource === "consultations" ? 10000 : 35000)]),
     });
+    if (received > maxSize) return tooLarge();
     const type = response.headers.get("content-type") ?? "";
     if (response.ok && ((resource === "archive" && type === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") ||
         (resource === "resume" && type === "application/pdf") ||
@@ -53,6 +69,7 @@ export async function forward(request: NextRequest, resource: "events" | "consul
       status: response.status, headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store" },
     });
   } catch {
+    if (received > maxSize) return tooLarge();
     return reject(503, "Сервер недоступен. Попробуйте ещё раз.");
   }
 }
