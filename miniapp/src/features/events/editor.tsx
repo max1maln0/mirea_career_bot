@@ -9,6 +9,7 @@ import { eventPlaces } from "@contracts/options.json";
 import { ArrowLeft, Plus } from "lucide-react";
 import { button, panel } from "../consultations/staff/styles";
 import { moscowNow } from "../consultations/model/availability";
+import { EventDateField } from "./date-field";
 import { Calendar } from "./calendar";
 import { Cover } from "./cover";
 import { useEvents, type CareerEvent, type Draft } from "./store";
@@ -110,7 +111,10 @@ function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) =
         <label className="block">Название<input {...check.field("title")} className={field} required minLength={2} maxLength={120}
           placeholder="Например, День карьеры" defaultValue={item?.title}/>{check.hint("title")}</label>
         <div className="grid min-w-0 min-[390px]:grid-cols-[1.15fr_1fr] gap-3">
-          <label className="min-w-0">Дата<input {...check.field("date")} type="date" className={field} required value={date} onChange={(e) => setDate(e.target.value)} />{check.hint("date")}</label>
+          <div className="min-w-0">Дата
+            <EventDateField {...check.field("date")} value={date} onChange={setDate}/>
+            {check.hint("date")}
+          </div>
           <div className="min-w-0">Время (МСК)
             <TimeField {...check.field("time")} label="Начало мероприятия · МСК" value={time} onChange={setTime}/>
             {check.hint("time")}
