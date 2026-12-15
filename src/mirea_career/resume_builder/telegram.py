@@ -58,7 +58,7 @@ def keyboard(ui, settings, staff):
             1,
             [
                 InlineKeyboardButton(
-                    text="Записаться на карьерную консультацию",
+                    text="📅 Записаться на консультацию",
                     web_app=WebAppInfo(url=urljoin(settings.mini_app_url, "/request")),
                 )
             ],
@@ -71,7 +71,7 @@ async def deliver(message, ui, settings):
         await message.answer(
             ui.text,
             reply_markup=ReplyKeyboardMarkup(
-                keyboard=[[KeyboardButton(text="Отправить номер", request_contact=True)]],
+                keyboard=[[KeyboardButton(text="📱 Отправить номер", request_contact=True)]],
                 resize_keyboard=True,
                 one_time_keyboard=True,
             ),

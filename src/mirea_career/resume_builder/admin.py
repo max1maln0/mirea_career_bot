@@ -63,7 +63,7 @@ def settings_screen(store, state, action, arg):
             "Новые анкеты · отключённые вопросы будут пропущены. Активные черновики сохраняют свой порядок."
         )
         for key in sorted(OPTIONAL):
-            prefix = "○ " if key in config.get("hidden", []) else "✓ "
+            prefix = "⚪ " if key in config.get("hidden", []) else "✅ "
             ui.button(prefix + FIELDS[key][0], "toggle", key)
     elif action == "headings":
         ui = Screen("Выбери заголовок. Новый текст будет одинаковым в PDF и DOCX.")
@@ -76,7 +76,7 @@ def settings_screen(store, state, action, arg):
         ui = Screen("Подборки навыков по направлениям")
         for key in config.get("skills", SKILLS):
             ui.button(key, "configure", ["skills", key])
-        ui.button("Добавить направление", "configure", ["skills", ""])
+        ui.button("➕ Добавить направление", "configure", ["skills", ""])
     elif action == "directions":
         ui = Screen("Справочник конструктора · выбери уровень и институт.")
         for level, faculties in GUIDE.items():
@@ -119,22 +119,22 @@ def settings_screen(store, state, action, arg):
             )
         if key or category == "color":
             ui.button(
-                "Удалить подборку" if category == "skills" and key not in SKILLS else "Вернуть исходное",
+                "🗑 Удалить подборку" if category == "skills" and key not in SKILLS else "↩️ Вернуть исходное",
                 "reset",
                 category,
             )
     else:
         ui = Screen(f"Конструктор резюме · настройки\nНачато анкет · {started}\nЗавершено · {completed}")
-        ui.button("Оформление PDF и DOCX", "configure", ["color", ""])
-        ui.button("Заголовки PDF и DOCX", "headings")
+        ui.button("🎨 Оформление PDF и DOCX", "configure", ["color", ""])
+        ui.button("🔤 Заголовки PDF и DOCX", "headings")
         for label, key in (
-            ("Вопросы", "questions"),
-            ("Пропуск вопросов", "branches"),
-            ("Навыки", "skills"),
-            ("Программы МИРЭА", "directions"),
+            ("💬 Вопросы", "questions"),
+            ("⏭ Пропуск вопросов", "branches"),
+            ("🛠 Навыки", "skills"),
+            ("🎓 Программы МИРЭА", "directions"),
         ):
             ui.button(label, key)
-        ui.button("В главное меню", "exit")
+        ui.button("🏠 В главное меню", "exit")
         return ui
-    ui.button("‹ К настройкам", "admin")
+    ui.button("⬅️ К настройкам", "admin")
     return ui

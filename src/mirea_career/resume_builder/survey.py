@@ -163,25 +163,25 @@ def question(d, config, username):
     )
     screen = Screen(f"{title}\n\n{prompt}\n{example}{hint}")
     if key == "phone":
-        screen.button("Отправить мой номер", "share")
+        screen.button("📱 Отправить мой номер", "share")
     if key in GROUPS:
         for index, row in enumerate(value or []):
             screen.button(
-                "✎ " + row[{"jobs": "company", "languages": "language", "projects": "title"}[key]][:45],
+                "✏️ " + row[{"jobs": "company", "languages": "language", "projects": "title"}[key]][:45],
                 "entry",
                 index,
             )
         if len(value or []) < 10:
             screen.button(
-                "＋ " + {"jobs": "Место работы", "languages": "Язык", "projects": "Добавить запись"}[key],
+                "➕ " + {"jobs": "Место работы", "languages": "Язык", "projects": "Добавить запись"}[key],
                 "entry",
                 len(value or []),
             )
-        screen.button("Дальше" if value else "Нет опыта" if key == "jobs" else "Пропустить", "next")
+        screen.button("➡️ Дальше" if value else "⏭ Нет опыта" if key == "jobs" else "⏭ Пропустить", "next")
     else:
         if value and key not in MULTI:
             screen.text += "\n\nСохранено · " + ("фото" if key == "photo" else show(value))
-            screen.button("Оставить как есть", "keep")
+            screen.button("✅ Оставить как есть", "keep")
         opts = choices(key, data, config, username)
         if key in MULTI:
             screen.text += "\nМожно выбрать несколько вариантов."
@@ -192,27 +192,27 @@ def question(d, config, username):
         page = min(d.get("page", 0), max(0, (len(opts) - 1) // 8))
         buttons = []
         for option in opts[page * 8 : page * 8 + 8]:
-            prefix = "✓ " if key in MULTI and option in picked else ""
+            prefix = "✅ " if key in MULTI and option in picked else ""
             buttons.append((prefix + option[:60], ("option", option)))
         screen.options(buttons, 1 if any(len(x[0]) > 17 for x in buttons) else 2)
         nav = []
         if page:
-            nav.append(("‹ Назад по списку", ("page", page - 1)))
+            nav.append(("⬅️ Назад по списку", ("page", page - 1)))
         if len(opts) > (page + 1) * 8:
-            nav.append(("Ещё ›", ("page", page + 1)))
+            nav.append(("Ещё ➡️", ("page", page + 1)))
         if nav:
             screen.rows.append(nav)
         if key in MULTI and picked:
-            screen.button("Готово", "done")
+            screen.button("✅ Готово", "done")
         if key not in REQUIRED and (key != "telegram" or data.get("phone") or data.get("email")):
-            screen.button("Очистить" if value else "Пропустить", "skip")
+            screen.button("🧹 Очистить" if value else "⏭ Пропустить", "skip")
         if key == "telegram" and not (data.get("phone") or data.get("email")):
             screen.text += "\nНужен хотя бы один контакт. Можно вернуться и указать телефон или почту."
         if "group" in d and not d["pos"] and d["index"] < len(data.get(d["group"], [])):
-            screen.button("Удалить запись", "remove_entry")
+            screen.button("🗑 Удалить запись", "remove_entry")
     if d.get("editing") and "group" not in d and complete(data):
-        screen.button("К проверке", "review")
-    screen.rows.append([("‹ Назад", ("back",)), ("В главное меню", ("exit",))])
+        screen.button("🔎 К проверке", "review")
+    screen.rows.append([("⬅️ Назад", ("back",)), ("🏠 В главное меню", ("exit",))])
     return screen
 
 

@@ -91,28 +91,28 @@ class Builder:
                     "После проверки пришлю PDF и редактируемый Word."
                 )
                 if draft:
-                    ui.button("Продолжить заполнение", "continue")
-                ui.button("Новое резюме", "new")
-                ui.button("Мои резюме", "library")
+                    ui.button("▶️ Продолжить заполнение", "continue")
+                ui.button("➕ Новое резюме", "new")
+                ui.button("📂 Мои резюме", "library")
                 if draft:
-                    ui.button("Удалить черновик", "discard")
+                    ui.button("🗑 Удалить черновик", "discard")
                 if store.owner in self.staff:
-                    ui.button("Настройки конструктора", "admin")
-                ui.button("В главное меню", "exit")
+                    ui.button("⚙️ Настройки конструктора", "admin")
+                ui.button("🏠 В главное меню", "exit")
                 return ui
             action = "new"
 
         if action in ("new", "edit", "discard"):
             if action == "new" and len(store.library()) >= LIMIT:
                 ui = Screen(f"Сохранено {LIMIT} резюме. Удали одно, чтобы создать новое.")
-                ui.button("Мои резюме", "library")
-                ui.button("Назад", "home")
+                ui.button("📂 Мои резюме", "library")
+                ui.button("⬅️ Назад", "home")
                 return ui
             if draft:
                 state["view"] = "confirm"
                 ui = Screen("Удалить текущий черновик и его фото? Готовые резюме сохранятся.")
-                ui.button("Да, удалить черновик", "confirmed", action)
-                ui.button("Отмена", "home")
+                ui.button("🗑 Да, удалить черновик", "confirmed", action)
+                ui.button("↩️ Отмена", "home")
                 return ui
         if action == "confirmed":
             action = arg
@@ -131,10 +131,10 @@ class Builder:
         elif action == "library":
             state["view"] = "library"
             docs = store.library()
-            ui = Screen("Мои резюме" if docs else "Готовых резюме пока нет.")
+            ui = Screen("📂 Мои резюме" if docs else "Готовых резюме пока нет.")
             for key, role, date in docs:
-                ui.button(role[:36] + " · " + date, "show", key)
-            ui.button("‹ К конструктору", "home")
+                ui.button("📄 " + role[:36] + " · " + date, "show", key)
+            ui.button("⬅️ К конструктору", "home")
             return ui
         elif action in ("show", "files", "delete", "remove"):
             if action == "show":
@@ -156,23 +156,23 @@ class Builder:
                     "Удалить анкету, её черновик правок, фото и оба файла? "
                     "Сообщения и файлы, уже полученные в Telegram, останутся в чате."
                 )
-                ui.button("Удалить", "remove")
-                ui.button("Отмена", "show", key)
+                ui.button("🗑 Удалить", "remove")
+                ui.button("↩️ Отмена", "show", key)
                 return ui
             if action == "files":
                 return ready(data, store.files(key))
             ui = Screen(summary(data), photo=photo)
-            ui.button("Получить PDF и DOCX", "files")
-            ui.button("Редактировать резюме", "edit")
-            ui.button("Удалить резюме", "delete")
-            ui.button("‹ Мои резюме", "library")
+            ui.button("📥 Получить PDF и DOCX", "files")
+            ui.button("✏️ Редактировать резюме", "edit")
+            ui.button("🗑 Удалить резюме", "delete")
+            ui.button("⬅️ Мои резюме", "library")
             return ui
         elif action == "sections":
             state["view"] = "sections"
             ui = Screen("Какой раздел исправить?")
             for index, name in enumerate(SECTIONS[:-1]):
                 ui.button(f"{index + 1}. {name}", "section", index)
-            ui.button("‹ К проверке", "review")
+            ui.button("⬅️ К проверке", "review")
             return ui
         elif action == "section":
             jump(draft, arg)
@@ -188,8 +188,8 @@ class Builder:
             except Exception as exc:
                 logging.getLogger(__name__).error("Resume generation failed (%s)", type(exc).__name__)
                 ui = Screen("Не удалось собрать файлы. Ответы сохранены.")
-                ui.button("Повторить попытку", "generate")
-                ui.button("Вернуться к проверке", "review")
+                ui.button("🔄 Повторить попытку", "generate")
+                ui.button("⬅️ Вернуться к проверке", "review")
                 return ui
             key = store.publish(draft["original"], data, photo, *files)
             store.set_photo(None)
@@ -211,11 +211,11 @@ class Builder:
             state["view"] = "review"
             ui = Screen("Этап 10 из 10 · Проверка\n\n" + summary(draft["data"]), photo=store.photo())
             if complete(draft["data"]):
-                ui.button("Сформировать резюме", "generate")
+                ui.button("📄 Сформировать резюме", "generate")
             else:
                 ui.text += "\nУкажи фамилию и имя, должность и хотя бы один контакт."
-            ui.button("Редактировать раздел", "sections")
-            ui.button("В главное меню", "exit")
+            ui.button("✏️ Редактировать раздел", "sections")
+            ui.button("🏠 В главное меню", "exit")
             return ui
         state["view"] = "ask"
         return question(draft, config, username)
@@ -228,7 +228,7 @@ def ready(data, files):
         filename="Резюме_" + data["name"].split()[0][:45],
         mode="ready",
     )
-    ui.button("Редактировать резюме", "edit")
-    ui.button("Мои резюме", "library")
-    ui.button("В главное меню", "exit")
+    ui.button("✏️ Редактировать резюме", "edit")
+    ui.button("📂 Мои резюме", "library")
+    ui.button("🏠 В главное меню", "exit")
     return ui
