@@ -6,7 +6,7 @@ import { UniversityCrest } from "@/components/opening-screen";
 import { StudentLink } from "@/components/student-link";
 import { useStudentConsultations } from "../model/provider";
 import { ProfileScreen, StudentInitials } from "./profile";
-import { VacancyPlaceholder } from "@/features/vacancies/placeholder";
+import { StudentVacancies } from "@/features/vacancies/student";
 import { StudentEvents } from "@/features/events/calendar";
 import { RequestForm } from "../request/form";
 import { ConsultationDetail } from "./detail";
@@ -54,7 +54,7 @@ export function StudentScreens() {
       )}
       {path === "/" && <HomeScreen />}
       {path === "/profile" && <ProfileScreen />}
-      {path === "/vacancies" && <VacancyPlaceholder />}
+      {path === "/vacancies" && <StudentVacancies />}
       {path === "/events" && <StudentEvents />}
       {path === "/consultations" && <ConsultationsScreen />}
       {path.startsWith("/consultations/") && <ConsultationDetail key={path} id={path.slice("/consultations/".length)} />}
