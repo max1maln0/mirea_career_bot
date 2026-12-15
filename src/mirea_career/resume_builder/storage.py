@@ -3,16 +3,16 @@
 import json
 from uuid import uuid4
 
-from psycopg.types.json import Jsonb
-
-from .encryption import ResumeCipher
+from ..database import Database
 
 
 class Store:
-    def __init__(self, db, owner, cipher: ResumeCipher):
+    def __init__(self, db, owner, database: Database):
         self.db = db
         self.owner = owner
-        self.cipher = cipher
+        self.cipher = database.cipher
+        self.privacy = database.privacy
+        self.tag = self.privacy.token("cv", owner)
 
     def seal(self, field, value):
         raw = value if isinstance(value, bytes) else json.dumps(value, ensure_ascii=False).encode()
@@ -22,35 +22,36 @@ class Store:
         return self.cipher.read(self.owner, field, blob)
 
     def load(self):
-        row = self.db.execute("SELECT state FROM cv_sessions WHERE owner=%s", (self.owner,)).fetchone()
+        row = self.db.execute("SELECT state FROM cv_sessions WHERE owner=%s", (self.tag,)).fetchone()
         return json.loads(self.read("state", row[0])) if row else {}
 
     def save(self, state):
         if not state:
-            self.db.execute("DELETE FROM cv_sessions WHERE owner=%s", (self.owner,))
+            self.db.execute("DELETE FROM cv_sessions WHERE owner=%s", (self.tag,))
             return
         self.db.execute(
             """INSERT INTO cv_sessions(owner, state) VALUES (%s,%s)
             ON CONFLICT(owner) DO UPDATE SET state=excluded.state, updated_at=now()""",
-            (self.owner, self.seal("state", state)),
+            (self.tag, self.seal("state", state)),
         )
 
     def photo(self):
-        row = self.db.execute("SELECT photo FROM cv_sessions WHERE owner=%s", (self.owner,)).fetchone()
+        row = self.db.execute("SELECT photo FROM cv_sessions WHERE owner=%s", (self.tag,)).fetchone()
         return self.read("portrait", row[0]) if row and row[0] else None
 
     def set_photo(self, image):
         self.db.execute(
             "UPDATE cv_sessions SET photo=%s WHERE owner=%s",
-            (self.seal("portrait", image) if image else None, self.owner),
+            (self.seal("portrait", image) if image else None, self.tag),
         )
 
     def settings(self, lock=False):
         sql = "SELECT config, started, completed FROM cv_settings WHERE id=1"
-        return self.db.execute(sql + (" FOR UPDATE" if lock else "")).fetchone()
+        config, started, completed = self.db.execute(sql + (" FOR UPDATE" if lock else "")).fetchone()
+        return self.privacy.unpack("cv:config", config), started, completed
 
     def configure(self, config):
-        self.db.execute("UPDATE cv_settings SET config=%s WHERE id=1", (Jsonb(config),))
+        self.db.execute("UPDATE cv_settings SET config=%s WHERE id=1", (self.privacy.pack("cv:config", config),))
 
     def started(self):
         self.db.execute("UPDATE cv_settings SET started=started+1 WHERE id=1")
@@ -59,7 +60,7 @@ class Store:
         rows = self.db.execute(
             """SELECT id, answers, updated_at FROM cv_documents
             WHERE owner=%s ORDER BY updated_at DESC""",
-            (self.owner,),
+            (self.tag,),
         )
         return [
             (str(key), json.loads(self.read(f"{key}:data", blob))["role"], date.strftime("%d.%m.%Y"))
@@ -68,7 +69,7 @@ class Store:
 
     def get(self, key):
         row = self.db.execute(
-            "SELECT answers,photo FROM cv_documents WHERE owner=%s AND id=%s", (self.owner, key)
+            "SELECT answers,photo FROM cv_documents WHERE owner=%s AND id=%s", (self.tag, key)
         ).fetchone()
         if not row:
             raise ValueError("Резюме не найдено.")
@@ -79,7 +80,7 @@ class Store:
 
     def files(self, key):
         row = self.db.execute(
-            "SELECT pdf,docx FROM cv_documents WHERE owner=%s AND id=%s", (self.owner, key)
+            "SELECT pdf,docx FROM cv_documents WHERE owner=%s AND id=%s", (self.tag, key)
         ).fetchone()
         if not row:
             raise ValueError("Резюме не найдено.")
@@ -95,7 +96,7 @@ class Store:
             """INSERT INTO cv_documents(owner,id,answers,photo,pdf,docx)
             VALUES (%s,%s,%s,%s,%s,%s)""",
             (
-                self.owner,
+                self.tag,
                 key,
                 self.seal(f"{key}:data", answers),
                 self.seal(f"{key}:photo", photo) if photo else None,
@@ -107,6 +108,6 @@ class Store:
 
     def remove(self, key):
         if not self.db.execute(
-            "DELETE FROM cv_documents WHERE owner=%s AND id=%s", (self.owner, key)
+            "DELETE FROM cv_documents WHERE owner=%s AND id=%s", (self.tag, key)
         ).rowcount:
             raise ValueError("Резюме не найдено.")

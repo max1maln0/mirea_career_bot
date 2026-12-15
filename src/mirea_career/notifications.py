@@ -6,17 +6,27 @@ import smtplib
 import ssl
 import time
 from dataclasses import dataclass, field
+from email.message import EmailMessage
 from urllib.parse import urljoin
 from uuid import UUID
-from email.message import EmailMessage
 
-from psycopg import Error as DatabaseError
 from aiogram import Bot
-from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, WebAppInfo
+from aiogram.exceptions import (
+    TelegramBadRequest,
+    TelegramForbiddenError,
+    TelegramRetryAfter,
+)
+from aiogram.types import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    LinkPreviewOptions,
+    WebAppInfo,
+)
+from psycopg import Error as DatabaseError
 
 from .consultations.notices import for_consultant, notice
 from .consultations.validation import valid_email
+from .resume_builder.encryption import EncryptedDataError
 from .urls import checked_https
 
 log = logging.getLogger(__name__)
@@ -63,7 +73,7 @@ def claim(database, staff_enabled=True):
     with database.pool.connection() as db:
         now = int(time.time())
         row = db.execute("""
-            SELECT q.id, q.channel, q.attempts, c.payload FROM link_outbox q
+            SELECT q.id, q.channel, q.attempts, c.id, c.owner, c.payload FROM link_outbox q
             JOIN consultations c ON c.id=q.request_id
             WHERE q.due <= %s AND (%s OR NOT (
                 starts_with(q.channel, 'staff:') OR q.channel IN ('staff_reminder', 'missing_link', 'outcome')
@@ -72,7 +82,9 @@ def claim(database, staff_enabled=True):
         """, (now, staff_enabled)).fetchone()
         if row:
             db.execute("UPDATE link_outbox SET due=%s WHERE id=%s", (now + 120, row[0]))
-        return row
+    if row:
+        # Keep the lease on a damaged message so it cannot block other recipients.
+        return (*row[:3], database.privacy.item(*row[3:]))
 
 
 def finish(database, key, delay):
@@ -139,6 +151,8 @@ def enable_notifications(app, store, token, app_url: str | None = None):
                 try:
                     if await deliver_one(store.database, bot, mail, store.consultant, app_url):
                         continue
+                except EncryptedDataError:
+                    log.error("Cannot decrypt notification record")
                 except DatabaseError:
                     log.warning("Notification queue unavailable")
                 await asyncio.sleep(3)

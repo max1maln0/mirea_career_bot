@@ -10,7 +10,6 @@ from psycopg.types.json import Jsonb
 
 from mirea_career.database import Database
 
-
 # Fixed columns only. Preserve relative order when assigning new identity values.
 TABLES = {
     "consultations": ("id", "owner", "payload"),
@@ -24,12 +23,27 @@ TABLES = {
 }
 
 
-def convert(column, value):
-    if column in ("payload", "periods"):
-        return Jsonb(json.loads(value))
-    if column == "published":
-        return bool(value)
-    return value
+def encrypted_values(db, privacy, name, row):
+    if name == "student_profiles":
+        owner = privacy.owner(row[0])
+        return owner, privacy.seal(f"profile:{owner.hex()}", row[1].encode())
+    if name == "resumes":
+        key, pdf = row
+        (owner,) = db.execute("SELECT owner FROM consultations WHERE id=%s", (key,)).fetchone()
+        return key, privacy.attachment(key, owner, pdf)
+    if name == "recent_requests":
+        return privacy.token("rate", row[0]), row[1]
+    if name == "vacancies":
+        return row[0], privacy.seal(f"vacancy:{row[0]}", row[1].encode())
+    if name == "events":
+        key, starts, published, version, payload, cover = row
+        return (key, starts, bool(published), version, privacy.seal(f"event:{key}", payload.encode()),
+                privacy.seal(f"cover:{key}", cover) if cover else None)
+    if name == "closures":
+        return row[0], row[1], Jsonb(json.loads(row[2]))
+    if name == "link_outbox":
+        return row
+    raise ValueError("Unknown table")
 
 
 def migrate(source: Path, database: Database):
@@ -53,7 +67,13 @@ def migrate(source: Path, database: Database):
             rows = old.execute(f"SELECT {', '.join(columns)} FROM {name} ORDER BY rowid")
             count = 0
             for row in rows:
-                db.execute(insert, tuple(convert(k, v) for k, v in zip(columns, row, strict=True)))
+                if name == "consultations":
+                    item = json.loads(row[2])
+                    if item["id"] != row[0] or item["_owner"] != row[1]:
+                        raise ValueError("Inconsistent consultation identity")
+                    database.privacy.insert(db, item)
+                else:
+                    db.execute(insert, encrypted_values(db, database.privacy, name, row))
                 count += 1
             total = db.execute(sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(name))).fetchone()[0]
             if total != count:

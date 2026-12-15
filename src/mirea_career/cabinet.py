@@ -3,7 +3,6 @@ import time
 from typing import Literal
 from uuid import UUID
 
-from psycopg.types.json import Jsonb
 from pydantic import Field, StrictBool, field_validator, model_validator
 
 from .consultations.errors import Problem
@@ -61,30 +60,34 @@ class Vacancy(Model):
 class Cabinet:
     def __init__(self, database: Database):
         self.database = database
+        self.privacy = database.privacy
 
     def vacancies(self):
         with self.database.pool.connection() as db:
-            return [row[0] for row in db.execute("SELECT payload FROM vacancies ORDER BY seq DESC")]
+            return [self.privacy.unpack(f"vacancy:{key}", blob)
+                    for key, blob in db.execute("SELECT id, payload FROM vacancies ORDER BY seq DESC")]
 
     def save_vacancy(self, draft):
         item = draft.model_dump(mode="json")
         with self.database.edit_record("vacancy", item["id"]) as db:
             row = db.execute("SELECT payload FROM vacancies WHERE id=%s", (item["id"],)).fetchone()
-            if (row[0]["version"] if row else 0) != draft.version:
+            context = f"vacancy:{item['id']}"
+            if (self.privacy.unpack(context, row[0])["version"] if row else 0) != draft.version:
                 raise Problem(409, "Вакансия изменилась. Обновите список и проверьте данные.")
             item["version"] += 1
             db.execute("""INSERT INTO vacancies(id, payload) VALUES (%s, %s)
                           ON CONFLICT (id) DO UPDATE SET payload=EXCLUDED.payload, seq=DEFAULT""",
-                       (item["id"], Jsonb(item)))
+                       (item["id"], self.privacy.pack(context, item)))
         return item
 
     def profile(self, user):
         with self.database.pool.connection() as db:
-            return preferences(db, user)
+            return preferences(db, self.privacy, user)
 
     def update(self, user, edit):
         with self.database.calendar_write() as db:
-            profile = preferences(db, user)
+            owner = self.privacy.owner(user)
+            profile = preferences(db, self.privacy, user)
             if edit.version != profile["version"]:
                 raise Problem(409, "Профиль изменился. Открой его заново и проверь данные.")
             profile["version"] += 1
@@ -92,10 +95,12 @@ class Cabinet:
                 profile.update(data=edit.data.model_dump(), acceptedAt=int(time.time()), consentVersion=OPTIONS["consent"]["version"])
             else:
                 profile.update(updates=edit.updates, reminders=edit.reminders)
-                for (item,) in db.execute("SELECT payload FROM consultations WHERE owner=%s", (user,)):
+                for row in db.execute("SELECT id, owner, payload FROM consultations WHERE owner=%s", (owner,)):
+                    item = self.privacy.item(*row)
                     if not edit.updates:
                         clear_updates(db, item["id"])
                     schedule(db, item, profile)
             db.execute("""INSERT INTO student_profiles(owner, payload) VALUES (%s, %s)
-                          ON CONFLICT (owner) DO UPDATE SET payload=EXCLUDED.payload""", (user, Jsonb(profile)))
+                          ON CONFLICT (owner) DO UPDATE SET payload=EXCLUDED.payload""",
+                       (owner, self.privacy.pack(f"profile:{owner.hex()}", profile)))
             return profile

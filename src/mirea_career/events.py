@@ -5,7 +5,6 @@ from io import BytesIO
 from uuid import UUID
 
 from PIL import Image, ImageOps
-from psycopg.types.json import Jsonb
 from pydantic import Field, ValidationError
 
 from .consultations.errors import Problem
@@ -48,24 +47,26 @@ def cover(data: str) -> bytes:
 class Events:
     def __init__(self, database: Database):
         self.database = database
+        self.privacy = database.privacy
 
     def list(self, staff):
         with self.database.pool.connection() as db:
-            sql = "SELECT payload FROM events"
+            sql = "SELECT id, payload FROM events"
             args = ()
             if not staff:
                 sql += " WHERE published AND starts>=%s"
                 args = (datetime.now(MOSCOW).strftime("%Y-%m-%d %H:%M"),)
-            return [row[0] for row in db.execute(sql + " ORDER BY starts, id", args)]
+            return [self.privacy.unpack(f"event:{key}", payload)
+                    for key, payload in db.execute(sql + " ORDER BY starts, id", args)]
 
     def image(self, key, staff):
         with self.database.pool.connection() as db:
-            row = db.execute("""SELECT cover FROM events WHERE id=%s AND
+            row = db.execute("""SELECT cover, id FROM events WHERE id=%s AND
                               (%s OR (published AND starts>=%s))""",
                              (key, staff, datetime.now(MOSCOW).strftime("%Y-%m-%d %H:%M"))).fetchone()
             if not row or not row[0]:
                 raise Problem(404, "Обложка недоступна.")
-            return row[0]
+            return self.privacy.read(f"cover:{row[1]}", row[0])
 
     def save(self, data):
         try:
@@ -80,13 +81,16 @@ class Events:
             raise Problem(422, "Для публикации выберите будущее время по Москве.")
         photo = cover(event.photo) if event.photo else None
         item = event.model_dump(mode="json", exclude={"photo"})
+        context = f"event:{item['id']}"
+        if photo:
+            photo = self.privacy.seal(f"cover:{item['id']}", photo)
         with self.database.edit_record("event", item["id"]) as db:
             previous = db.execute("SELECT version, cover, payload FROM events WHERE id=%s", (item["id"],)).fetchone()
             if event.version != (previous[0] if previous else 0):
                 raise Problem(409, "Мероприятие изменилось. Откройте его заново.")
             # Previously saved free-text venues may be kept unchanged on that event only.
             if event.place not in OPTIONS["eventPlaces"] and (
-                not previous or previous[2]["place"] != event.place
+                not previous or self.privacy.unpack(context, previous[2])["place"] != event.place
             ):
                 raise Problem(422, "Выберите место проведения из списка.")
             if previous and event.photo is None:
@@ -96,5 +100,5 @@ class Events:
                           VALUES (%s, %s, %s, %s, %s, %s)
                           ON CONFLICT (id) DO UPDATE SET starts=EXCLUDED.starts, published=EXCLUDED.published,
                               version=EXCLUDED.version, payload=EXCLUDED.payload, cover=EXCLUDED.cover""",
-                       (item["id"], starts, event.published, item["version"], Jsonb(item), photo))
+                       (item["id"], starts, event.published, item["version"], self.privacy.pack(context, item), photo))
         return item

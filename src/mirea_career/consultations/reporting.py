@@ -141,15 +141,18 @@ class Report:
         years = {self.now.year}
         options = {key: dict.fromkeys(OPTIONS[key + "s"]) for key in ("institute", "course", "topic")}
         digest = hashlib.sha256()
-        with database.pool.connection() as db:
-            for (item,) in db.execute("SELECT payload FROM consultations ORDER BY seq DESC"):
+        with database.pool.connection() as db, db.cursor("report", binary=True) as records:
+            records.itersize = 256
+            records.execute("SELECT id, owner, payload FROM consultations ORDER BY seq DESC")
+            for record in records:
+                item = database.privacy.item(*record)
                 row = make_row(item, filters.basis, now)
                 if row.created:
                     years.add(row.created.year)
                 if row.meeting:
                     years.add(int(row.meeting["date"][:4]))
-                for key in options:
-                    options[key][row.field(key)] = None
+                for key, values in options.items():
+                    values[row.field(key)] = None
                 if not filters.matches(row):
                     continue
                 self.rows.append(row)

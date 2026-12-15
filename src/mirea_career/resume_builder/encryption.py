@@ -1,4 +1,4 @@
-"""Versioned envelopes for private resume fields. Keys stay in the bot process."""
+"""Versioned envelopes for private resume fields. The same RSA key also protects the database key."""
 
 import base64
 import hashlib

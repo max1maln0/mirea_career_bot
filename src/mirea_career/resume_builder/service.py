@@ -13,19 +13,18 @@ LIMIT = 5
 
 
 class Builder:
-    def __init__(self, database, cipher, staff):
+    def __init__(self, database, staff):
         self.database = database
-        self.cipher = cipher
         self.staff = staff
 
     def wants_photo(self, owner):
         with self.database.snapshot() as db:
-            state = Store(db, owner, self.cipher).load()
+            state = Store(db, owner, self.database).load()
             return state.get("view") == "ask" and current(state["draft"]) == "photo"
 
     def handle(self, owner, event, payload=None, username=None):
-        with self.database.edit_record("cv", str(owner)) as db:
-            store = Store(db, owner, self.cipher)
+        with self.database.edit_record("cv", self.database.privacy.token("cv", owner).hex()) as db:
+            store = Store(db, owner, self.database)
             state = store.load()
             view = state.get("view")
             if event == "pause":

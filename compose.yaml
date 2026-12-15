@@ -13,6 +13,7 @@ x-runtime: &runtime
     driver: local
 
 x-telegram: &telegram
+  CV_RSA_PRIVATE_KEY_B64: ${CV_RSA_PRIVATE_KEY_B64:?Set CV_RSA_PRIVATE_KEY_B64}
   BOT_TOKEN: ${BOT_TOKEN:?Set BOT_TOKEN}
   MINI_APP_URL: ${MINI_APP_URL:?Set MINI_APP_URL}
   STAFF_TELEGRAM_IDS: ${STAFF_TELEGRAM_IDS:?Set STAFF_TELEGRAM_IDS}
@@ -57,7 +58,7 @@ services:
       test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8010/health', timeout=3).close()"]
       interval: 15s
       timeout: 4s
-      start_period: 15s
+      start_period: 120s
       retries: 4
 
   web:
@@ -88,7 +89,6 @@ services:
       <<: *telegram
       DB_HOST: db
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
-      CV_RSA_PRIVATE_KEY_B64: ${CV_RSA_PRIVATE_KEY_B64:-}
     depends_on:
       web:
         condition: service_healthy

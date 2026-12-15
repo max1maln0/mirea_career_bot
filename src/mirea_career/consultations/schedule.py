@@ -1,14 +1,15 @@
 """Exceptions to the consultant's calendar, in Moscow local time."""
 import hashlib
 import json
-from datetime import date as calendar_date, datetime, timedelta
+from datetime import date as calendar_date
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 from psycopg.types.json import Jsonb
 from pydantic import Field, model_validator
 
 from .errors import Problem
-from .models import Clock, Model, MOSCOW
+from .models import MOSCOW, Clock, Model
 from .reminders import clear_updates, enqueue, preferences
 from .validation import bookable
 from .workflow import current_item
@@ -81,7 +82,7 @@ def free_parts(slot, periods):
     return parts
 
 
-def review_requests(db, edit, periods, moment, telegram):
+def review_requests(db, privacy, edit, periods, moment, telegram):
     """Recalculate under the write lock, even on confirmation. Return counts only."""
     day = edit.date
     now = moment.strftime("%Y-%m-%d%H:%M")
@@ -92,16 +93,13 @@ def review_requests(db, edit, periods, moment, telegram):
     affected = []
     lost = []
     restored = []
-    rows = db.execute("""
-        SELECT payload FROM consultations
-        WHERE payload ->> 'outcome' IS NULL
-          AND (payload ->> 'status' IN ('in_review', 'needs_reply') OR payload -> 'rescheduleOptions' IS NOT NULL)
-          AND EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(payload -> 'rescheduleOptions',
-                                                                  payload -> 'intervals')) AS slot
-                      WHERE slot ->> 'date' = %s)
-        ORDER BY id
-    """, (day,))
-    for (raw,) in rows:
+    for raw in privacy.on_day(db, day):
+        if raw.get("outcome") is not None:
+            continue
+        if raw["status"] not in ("in_review", "needs_reply") and not raw.get("rescheduleOptions"):
+            continue
+        if not any(slot["date"] == day for slot in (raw.get("rescheduleOptions") or raw["intervals"])):
+            continue
         item = current_item(raw, now)
         if item.get("proposal") or (item["status"] != "in_review" and not item.get("rescheduleOptions")):
             continue
@@ -119,7 +117,7 @@ def review_requests(db, edit, periods, moment, telegram):
         if item.get("needsNewDates") and remains:
             restored.append(item)
         if changed:
-            notify = not remains and telegram and item["_owner"] > 0 and preferences(db, item["_owner"])["updates"]
+            notify = not remains and telegram and item["_owner"] > 0 and preferences(db, privacy, item["_owner"])["updates"]
             affected.append((item["id"], item["version"], remains, notify))
             if not remains:
                 lost.append((item, notify))
@@ -140,7 +138,7 @@ def review_requests(db, edit, periods, moment, telegram):
             enqueue(db, item, "update:closed")
     for item in restored + [record for record, _ in lost]:
         item["version"] += 1
-        db.execute("UPDATE consultations SET payload=%s WHERE id=%s", (Jsonb(item), item["id"]))
+        privacy.update(db, item)
 
 
 def update_schedule(database, edit: ScheduleEdit, telegram=False):
@@ -155,9 +153,7 @@ def update_schedule(database, edit: ScheduleEdit, telegram=False):
         if day < now[:10]:
             raise Problem(409, "Эта дата уже прошла.")
         if periods != []:
-            rows = db.execute("""SELECT payload FROM consultations WHERE
-                payload #>> '{meeting,date}'=%s OR payload #>> '{proposal,date}'=%s""", (day, day))
-            for (raw,) in rows:
+            for raw in database.privacy.on_day(db, day):
                 item = current_item(raw, now)
                 for key in ("meeting", "proposal"):
                     slot = item.get(key)
@@ -166,7 +162,7 @@ def update_schedule(database, edit: ScheduleEdit, telegram=False):
                     if overlaps(periods, slot):
                         reason = "назначена встреча" if key == "meeting" else "ожидается ответ студента"
                         raise Problem(409, f"С {slot['from']} до {slot['to']} {reason}. Выберите другое время.")
-        impact = review_requests(db, edit, periods, moment, telegram)
+        impact = review_requests(db, database.privacy, edit, periods, moment, telegram)
         if impact:
             return {"impact": impact, "error": "Проверьте, как изменятся заявки, и подтвердите закрытие приёма."}
         if periods == []:

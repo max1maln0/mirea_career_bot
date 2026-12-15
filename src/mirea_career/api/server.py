@@ -11,17 +11,18 @@ from aiohttp import web
 from psycopg import Error as DatabaseError
 from pydantic import ValidationError
 
-from mirea_career.consultations.archive import MIME, registry
-from mirea_career.consultations.reporting import Export, Filters, Report
-from mirea_career.events import Events
 from mirea_career.cabinet import Cabinet, ProfileEdit, Vacancy
+from mirea_career.consultations.archive import MIME, registry
 from mirea_career.consultations.errors import Problem
 from mirea_career.consultations.models import Change, Request
+from mirea_career.consultations.reporting import Export, Filters, Report
 from mirea_career.consultations.repository import ConsultationRepository
-from mirea_career.consultations.schedule import ScheduleEdit, update_schedule
 from mirea_career.consultations.resume import MAX_BODY, decode_resume
+from mirea_career.consultations.schedule import ScheduleEdit, update_schedule
 from mirea_career.consultations.validation import MESSAGES
+from mirea_career.events import Events
 from mirea_career.notifications import enable_notifications
+from mirea_career.resume_builder.encryption import EncryptedDataError
 
 from .auth import authenticate
 from .limits import RequestLimit
@@ -235,7 +236,7 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
             return web.json_response({"error": "Слишком большой запрос."}, status=413)
         except TimeoutError:
             return web.json_response({"error": "Время ожидания истекло."}, status=408)
-        except DatabaseError:
+        except (DatabaseError, EncryptedDataError):
             return web.json_response({"error": "База временно недоступна. Повторите позже."}, status=503)
         except Problem as exc:
             return web.json_response({"error": str(exc)}, status=exc.status)

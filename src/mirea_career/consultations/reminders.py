@@ -5,9 +5,12 @@ from datetime import datetime
 from .models import MOSCOW
 
 
-def preferences(db, owner):
+def preferences(db, privacy, user):
+    owner = privacy.owner(user)
     row = db.execute("SELECT payload FROM student_profiles WHERE owner=%s", (owner,)).fetchone()
-    return row[0] if row else {"version": 0, "data": None, "updates": True, "reminders": True}
+    if not row:
+        return {"version": 0, "data": None, "updates": True, "reminders": True}
+    return privacy.unpack(f"profile:{owner.hex()}", row[0])
 
 
 def enqueue(db, item, channel, due=0):
@@ -37,7 +40,7 @@ def clear_updates(db, key):
     db.execute("DELETE FROM link_outbox WHERE request_id=%s AND (channel='update' OR channel LIKE 'update:%%')", (key,))
 
 
-def notify_change(db, before, item, action, by_staff, channels, consultant):
+def notify_change(db, privacy, before, item, action, by_staff, channels, consultant):
     if item["_owner"] <= 0 or "telegram" not in channels:
         return
     if action in ("offer", "times") and all(
@@ -45,7 +48,7 @@ def notify_change(db, before, item, action, by_staff, channels, consultant):
     ):
         return
     key = item["id"]
-    profile = preferences(db, item["_owner"])
+    profile = preferences(db, privacy, item["_owner"])
     if action in ("cancel", "result"):
         db.execute("DELETE FROM link_outbox WHERE request_id=%s", (key,))
         if action == "result":
