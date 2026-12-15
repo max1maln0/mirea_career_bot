@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { resource } from "../consultations/api/client";
+import { CoverCache } from "./cover-cache";
 
 export type CareerEvent = {
   id: string; version: number; title: string; description: string;
@@ -28,22 +29,8 @@ export function EventsProvider({ children }: { children: ReactNode }) {
   const revision = useRef(0);
   const loading = useRef(false);
 
-  // Cache only within this authenticated session. Never put private covers in browser storage.
-  const covers = useRef(new Map<string, Blob>());
-  const loadCover = useCallback(async (id: string, version: number, signal: AbortSignal, retry: boolean) => {
-    const key = id + ":" + version;
-    const cache = covers.current;
-    const hit = cache.get(key);
-    if (hit && !retry) return hit;
-    const response = await resource("/api/events?id=" + encodeURIComponent(id), undefined, signal);
-    const blob = await response.blob();
-    if (blob.type !== "image/webp" || !blob.size) throw new Error("Не удалось загрузить афишу.");
-    if (!signal.aborted) {
-      if (cache.size >= 8) cache.delete(cache.keys().next().value!);
-      cache.set(key, blob);
-    }
-    return blob;
-  }, []);
+  const [covers] = useState(() => new CoverCache());
+  useEffect(() => covers.retain(items), [covers, items]);
 
   const reload = useCallback(async () => {
     if (document.hidden || loading.current) return;
@@ -83,7 +70,7 @@ export function EventsProvider({ children }: { children: ReactNode }) {
     setError("");
   }
 
-  return <Context.Provider value={{ items, loaded, error, reload, save, loadCover }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ items, loaded, error, reload, save, loadCover: covers.load }}>{children}</Context.Provider>;
 }
 
 export function useEvents() {
