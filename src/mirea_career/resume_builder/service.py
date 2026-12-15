@@ -2,7 +2,9 @@
 
 import logging
 import secrets
+import time
 
+from ..consultations.validation import OPTIONS
 from .admin import settings_screen
 from .documents import DEFAULT_COLOR, render
 from .questions import MULTI, SECTIONS
@@ -21,6 +23,26 @@ from .survey import (
 )
 
 LIMIT = 5
+POLICY = OPTIONS["consent"]
+
+
+def accepted(record):
+    return record.get("version") == POLICY["version"] and bool(record.get("acceptedAt"))
+
+
+def consent_screen(state, target):
+    state["view"] = "consent"
+    ui = Screen(
+        "🔐 Обработка персональных данных\n\n"
+        "Бот сохранит твои ответы и фото, если ты его добавишь. "
+        "По ним он подготовит резюме в PDF и Word. Черновик и готовое резюме "
+        "можно удалить в разделе «Мои резюме».\n\n"
+        "Даёшь согласие на обработку персональных данных для создания и хранения резюме?",
+        mode="consent",
+    )
+    ui.button("✅ Даю согласие", "consent", [target, POLICY["version"]])
+    ui.button("⬅️ Не даю согласия", "home" if target == "new" else "library")
+    return ui
 
 
 class Builder:
@@ -33,7 +55,11 @@ class Builder:
             state = Store(db, owner, self.database).load()
             if state.get("draft") and not state.get("schema"):
                 upgrade(state["draft"])
-            return state.get("view") == "ask" and current(state["draft"]) == "photo"
+            if state.get("view") != "ask" or current(state["draft"]) != "photo":
+                return False
+            if not accepted(state["draft"].get("consent", {})):
+                return None  # Ask for consent before downloading a legacy session's first photo.
+            return True
 
     def handle(self, owner, event, payload=None, username=None):
         tag = self.database.privacy.token("cv", owner)
@@ -78,6 +104,12 @@ class Builder:
                     return
             elif event not in ("open", "admin"):
                 return
+            # Reopen old sessions without consuming a contact, answer or stale
+            # generation callback before the current policy has been accepted.
+            if (view in ("ask", "review", "sections") and state.get("draft")
+                    and not accepted(state["draft"].get("consent", {}))
+                    and event not in ("open", "exit", "home", "library", "admin")):
+                event, payload = "resume", None
             if event == "share":
                 state.update(sharing=True, schema=2)
                 store.save(state)
@@ -132,6 +164,12 @@ class Builder:
         draft = state.get("draft")
         state.pop("target", None)
         config = store.settings()[0]
+        consent = None
+        if action == "consent":
+            action, version = arg
+            if version != POLICY["version"]:
+                return consent_screen(state, action)
+            consent = {"version": version, "acceptedAt": int(time.time())}
         if action in ("open", "home", "library", "new", "edit"):
             store.park(state)
         if action in ("open", "home"):
@@ -194,15 +232,28 @@ class Builder:
                 ui.button("⬅️ Назад", "home")
                 return ui
         if action == "new":
+            if not consent:
+                return consent_screen(state, "new")
             store.started()
             draft = state["draft"] = start(config)
-        elif action == "continue":
-            draft = state["draft"] = store.take_draft(arg)
+            draft["consent"] = consent
+        elif action in ("continue", "resume"):
+            if action == "continue":
+                draft = state["draft"] = store.take_draft(arg)
+            if consent:
+                draft["consent"] = consent
+            if not accepted(draft.get("consent", {})):
+                return consent_screen(state, "resume")
             draft.pop("last_section", None)
         elif action == "edit":
             data, photo = store.get(state["selected"])
+            previous = data.pop("_consent", {})
+            consent = consent or previous
+            if not accepted(consent):
+                return consent_screen(state, "edit")
             store.set_photo(photo)
             draft = state["draft"] = start(config, data, state["selected"])
+            draft["consent"] = consent
         elif action in ("show", "files", "delete", "remove"):
             if action == "show":
                 state["selected"] = arg
@@ -262,7 +313,8 @@ class Builder:
                 ui.button("🔄 Повторить попытку", "generate")
                 ui.button("⬅️ Вернуться к проверке", "review")
                 return ui
-            key = store.publish(draft["original"], data, photo, *files)
+            answers = {**data, "_consent": draft["consent"]}
+            key = store.publish(draft["original"], answers, photo, *files)
             store.set_photo(None)
             state.clear()
             state.update(view="saved", selected=key)

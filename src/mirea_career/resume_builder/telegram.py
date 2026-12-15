@@ -27,7 +27,7 @@ from mirea_career.bot.handlers.start import start
 from mirea_career.config import Settings
 
 from .photos import MAX_BYTES, as_png, portrait
-from .service import Builder
+from .service import POLICY, Builder
 
 router = Router(name="resume_builder")
 router.message.filter(F.chat.type == ChatType.PRIVATE)
@@ -78,6 +78,8 @@ def keyboard(ui, settings, staff):
             )
             index += 1
         rows.append(buttons)
+    if ui.mode == "consent":
+        rows.insert(0, [InlineKeyboardButton(text="📄 Положение РТУ МИРЭА", url=POLICY["url"])])
     if ui.mode == "ready" and settings.mini_app_url and not staff:
         rows.insert(
             1,
@@ -159,7 +161,14 @@ async def dispatch(message, builder, settings, event, payload=None, username=Non
     try:
         async with workers:
             if event == "upload":
-                if not await asyncio.to_thread(builder.wants_photo, owner):
+                allowed = await asyncio.to_thread(builder.wants_photo, owner)
+                if allowed is False:
+                    return
+                if allowed is None:
+                    # An old active survey needs consent before accepting another answer.
+                    ui = await asyncio.to_thread(builder.handle, owner, "invalid", "Отправь фото ещё раз.")
+                    if ui:
+                        await deliver(message, ui, settings)
                     return
                 picture = message.photo[-1] if message.photo else message.document
                 try:
