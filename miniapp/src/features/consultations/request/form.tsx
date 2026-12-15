@@ -170,7 +170,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
                   </label>
                 ))}
               </div>
-              {showOffice && <p className="mt-2 text-sm text-muted">Очно · {office}</p>}
+              {showOffice && <p className="mt-2 text-sm text-muted">{office}</p>}
               {errors.format && <p role="alert" className="text-sm text-red-800">{errors.format}</p>}
             </fieldset>
             <Field name="comment" error={errors.comment} label={customTopic ? "Какой вопрос хочешь обсудить?" : "Комментарий (необязательно)"}>
@@ -214,9 +214,16 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
         {review && (
           <div className="space-y-3 wrap-anywhere">
             <Section title={review.topic} icon={MessagesSquare}>
-              <p className="text-sm font-medium text-brand-deep">{formatLabels[review.format]} · Время московское</p>
-              {review.format !== "online" && <p className="text-sm">Очно · {office}</p>}
-              <TimeOptions times={intervals} closures={closures}/>
+              <div className="space-y-1 text-sm">
+                <p className="font-semibold text-brand-deep">
+                  {review.format === "any" ? "Онлайн или очно" : formatLabels[review.format]}
+                </p>
+                {review.format !== "online" && <p>{office}</p>}
+              </div>
+              <div className="space-y-2">
+                <p className="text-sm font-medium text-muted">Удобное время (МСК)</p>
+                <TimeOptions times={intervals} closures={closures}/>
+              </div>
               {resume && <p className="rounded-xl bg-canvas p-3 text-sm">Резюме · {resume.name}</p>}
               {review.comment && <p className="whitespace-pre-wrap">{review.comment}</p>}
             </Section>
