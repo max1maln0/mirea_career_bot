@@ -136,10 +136,10 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                     result = await asyncio.to_thread(store.create, user, request, pdf)
                 return web.json_response(result)
             if req.path == "/vacancies":
-                if not staff:
-                    raise Problem(403, "Доступ только для сотрудников.")
                 if req.method == "GET":
-                    return web.json_response(await asyncio.to_thread(cabinet.vacancies))
+                    return web.json_response(await asyncio.to_thread(cabinet.vacancies, staff))
+                if not staff:
+                    raise Problem(403, "Публикация доступна только сотрудникам.")
                 vacancy = Vacancy.model_validate(await read_json(req))
                 return web.json_response(await asyncio.to_thread(cabinet.save_vacancy, vacancy))
             if req.path == "/schedule":

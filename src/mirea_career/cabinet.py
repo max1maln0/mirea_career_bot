@@ -1,4 +1,4 @@
-"""Student-owned profile and staff-only vacancy drafts."""
+"""Student profiles and vacancies published by Career Centre staff."""
 import time
 from typing import Literal
 from uuid import UUID
@@ -42,6 +42,13 @@ class Vacancy(Model):
     description: str = Field(min_length=3, max_length=4000)
     url: str = Field(default="", max_length=500)
     archived: StrictBool = False
+    published: StrictBool = False
+
+    @model_validator(mode="after")
+    def check_publication(self):
+        if self.published and (self.archived or not self.url):
+            raise ValueError("publication requires an active vacancy with a reply link")
+        return self
 
     @field_validator("url")
     @classmethod
@@ -62,10 +69,26 @@ class Cabinet:
         self.database = database
         self.privacy = database.privacy
 
-    def vacancies(self):
+    def vacancies(self, staff=False):
+        sql = "SELECT id, payload, published_at FROM vacancies"
+        if staff:
+            sql += " ORDER BY seq DESC"
+        else:
+            sql += " WHERE published_at IS NOT NULL ORDER BY published_at DESC, seq DESC"
         with self.database.pool.connection() as db:
-            return [self.privacy.unpack(f"vacancy:{key}", blob)
-                    for key, blob in db.execute("SELECT id, payload FROM vacancies ORDER BY seq DESC")]
+            items = []
+            for key, blob, published_at in db.execute(sql):
+                item = self.privacy.unpack(f"vacancy:{key}", blob)
+                # A legacy payload without an explicit publication flag is a draft.
+                item["published"] = bool(published_at and item.get("published") and not item.get("archived"))
+                if staff:
+                    items.append(item)
+                elif item["published"] and item.get("url"):
+                    card = {field: item[field] for field in (
+                        "id", "title", "company", "city", "kind", "mode", "salary", "description", "url",
+                    )}
+                    items.append({**card, "publishedAt": published_at.isoformat()})
+            return items
 
     def save_vacancy(self, draft):
         item = draft.model_dump(mode="json")
@@ -75,9 +98,13 @@ class Cabinet:
             if (self.privacy.unpack(context, row[0])["version"] if row else 0) != draft.version:
                 raise Problem(409, "Вакансия изменилась. Обновите список и проверьте данные.")
             item["version"] += 1
-            db.execute("""INSERT INTO vacancies(id, payload) VALUES (%s, %s)
-                          ON CONFLICT (id) DO UPDATE SET payload=EXCLUDED.payload, seq=DEFAULT""",
-                       (item["id"], self.privacy.pack(context, item)))
+            db.execute("""
+                INSERT INTO vacancies(id, payload, published_at)
+                VALUES (%s, %s, CASE WHEN %s THEN now() END)
+                ON CONFLICT (id) DO UPDATE SET payload=EXCLUDED.payload, seq=DEFAULT,
+                    published_at=CASE WHEN EXCLUDED.published_at IS NOT NULL
+                                      THEN COALESCE(vacancies.published_at, EXCLUDED.published_at) END
+            """, (item["id"], self.privacy.pack(context, item), draft.published))
         return item
 
     def profile(self, user):
