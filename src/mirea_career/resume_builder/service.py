@@ -5,6 +5,7 @@ import secrets
 import time
 
 from ..consultations.validation import OPTIONS
+from ..limits import RequestLimit
 from .admin import settings_screen
 from .documents import DEFAULT_COLOR, render
 from .questions import MULTI, SECTIONS
@@ -49,6 +50,7 @@ class Builder:
     def __init__(self, database, staff):
         self.database = database
         self.staff = staff
+        self.generations = RequestLimit(3)
 
     def wants_photo(self, owner):
         with self.database.snapshot() as db:
@@ -302,6 +304,12 @@ class Builder:
             if not draft.get("original") and store.count() >= LIMIT:
                 ui = Screen("Сохранено пять готовых резюме. Удали одно, чтобы выпустить новое.")
                 ui.button("📂 Мои резюме", "library")
+                return ui
+            wait = self.generations.retry_after(store.owner)
+            if wait:
+                ui = Screen(f"Можно сформировать три резюме за минуту. Ответы сохранены. Повтори через {wait} сек.")
+                ui.button("🔄 Повторить попытку", "generate")
+                ui.button("⬅️ К проверке", "review")
                 return ui
             data = draft["data"]
             photo = store.photo()

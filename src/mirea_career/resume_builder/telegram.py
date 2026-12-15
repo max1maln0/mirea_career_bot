@@ -25,14 +25,20 @@ from aiogram.types import (
 
 from mirea_career.bot.handlers.start import start
 from mirea_career.config import Settings
+from mirea_career.limits import RequestLimit
 
 from .photos import MAX_BYTES, as_png, portrait
 from .service import POLICY, Builder
+from .survey import Screen
 
 router = Router(name="resume_builder")
 router.message.filter(F.chat.type == ChatType.PRIVATE)
 router.callback_query.filter(F.message.chat.type == ChatType.PRIVATE)
 workers = asyncio.Semaphore(3)
+uploads = RequestLimit(5)
+# The event loop reserves each owner before waiting for a shared worker.
+# The flag prevents duplicate "busy" replies while that operation is pending.
+active: dict[int, bool] = {}
 
 
 class PhotoBuffer(BytesIO):
@@ -152,6 +158,40 @@ async def deliver(message, ui, settings):
             await request
 
 
+async def process(message, builder, event, payload, username):
+    owner = message.chat.id
+    if event == "upload":
+        allowed = await asyncio.to_thread(builder.wants_photo, owner)
+        if allowed is False:
+            return
+        if allowed is None:
+            # An old active survey needs consent before accepting another answer.
+            return await asyncio.to_thread(builder.handle, owner, "invalid", "Отправь фото ещё раз.")
+        picture = message.photo[-1] if message.photo else message.document
+        try:
+            if (
+                not picture
+                or (picture.file_size or 0) > MAX_BYTES
+                or (not message.photo and not picture.file_size)
+            ):
+                raise ValueError
+            wait = uploads.retry_after(owner)
+            if wait:
+                return Screen(f"Можно загрузить пять фото за минуту. Отправь фото повторно через {wait} сек.")
+            content = PhotoBuffer()
+            await message.bot.download(picture.file_id, destination=content, timeout=20)
+            payload = await asyncio.to_thread(portrait, content.getvalue())
+            event = "photo"
+        except (TelegramAPIError, TimeoutError):
+            event, payload = "invalid", "Не удалось скачать фото из Telegram. Отправь его ещё раз."
+        except (ValueError, OSError):
+            event, payload = (
+                "invalid",
+                "Пришли JPG, PNG или WebP до 5 МБ и 12 Мп, не меньше 80 × 80.",
+            )
+    return await asyncio.to_thread(builder.handle, owner, event, payload, username)
+
+
 async def dispatch(message, builder, settings, event, payload=None, username=None):
     if not builder:
         if event in ("open", "callback"):
@@ -159,37 +199,17 @@ async def dispatch(message, builder, settings, event, payload=None, username=Non
         return
     owner = message.chat.id
     try:
-        async with workers:
-            if event == "upload":
-                allowed = await asyncio.to_thread(builder.wants_photo, owner)
-                if allowed is False:
-                    return
-                if allowed is None:
-                    # An old active survey needs consent before accepting another answer.
-                    ui = await asyncio.to_thread(builder.handle, owner, "invalid", "Отправь фото ещё раз.")
-                    if ui:
-                        await deliver(message, ui, settings)
-                    return
-                picture = message.photo[-1] if message.photo else message.document
-                try:
-                    if (
-                        not picture
-                        or (picture.file_size or 0) > MAX_BYTES
-                        or (not message.photo and not picture.file_size)
-                    ):
-                        raise ValueError
-                    content = PhotoBuffer()
-                    await message.bot.download(picture.file_id, destination=content, timeout=20)
-                    payload = await asyncio.to_thread(portrait, content.getvalue())
-                    event = "photo"
-                except (TelegramAPIError, TimeoutError):
-                    event, payload = "invalid", "Не удалось скачать фото из Telegram. Отправь его ещё раз."
-                except (ValueError, OSError):
-                    event, payload = (
-                        "invalid",
-                        "Пришли JPG, PNG или WebP до 5 МБ и 12 Мп, не меньше 80 × 80.",
-                    )
-            ui = await asyncio.to_thread(builder.handle, owner, event, payload, username)
+        if owner in active:
+            if not active[owner]:
+                active[owner] = True
+                await message.answer("Ещё обрабатываю предыдущий ответ. Дождись сообщения и повтори действие.")
+            return
+        active[owner] = False
+        try:
+            async with workers:
+                ui = await process(message, builder, event, payload, username)
+        finally:
+            active.pop(owner, None)
         if ui and ui.remove_keyboard:
             await message.answer(
                 ui.keyboard_notice if ui.mode != "exit" else "Черновик сохранён.",

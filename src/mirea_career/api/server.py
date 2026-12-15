@@ -19,11 +19,11 @@ from mirea_career.consultations.resume import MAX_BODY, decode_resume
 from mirea_career.consultations.schedule import ScheduleEdit, update_schedule
 from mirea_career.consultations.validation import MESSAGES
 from mirea_career.events import Events
+from mirea_career.limits import RequestLimit
 from mirea_career.notifications import enable_notifications
 from mirea_career.resume_builder.encryption import EncryptedDataError
 
 from .auth import authenticate
-from .limits import RequestLimit
 
 
 def unique_object(pairs):
