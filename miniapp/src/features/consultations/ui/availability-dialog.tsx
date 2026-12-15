@@ -1,5 +1,6 @@
 "use client";
 
+import { TimeField } from "@/components/time-field";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { closureIssue, bookable, dateCount, maxIntervals, intervalError, moscowNow, readableDate, type Availability } from "../model/availability";
@@ -99,16 +100,12 @@ export function AvailabilityDialog({ initial, existing, conflict, onSave, onClos
             </div>
             {restriction}
             <div className="grid grid-cols-2 gap-3">
-              <label className="grid min-w-0 gap-1 text-sm font-semibold">
-                С
-                <input type="time" value={from} onChange={(event) => { setFrom(event.target.value); setError(undefined); }}
-                  className="min-h-12 min-w-0 rounded-xl border border-line bg-canvas px-2 text-base" />
-              </label>
-              <label className="grid min-w-0 gap-1 text-sm font-semibold">
-                До
-                <input type="time" value={to} onChange={(event) => { setTo(event.target.value); setError(undefined); }}
-                  className="min-h-12 min-w-0 rounded-xl border border-line bg-canvas px-2 text-base" />
-              </label>
+              <div className="min-w-0 text-sm font-semibold">С
+                <TimeField label="Начало встречи · МСК" value={from} onChange={v => { setFrom(v); setError(undefined); }}/>
+              </div>
+              <div className="min-w-0 text-sm font-semibold">До
+                <TimeField label="Окончание встречи · МСК" value={to} onChange={v => { setTo(v); setError(undefined); }}/>
+              </div>
             </div>
             {!restriction && <p className="text-sm text-muted">Московское время</p>}
             {error ? <p role="alert" className="text-sm text-red-800">{error}</p> : blocked ?

@@ -1,5 +1,6 @@
 "use client";
 
+import { TimeField } from "@/components/time-field";
 import { useState, type FormEvent } from "react";
 import { Switcher } from "@/components/switcher";
 import { Schedule } from "../consultations/staff/schedule";
@@ -61,6 +62,7 @@ function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) =
   const [photo, setPhoto] = useState<{ data: string; type: string } | null | "">(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [time, setTime] = useState(item?.time ?? "");
   const [date, setDate] = useState(item?.date ?? moscowNow().date);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -72,7 +74,7 @@ function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) =
     if (action !== "publish" && action !== "hide") return;
     const published = action === "publish";
     const data: Draft = { id, version: item?.version ?? 0, title: read("title"), description: read("description"),
-      date, time: read("time"), place: read("place"), url: read("url"), published, photo: photo ? photo.data : photo };
+      date, time, place: read("place"), url: read("url"), published, photo: photo ? photo.data : photo };
     setError("");
     const now = moscowNow();
     const past = published && date + data.time <= now.date + now.time;
@@ -109,7 +111,10 @@ function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) =
           placeholder="Например, День карьеры" defaultValue={item?.title}/>{check.hint("title")}</label>
         <div className="grid min-w-0 min-[390px]:grid-cols-[1.15fr_1fr] gap-3">
           <label className="min-w-0">Дата<input {...check.field("date")} type="date" className={field} required value={date} onChange={(e) => setDate(e.target.value)} />{check.hint("date")}</label>
-          <label className="min-w-0">Время (МСК)<input {...check.field("time")} type="time" className={field} required defaultValue={item?.time}/>{check.hint("time")}</label>
+          <div className="min-w-0">Время (МСК)
+            <TimeField {...check.field("time")} label="Начало мероприятия · МСК" value={time} onChange={setTime}/>
+            {check.hint("time")}
+          </div>
         </div>
         <label className="block">Где пройдёт
           <select {...check.field("place")} className={field} required defaultValue={item?.place ?? ""}>

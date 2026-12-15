@@ -1,5 +1,6 @@
 "use client";
 
+import { TimeField } from "@/components/time-field";
 import { ChevronRight, Clock3, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { moscowNow, readableDate, type DayClosure, type Hours, type ScheduleImpact } from "../model/availability";
@@ -7,7 +8,6 @@ import { useStaffConsultations } from "../model/provider";
 import { ScheduleMonth } from "../ui/schedule-month";
 import { button } from "./styles";
 
-const timeField = "mt-1 block min-h-11 w-full min-w-0 rounded-xl border border-line bg-canvas px-2 text-base font-medium text-ink";
 const dateTitle = new Intl.DateTimeFormat("ru-RU", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 const display = (p: Hours) => p.from + "–" + p.to;
 const summary = (periods: Hours[] | null) => periods === null ? "Весь день" : periods.map(display).join(", ");
@@ -103,12 +103,12 @@ function DayEditor({ date, initial, close }: Selection & { close: (notice?: stri
         {whole ? <p className="text-sm text-muted">Студенты не смогут выбрать этот день для консультации.</p> :
           <div className="space-y-2">
             {hours.map((p, i) => <div key={i} className="flex items-end gap-2">
-              <label className="min-w-0 flex-1 text-sm text-muted">С
-                <input type="time" className={timeField} value={p.from} onChange={e => update(i, { from: e.target.value })}/>
-              </label>
-              <label className="min-w-0 flex-1 text-sm text-muted">До
-                <input type="time" className={timeField} value={p.to} onChange={e => update(i, { to: e.target.value })}/>
-              </label>
+              <div className="min-w-0 flex-1 text-sm text-muted">С
+                <TimeField label="Начало перерыва · МСК" value={p.from} onChange={v => update(i, { from: v })}/>
+              </div>
+              <div className="min-w-0 flex-1 text-sm text-muted">До
+                <TimeField label="Окончание перерыва · МСК" value={p.to} onChange={v => update(i, { to: v })}/>
+              </div>
               {hours.length > 1 && <button type="button" aria-label={"Удалить интервал " + (i + 1)}
                 className="grid size-11 place-items-center text-muted" onClick={() => {
                   setHours(rows => rows.filter((_, n) => n !== i)); setError("");
