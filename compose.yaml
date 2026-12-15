@@ -84,7 +84,11 @@ services:
     image: ${COMPOSE_PROJECT_NAME}-python:local
     pull_policy: never
     command: ["python", "-m", "mirea_career.bot"]
-    environment: *telegram
+    environment:
+      <<: *telegram
+      DB_HOST: db
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      CV_RSA_PRIVATE_KEY_B64: ${CV_RSA_PRIVATE_KEY_B64:-}
     depends_on:
       web:
         condition: service_healthy

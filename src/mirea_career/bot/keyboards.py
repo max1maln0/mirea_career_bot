@@ -16,11 +16,15 @@ def career_links() -> list[InlineKeyboardButton]:
     ]
 
 
-def main_keyboard(mini_app_url: str | None, *, staff: bool = False) -> InlineKeyboardMarkup:
+def main_keyboard(
+    mini_app_url: str | None, *, staff: bool = False, resume: bool = True
+) -> InlineKeyboardMarkup:
     rows = [
         [InlineKeyboardButton(text="ℹ️ О нас", callback_data=SHOW_ABOUT)],
         career_links(),
     ]
+    if resume:
+        rows.append([InlineKeyboardButton(text="Создать резюме", callback_data="cv:open")])
     if mini_app_url:
         rows.insert(
             0,

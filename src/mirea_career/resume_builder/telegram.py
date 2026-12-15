@@ -1,0 +1,185 @@
+"""Private Telegram adapter. No bot token, résumé data or user-provided text in logs."""
+
+import asyncio
+import logging
+from urllib.parse import urljoin
+
+from aiogram import F, Router
+from aiogram.enums import ChatType
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramRetryAfter
+from aiogram.filters import Command
+from aiogram.types import (
+    BufferedInputFile,
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    InputMediaDocument,
+    KeyboardButton,
+    LinkPreviewOptions,
+    Message,
+    ReplyKeyboardMarkup,
+    WebAppInfo,
+)
+
+from mirea_career.bot.handlers.start import start
+from mirea_career.config import Settings
+
+from .documents import portrait
+from .service import Builder
+
+router = Router(name="resume_builder")
+router.message.filter(F.chat.type == ChatType.PRIVATE)
+router.callback_query.filter(F.message.chat.type == ChatType.PRIVATE)
+workers = asyncio.Semaphore(3)
+
+
+def chunks(text):
+    while len(text) > 3500:
+        end = text.rfind("\n", 0, 3500)
+        if end < 1:
+            end = 3500
+        yield text[:end]
+        text = text[end:].lstrip("\n")
+    if text:
+        yield text
+
+
+def keyboard(ui, settings, staff):
+    rows = []
+    index = 0
+    for row in ui.rows:
+        buttons = []
+        for label, _ in row:
+            buttons.append(InlineKeyboardButton(text=label, callback_data=f"cv:{ui.token}:{index}"))
+            index += 1
+        rows.append(buttons)
+    if ui.mode == "ready" and settings.mini_app_url and not staff:
+        rows.insert(
+            1,
+            [
+                InlineKeyboardButton(
+                    text="Записаться на карьерную консультацию",
+                    web_app=WebAppInfo(url=urljoin(settings.mini_app_url, "/request")),
+                )
+            ],
+        )
+    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+
+
+async def deliver(message, ui, settings):
+    if ui.mode == "share":
+        await message.answer(
+            ui.text,
+            reply_markup=ReplyKeyboardMarkup(
+                keyboard=[[KeyboardButton(text="Отправить номер", request_contact=True)]],
+                resize_keyboard=True,
+                one_time_keyboard=True,
+            ),
+        )
+        return
+    markup = keyboard(ui, settings, message.chat.id in settings.staff_ids)
+    if ui.refresh and message.from_user and message.from_user.is_bot:
+        try:
+            await message.edit_text(
+                ui.text, reply_markup=markup, link_preview_options=LinkPreviewOptions(is_disabled=True)
+            )
+            return
+        except TelegramBadRequest:
+            logging.getLogger(__name__).debug("Keyboard could not be updated in place")
+    if ui.photo:
+        await message.answer_photo(BufferedInputFile(ui.photo, filename="photo.png"), protect_content=True)
+    if ui.files:
+        try:
+            await message.answer_media_group(
+                media=[
+                    InputMediaDocument(media=BufferedInputFile(raw, filename=ui.filename + ext))
+                    for raw, ext in zip(ui.files, (".pdf", ".docx"), strict=True)
+                ]
+            )
+        except TelegramAPIError as exc:
+            logging.getLogger(__name__).warning("Resume delivery failed (%s)", type(exc).__name__)
+            await message.answer(
+                "Файлы сохранены. Повтори отправку через «Мои резюме» → «Получить PDF и DOCX».",
+                reply_markup=markup,
+            )
+            return
+    parts = list(chunks(ui.text))
+    for index, part in enumerate(parts):
+        request = message.answer(
+            part,
+            reply_markup=markup if index == len(parts) - 1 else None,
+            link_preview_options=LinkPreviewOptions(is_disabled=True),
+        )
+        try:
+            await request
+        except TelegramRetryAfter as exc:
+            if exc.retry_after > 15:
+                raise
+            await asyncio.sleep(exc.retry_after + 1)
+            await request
+
+
+async def dispatch(message, builder, settings, event, payload=None, username=None):
+    if not builder:
+        if event in ("open", "callback"):
+            await message.answer("Конструктор пока не настроен.")
+        return
+    owner = message.chat.id
+    try:
+        async with workers:
+            if event == "upload":
+                if not await asyncio.to_thread(builder.wants_photo, owner):
+                    return
+                picture = message.photo[-1]
+                try:
+                    if not picture.file_size or picture.file_size > 5_000_000:
+                        raise ValueError
+                    content = await message.bot.download(picture, timeout=12)
+                    payload = await asyncio.to_thread(portrait, content.getvalue())
+                    event = "photo"
+                except (TelegramAPIError, ValueError, OSError, TimeoutError):
+                    event, payload = "invalid", "Не удалось прочитать фото. Пришли портрет до 5 МБ и 12 Мп."
+            ui = await asyncio.to_thread(builder.handle, owner, event, payload, username)
+        if ui and ui.mode == "exit":
+            await start(message, settings, builder)
+        elif ui:
+            await deliver(message, ui, settings)
+    except Exception as exc:
+        logging.getLogger(__name__).error("Resume request failed (%s)", type(exc).__name__)
+        await message.answer("Не удалось выполнить действие. Открой /resume, чтобы продолжить.")
+
+
+@router.message(Command("resume", "resume_admin"))
+async def open_resume(message: Message, settings: Settings, builder: Builder | None):
+    if not builder:
+        await message.answer("Конструктор пока не настроен.")
+        return
+    event = "admin" if message.text.split()[0].split("@")[0] == "/resume_admin" else "open"
+    await dispatch(message, builder, settings, event, username=message.from_user.username)
+
+
+@router.callback_query(F.data.startswith("cv:"))
+async def resume_callback(callback: CallbackQuery, settings: Settings, builder: Builder | None):
+    await callback.answer()
+    if not isinstance(callback.message, Message) or callback.message.chat.id != callback.from_user.id:
+        return
+    event = "open" if callback.data == "cv:open" else "callback"
+    await dispatch(callback.message, builder, settings, event, callback.data[3:], callback.from_user.username)
+
+
+@router.message()
+async def resume_answer(message: Message, settings: Settings, builder: Builder | None):
+    if not message.from_user or message.from_user.id != message.chat.id:
+        return
+    if message.contact:
+        if message.contact.user_id == message.from_user.id:
+            event, payload = "contact", message.contact.phone_number
+        else:
+            event, payload = "invalid", "Пришли свой контакт или напиши номер вручную."
+    elif message.photo:
+        event, payload = "upload", None
+    elif message.text and not message.text.startswith("/"):
+        event, payload = "text", message.text
+    else:
+        event, payload = "invalid", "Ответь текстом или воспользуйся кнопками под вопросом."
+    await dispatch(message, builder, settings, event, payload, message.from_user.username)

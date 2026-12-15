@@ -1,0 +1,112 @@
+"""All personal blobs are authenticated with the owner, record id and field as context."""
+
+import json
+from uuid import uuid4
+
+from psycopg.types.json import Jsonb
+
+from .encryption import ResumeCipher
+
+
+class Store:
+    def __init__(self, db, owner, cipher: ResumeCipher):
+        self.db = db
+        self.owner = owner
+        self.cipher = cipher
+
+    def seal(self, field, value):
+        raw = value if isinstance(value, bytes) else json.dumps(value, ensure_ascii=False).encode()
+        return self.cipher.seal(self.owner, field, raw)
+
+    def read(self, field, blob):
+        return self.cipher.read(self.owner, field, blob)
+
+    def load(self):
+        row = self.db.execute("SELECT state FROM cv_sessions WHERE owner=%s", (self.owner,)).fetchone()
+        return json.loads(self.read("state", row[0])) if row else {}
+
+    def save(self, state):
+        if not state:
+            self.db.execute("DELETE FROM cv_sessions WHERE owner=%s", (self.owner,))
+            return
+        self.db.execute(
+            """INSERT INTO cv_sessions(owner, state) VALUES (%s,%s)
+            ON CONFLICT(owner) DO UPDATE SET state=excluded.state, updated_at=now()""",
+            (self.owner, self.seal("state", state)),
+        )
+
+    def photo(self):
+        row = self.db.execute("SELECT photo FROM cv_sessions WHERE owner=%s", (self.owner,)).fetchone()
+        return self.read("portrait", row[0]) if row and row[0] else None
+
+    def set_photo(self, image):
+        self.db.execute(
+            "UPDATE cv_sessions SET photo=%s WHERE owner=%s",
+            (self.seal("portrait", image) if image else None, self.owner),
+        )
+
+    def settings(self, lock=False):
+        sql = "SELECT config, started, completed FROM cv_settings WHERE id=1"
+        return self.db.execute(sql + (" FOR UPDATE" if lock else "")).fetchone()
+
+    def configure(self, config):
+        self.db.execute("UPDATE cv_settings SET config=%s WHERE id=1", (Jsonb(config),))
+
+    def started(self):
+        self.db.execute("UPDATE cv_settings SET started=started+1 WHERE id=1")
+
+    def library(self):
+        rows = self.db.execute(
+            """SELECT id, answers, updated_at FROM cv_documents
+            WHERE owner=%s ORDER BY updated_at DESC""",
+            (self.owner,),
+        )
+        return [
+            (str(key), json.loads(self.read(f"{key}:data", blob))["role"], date.strftime("%d.%m.%Y"))
+            for key, blob, date in rows
+        ]
+
+    def get(self, key):
+        row = self.db.execute(
+            "SELECT answers,photo FROM cv_documents WHERE owner=%s AND id=%s", (self.owner, key)
+        ).fetchone()
+        if not row:
+            raise ValueError("Резюме не найдено.")
+        return (
+            json.loads(self.read(f"{key}:data", row[0])),
+            self.read(f"{key}:photo", row[1]) if row[1] else None,
+        )
+
+    def files(self, key):
+        row = self.db.execute(
+            "SELECT pdf,docx FROM cv_documents WHERE owner=%s AND id=%s", (self.owner, key)
+        ).fetchone()
+        if not row:
+            raise ValueError("Резюме не найдено.")
+        return self.read(f"{key}:pdf", row[0]), self.read(f"{key}:docx", row[1])
+
+    def publish(self, replace, answers, photo, pdf, docx):
+        key = replace or str(uuid4())
+        if replace:
+            self.remove(replace)
+        else:
+            self.db.execute("UPDATE cv_settings SET completed=completed+1 WHERE id=1")
+        self.db.execute(
+            """INSERT INTO cv_documents(owner,id,answers,photo,pdf,docx)
+            VALUES (%s,%s,%s,%s,%s,%s)""",
+            (
+                self.owner,
+                key,
+                self.seal(f"{key}:data", answers),
+                self.seal(f"{key}:photo", photo) if photo else None,
+                self.seal(f"{key}:pdf", pdf),
+                self.seal(f"{key}:docx", docx),
+            ),
+        )
+        return key
+
+    def remove(self, key):
+        if not self.db.execute(
+            "DELETE FROM cv_documents WHERE owner=%s AND id=%s", (self.owner, key)
+        ).rowcount:
+            raise ValueError("Резюме не найдено.")
