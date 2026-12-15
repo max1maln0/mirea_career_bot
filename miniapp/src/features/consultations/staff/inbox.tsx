@@ -35,7 +35,7 @@ export function StaffScreen() {
 }
 
 function Inbox({ archive, id }: { archive: boolean; id?: string }) {
-  const { consultations, openStaffRequest, closures } = useStaffConsultations();
+  const { consultations, openStaffRequest, closures, inboxRevision } = useStaffConsultations();
   const router = useRouter();
   const started = useRef(false);
   const listPosition = useRef(0);
@@ -45,9 +45,15 @@ function Inbox({ archive, id }: { archive: boolean; id?: string }) {
   const [limit, setLimit] = useState(30);
   const [selected, setSelected] = useState<Consultation>();
   const [opening, setOpening] = useState("");
+  const openedAt = useRef("");
+  const openingId = useRef(0);
+  const [outdated, setOutdated] = useState(false);
   const current = selected && consultations.find((item) => item.id === selected.id);
 
   function close() {
+    openingId.current++;
+    setOpening("");
+    setOutdated(false);
     if (id) {
       router.replace("/staff");
       return;
@@ -57,11 +63,15 @@ function Inbox({ archive, id }: { archive: boolean; id?: string }) {
   }
 
   async function open(id: string) {
+    const ticket = ++openingId.current;
     setOpening(id);
     const data = await openStaffRequest(id);
+    if (ticket !== openingId.current) return;
     setOpening("");
     if (data) {
       if (!selected) listPosition.current = window.scrollY;
+      openedAt.current = inboxRevision;
+      setOutdated(false);
       setSelected(data);
       window.scrollTo(0, 0);
     }
@@ -74,6 +84,19 @@ function Inbox({ archive, id }: { archive: boolean; id?: string }) {
     }
   }, [id]);
 
+  // Completed requests disappear from the live inbox. Recheck their own
+  // version on a revision change, without clearing edits for unrelated updates.
+  useEffect(() => {
+    if (!selected || current || opening || outdated || openedAt.current === inboxRevision) return;
+    let active = true;
+    void openStaffRequest(selected.id).then(latest => {
+      if (!active || !latest) return;
+      openedAt.current = inboxRevision;
+      if (latest.version !== selected.version) setOutdated(true);
+    });
+    return () => { active = false; };
+  }, [selected, current, opening, outdated, inboxRevision]);
+
   if (id && !selected) {
     return <main className={panel}>
       <p role="status">{opening || !started.current ? "Открываем заявку…" : "Не удалось открыть заявку."}</p>
@@ -81,23 +104,24 @@ function Inbox({ archive, id }: { archive: boolean; id?: string }) {
       <button className="min-h-11 w-full" onClick={close}>К заявкам</button>
     </main>;
   }
-  if (selected) {
-    if (current && (current.version > selected.version ||
-        (current.version === selected.version && selected.proposal && !current.proposal))) return (
-      <main className={panel}>
-        <p role="status">Данные заявки изменились. Проверьте новую версию перед ответом.</p>
-        <button className={button} disabled={!!opening} onClick={() => void open(selected.id)}>Обновить заявку</button>
-        <button className="min-h-11 w-full" onClick={close}>{archive ? "К архиву" : "К заявкам"}</button>
-      </main>
-    );
-    if (!archive) return <StaffDetail key={selected.id + selected.version} item={selected} close={close} />;
-  }
+  const changed = selected && (outdated || (current && (current.version > selected.version ||
+    (current.version === selected.version && selected.proposal && !current.proposal))));
+  const detail = selected && (changed ? (
+    <main className={panel}>
+      <p role="status">Данные заявки изменились. Проверьте новую версию перед ответом.</p>
+      <button className={button} disabled={!!opening} onClick={() => void open(selected.id)}>Обновить заявку</button>
+      <button className="min-h-11 w-full" onClick={close}>{archive ? "К архиву" : "К заявкам"}</button>
+    </main>
+  ) : (
+    <StaffDetail key={selected.id + ":" + selected.version} item={selected} close={close} archive={archive} />
+  ));
   if (archive) return (
     <>
       <div hidden={!!selected}><Archive open={open} opening={opening} /></div>
-      {selected && <StaffDetail item={selected} close={close} archive />}
+      {detail}
     </>
   );
+  if (detail) return detail;
   const counts = [0, 0, 0, 0, 0];
   const query = search.trim().toLowerCase();
   const items = consultations.filter(item => {
