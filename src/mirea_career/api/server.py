@@ -242,6 +242,8 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                 if req.path == "/profile" and location[:1] == ("data",):
                     location = location[1:]
                 field = next(iter(location), "")
+                if location == ("appointment", "location"):
+                    field = "location"
                 if field in MESSAGES:
                     errors[field] = MESSAGES[field]
             fallback = {"/vacancies": "Проверьте поля вакансии и HTTPS-ссылку для отклика.",

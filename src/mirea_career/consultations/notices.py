@@ -1,9 +1,23 @@
 """Plain text only. Contacts, notes, resumes and proposed links stay in the cabinet."""
 from datetime import datetime
 
+from ..urls import checked_https
 from .models import MOSCOW
 from .workflow import current_item
-from ..urls import checked_https
+
+
+class InvalidMeetingLink(ValueError):
+    """The stored meeting URL cannot be included in an outgoing notice."""
+
+
+def meeting_link(slot):
+    value = slot.get("location")
+    try:
+        if isinstance(value, str):
+            return checked_https(value)
+    except ValueError:
+        pass
+    raise InvalidMeetingLink
 
 
 def when(slot):
@@ -26,7 +40,7 @@ def choices(item, now):
 
 
 def for_consultant(channel):
-    return channel.startswith("staff:") or channel in ("staff_reminder", "missing_link", "outcome")
+    return channel.startswith(("staff:", "delivery:")) or channel in ("staff_reminder", "missing_link", "outcome")
 
 
 def notice(item, channel):
@@ -39,10 +53,31 @@ def notice(item, channel):
     staff = for_consultant(channel)
     title = "Заявка №" + item["id"][:8].upper()
     transport, _, kind = channel.partition(":")
+    if transport == "delivery" or channel == "link_pending":
+        if not active or slot["format"] != "online" or not slot.get("location"):
+            return None
+        if kind == "invalid" or channel == "link_pending":
+            try:
+                meeting_link(slot)
+            except InvalidMeetingLink:
+                pass
+            else:
+                return None
+            if staff:
+                body = ("⚠️ Ссылка не прошла проверку и не отправлена студенту.\n"
+                        "Откройте заявку и замените ссылку на встречу.")
+            else:
+                body = ("📅 Онлайн-консультация назначена.\n"
+                        "Ссылку для подключения пришлём отдельно, когда консультант её обновит.")
+        else:
+            destination = "по электронной почте" if kind == "email" else "в Telegram"
+            body = (f"⚠️ Не удалось отправить ссылку студенту {destination}.\n"
+                    "Свяжитесь со студентом и уточните, получил ли он ссылку.")
+        return f"{body}\n\n{when(slot)}\n{title}"
     if transport in ("telegram", "email"):
         if not active or slot["format"] != "online" or not slot.get("location"):
             return None
-        link = checked_https(slot["location"])
+        link = meeting_link(slot)
         heading = {"move": "Консультация перенесена", "link": "Ссылка на онлайн-консультацию"}.get(
             kind, "Онлайн-консультация подтверждена")
         return f"✅ {heading}\n{title}\n{when(slot)}\n\nАктуальная ссылка для подключения\n{link}"
@@ -58,7 +93,7 @@ def notice(item, channel):
             if not slot.get("location"):
                 body += "\nДобавьте ссылку для студента." if staff else "\nПришлём ссылку, когда её добавит консультант."
             elif not staff:
-                body += "\n\nПодключиться к встрече\n" + checked_https(slot["location"])
+                body += "\n\nПодключиться к встрече\n" + meeting_link(slot)
     elif event == "missing_link":
         if not active or slot["format"] != "online" or slot.get("location"):
             return None

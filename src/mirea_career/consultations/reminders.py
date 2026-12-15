@@ -60,7 +60,13 @@ def notify_change(db, privacy, before, item, action, by_staff, channels, consult
     slot = item.get("meeting")
     previous = before.get("meeting")
     if slot != previous:
-        db.execute("DELETE FROM link_outbox WHERE request_id=%s AND (channel IN ('telegram','email','missing_link') OR channel LIKE 'telegram:%%' OR channel LIKE 'email:%%')", (key,))
+        db.execute("""
+            DELETE FROM link_outbox WHERE request_id=%s AND (
+                channel IN ('telegram','email','missing_link','link_pending')
+                OR starts_with(channel, 'telegram:') OR starts_with(channel, 'email:')
+                OR starts_with(channel, 'delivery:')
+            )
+        """, (key,))
         if slot and slot["format"] == "online":
             if slot.get("location"):
                 for channel in channels:

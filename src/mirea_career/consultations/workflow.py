@@ -94,7 +94,9 @@ def transition(item: dict, change: Change, user: int, staff: bool, others: Itera
                 if action == "offer":
                     raise Problem(409, "Встреча уже назначена на это время. Измените время или формат.")
                 if not slot.get("location"):
-                    slot["location"] = meeting.get("location", "")
+                    # A retained link from an older booking must pass today's validation too.
+                    retained = {**slot, "location": meeting.get("location", "")}
+                    slot = Appointment.model_validate(retained).model_dump(by_alias=True)
             if action == "confirm":
                 options = item.get("rescheduleOptions", item["intervals"])
                 allowed = any(

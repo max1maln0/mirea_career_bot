@@ -24,7 +24,8 @@ from aiogram.types import (
 )
 from psycopg import Error as DatabaseError
 
-from .consultations.notices import for_consultant, notice
+from .consultations.notices import InvalidMeetingLink, for_consultant, notice
+from .consultations.reminders import enqueue
 from .consultations.validation import valid_email
 from .resume_builder.encryption import EncryptedDataError
 from .urls import checked_https
@@ -76,7 +77,8 @@ def claim(database, staff_enabled=True):
             SELECT q.id, q.channel, q.attempts, c.id, c.owner, c.payload FROM link_outbox q
             JOIN consultations c ON c.id=q.request_id
             WHERE q.due <= %s AND (%s OR NOT (
-                starts_with(q.channel, 'staff:') OR q.channel IN ('staff_reminder', 'missing_link', 'outcome')
+                starts_with(q.channel, 'staff:') OR starts_with(q.channel, 'delivery:')
+                OR q.channel IN ('staff_reminder', 'missing_link', 'outcome')
             ))
             ORDER BY q.due, q.id LIMIT 1 FOR UPDATE OF q SKIP LOCKED
         """, (now, staff_enabled)).fetchone()
@@ -87,13 +89,18 @@ def claim(database, staff_enabled=True):
         return (*row[:3], database.privacy.item(*row[3:]))
 
 
-def finish(database, key, delay):
-    with database.pool.connection() as db:
+def finish(database, key, delay, followups=()):
+    # Serialize follow-ups with a link replacement or cancellation. A superseded
+    # job cannot create an alert for the new appointment.
+    with (database.calendar_write() if followups else database.pool.connection()) as db:
         if delay:
-            db.execute("UPDATE link_outbox SET due=%s, attempts=attempts+1 WHERE id=%s",
-                       (int(time.time()) + delay, key))
+            row = db.execute("UPDATE link_outbox SET due=%s, attempts=attempts+1 WHERE id=%s RETURNING request_id",
+                             (int(time.time()) + delay, key)).fetchone()
         else:
-            db.execute("DELETE FROM link_outbox WHERE id=%s", (key,))
+            row = db.execute("DELETE FROM link_outbox WHERE id=%s RETURNING request_id", (key,)).fetchone()
+        if row:
+            for channel in followups:
+                enqueue(db, {"id": row[0]}, channel)
 
 
 def keyboard(base, key, staff, *, new_dates=False):
@@ -113,6 +120,8 @@ async def deliver_one(database, bot, mail, consultant=None, base=None):
     key, channel, attempts, item = row
     transport = channel.partition(":")[0]
     delay = 0
+    followups = []
+    sends_link = transport in ("telegram", "email")
     try:
         staff = for_consultant(channel)
         recipient = consultant if staff else item["_owner"]
@@ -126,18 +135,27 @@ async def deliver_one(database, bot, mail, consultant=None, base=None):
                 markup = keyboard(base, item["id"], staff, new_dates=channel == "update:closed")
                 await bot.send_message(recipient, text, reply_markup=markup,
                                        link_preview_options=LinkPreviewOptions(is_disabled=True), request_timeout=12)
+    except InvalidMeetingLink:
+        log.warning("Stored meeting link rejected (%s)", channel)
+        followups.append("delivery:invalid")
+        if transport != "email":
+            followups.append("link_pending")
     except (TelegramForbiddenError, TelegramBadRequest, ValueError, KeyError, TypeError,
             smtplib.SMTPRecipientsRefused) as exc:
         log.warning("Notification rejected (%s, %s)", channel, type(exc).__name__)
+        if sends_link:
+            followups.append("delivery:" + transport)
     except Exception as exc:
         # Allow roughly an hour for a temporary outage. Superseded jobs are removed
         # by notify_change and time-sensitive messages are checked on each attempt.
-        if attempts < 12 or transport in ("telegram", "email"):
+        if sends_link and attempts == 2:
+            followups.append("delivery:" + transport)
+        if attempts < 12 or sends_link:
             delay = min(600, 10 * 2 ** min(attempts, 6))
             if isinstance(exc, TelegramRetryAfter):
                 delay = max(delay, exc.retry_after)
         log.warning("Notification delivery failed (%s, %s)", channel, type(exc).__name__)
-    await asyncio.to_thread(finish, database, key, delay)
+    await asyncio.to_thread(finish, database, key, delay, followups)
     return True
 
 

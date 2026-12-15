@@ -7,6 +7,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -87,16 +88,14 @@ class Request(Options, StudentData):
 
 class Appointment(Interval):
     format: Literal["online", "in_person"]
-    location: str = Field(default="", max_length=500)
+    location: str = Field(default="", max_length=500, validate_default=True)
 
-    @model_validator(mode="after")
-    def check_location(self) -> Self:
-        if self.format == "online":
-            if self.location:
-                checked_https(self.location)
-        else:
-            self.location = OPTIONS["office"]
-        return self
+    @field_validator("location")
+    @classmethod
+    def check_location(cls, value: str, info: ValidationInfo) -> str:
+        if info.data.get("format") == "in_person":
+            return OPTIONS["office"]
+        return checked_https(value) if value else ""
 
 
 class Change(Model):
@@ -105,9 +104,18 @@ class Change(Model):
     outcome: Literal["conducted", "no_show"] | None = None
     note: str | None = Field(default=None, max_length=1000)
     reason: str | None = Field(default=None, max_length=500)
-    link: str | None = Field(default=None, max_length=500)
+    link: str | None = Field(default=None, max_length=500, validate_default=True)
     intervals: list[Interval] | None = Field(default=None, min_length=1, max_length=3)
     appointment: Appointment | None = None
+
+    @field_validator("link")
+    @classmethod
+    def check_link(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if info.data.get("action") == "link":
+            return checked_https(value or "")
+        if value is not None:
+            raise ValueError("unexpected link")
+        return None
 
     @model_validator(mode="after")
     def check_action(self) -> Self:
@@ -119,10 +127,6 @@ class Change(Model):
         if self.reason is not None and (self.action != "cancel" or not any(c.isalpha() for c in self.reason)
                 or any(not c.isprintable() and c not in "\r\n\t" for c in self.reason)):
             raise ValueError("invalid reason")
-        if self.action == "link":
-            checked_https(self.link or "")
-        elif self.link is not None:
-            raise ValueError("unexpected link")
         if self.action != "times" and self.intervals is not None:
             raise ValueError("unexpected intervals")
         if self.action not in ("offer", "confirm") and self.appointment is not None:
