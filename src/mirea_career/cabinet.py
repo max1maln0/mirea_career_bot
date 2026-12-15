@@ -1,4 +1,5 @@
 """Student profiles and vacancies published by Career Centre staff."""
+import re
 import time
 from typing import Literal
 from uuid import UUID
@@ -30,6 +31,30 @@ class ProfileEdit(Model):
         return self
 
 
+def salary_in_rubles(value: str) -> str | None:
+    if not value:
+        return ""
+    if value.casefold().replace("ё", "е") == "по договоренности":
+        return "По договорённости"
+    # Accept both the editor's bare amounts and previously saved ruble labels.
+    amount = r"([0-9]+(?: [0-9]{3})*) *(?:₽|руб(?:лей|ля|ль)?\.?|р\.|rub)?"
+    match = re.fullmatch(r"(?:(от|до) *)?" + amount + r"(?: *(?:[-–—]|до) *" + amount + r")?",
+                         value, re.IGNORECASE)
+    if not match:
+        return None
+    prefix, low, high = match.groups()
+    start = int(low.replace(" ", ""))
+    if high:
+        end = int(high.replace(" ", ""))
+        if (prefix or "").lower() == "до" or end < start:
+            return None
+        text = f"{start:,} – {end:,}"
+    else:
+        text = (prefix.lower() + " " if prefix else "") + f"{start:,}"
+    result = text.replace(",", " ") + " ₽"
+    return result if len(result) <= 80 else None
+
+
 class Vacancy(Model):
     id: UUID
     version: int = Field(ge=0, strict=True)
@@ -49,6 +74,11 @@ class Vacancy(Model):
         if self.published and (self.archived or not self.url):
             raise ValueError("publication requires an active vacancy with a reply link")
         return self
+
+    @field_validator("salary")
+    @classmethod
+    def normalize_spaces(cls, value):
+        return value.replace("\u00a0", " ").replace("\u202f", " ")
 
     @field_validator("url")
     @classmethod
@@ -81,6 +111,8 @@ class Cabinet:
                 item = self.privacy.unpack(f"vacancy:{key}", blob)
                 # A legacy payload without an explicit publication flag is a draft.
                 item["published"] = bool(published_at and item.get("published") and not item.get("archived"))
+                salary = item.get("salary", "")
+                item["salary"] = salary_in_rubles(salary) or salary
                 if staff:
                     items.append(item)
                 elif item["published"] and item.get("url"):
@@ -95,8 +127,15 @@ class Cabinet:
         with self.database.edit_record("vacancy", item["id"]) as db:
             row = db.execute("SELECT payload FROM vacancies WHERE id=%s", (item["id"],)).fetchone()
             context = f"vacancy:{item['id']}"
-            if (self.privacy.unpack(context, row[0])["version"] if row else 0) != draft.version:
+            previous = self.privacy.unpack(context, row[0]) if row else {}
+            if previous.get("version", 0) != draft.version:
                 raise Problem(409, "Вакансия изменилась. Обновите список и проверьте данные.")
+            salary = salary_in_rubles(draft.salary)
+            if salary is not None:
+                item["salary"] = salary
+            elif draft.salary != previous.get("salary"):
+                # Legacy free text can still be archived or edited without changing pay.
+                raise Problem(422, "Укажите зарплату в рублях, например 55000, от 55000 или 55000–80000.")
             item["version"] += 1
             db.execute("""
                 INSERT INTO vacancies(id, payload, published_at)

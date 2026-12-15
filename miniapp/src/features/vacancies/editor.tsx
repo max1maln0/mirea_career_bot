@@ -17,7 +17,7 @@ const fields = [
   ["title", "Название вакансии", 160, "Стажёр Python"],
   ["company", "Работодатель", 160, "Название компании"],
   ["city", "Город", 100, "Москва"],
-  ["salary", "Зарплата", 80, "От 55 000 ₽"],
+  ["salary", "Зарплата в рублях", 80, "Например, 55 000"],
   ["url", "Ссылка для отклика", 500, "https://…"],
 ] as const;
 
@@ -42,7 +42,9 @@ export function VacancyEditor() {
   }, [revision]);
 
   function edit(item?: Vacancy) {
-    check.reset(); setDraft(item); setError(""); setNotice(""); window.scrollTo(0, 0);
+    check.reset();
+    setDraft(item && { ...item, salary: item.salary.replace(/^((?:от |до )?[\d –]+) ₽$/, "$1") });
+    setError(""); setNotice(""); window.scrollTo(0, 0);
   }
   async function save(item: Vacancy) {
     if (busy) return;
@@ -76,8 +78,14 @@ export function VacancyEditor() {
       <p className="text-sm text-muted">{draft.published ? "После сохранения студенты увидят изменения." :
         "Черновик видят только сотрудники. Для публикации нужна ссылка для отклика."}</p>
       {fields.map(([key,label,max,placeholder]) => <label className="block text-sm font-semibold" key={key}>{label}
-        <input {...check.field(key)} type={key === "url" ? "url" : "text"} className={field} maxLength={max} placeholder={placeholder}
-          required={key === "company" || key === "title"} value={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.value })}/>{check.hint(key)}
+        <span className="relative block">
+          <input {...check.field(key)} type={key === "url" ? "url" : "text"} className={field + (key === "salary" ? " pr-10" : "")}
+            maxLength={max} placeholder={placeholder} required={key === "company" || key === "title"} value={draft[key]}
+            onChange={e => setDraft({ ...draft, [key]: e.target.value })}/>
+          {key === "salary" && (!draft.salary.trim() || /\d\s*$/.test(draft.salary)) &&
+            <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3.5 grid place-items-center text-base text-muted">₽</span>}
+        </span>
+        {check.hint(key)}
       </label>)}
       <div className="grid min-[390px]:grid-cols-2 gap-3">
         {(["kind","mode"] as const).map(key => <label className="min-w-0 text-sm font-semibold" key={key}>{key === "kind" ? "Тип" : "Формат"}
