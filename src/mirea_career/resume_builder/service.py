@@ -36,7 +36,20 @@ class Builder:
             return state.get("view") == "ask" and current(state["draft"]) == "photo"
 
     def handle(self, owner, event, payload=None, username=None):
-        with self.database.edit_record("cv", self.database.privacy.token("cv", owner).hex()) as db:
+        tag = self.database.privacy.token("cv", owner)
+        with self.database.pool.connection() as db:
+            if event == "pause":
+                # A cold menu needs one indexed lookup and no advisory lock. Re-read
+                # the session after locking if another handler was already editing it.
+                locked = db.execute(
+                    """SELECT pg_advisory_xact_lock(hashtext('cv'), hashtext(%s))
+                       WHERE EXISTS (SELECT 1 FROM cv_sessions WHERE owner=%s)""",
+                    (tag.hex(), tag),
+                ).fetchone()
+                if not locked:
+                    return False
+            else:
+                db.execute("SELECT pg_advisory_xact_lock(hashtext('cv'), hashtext(%s))", (tag.hex(),))
             store = Store(db, owner, self.database)
             state = store.load()
             if state and not state.get("schema"):
@@ -214,7 +227,7 @@ class Builder:
                 ui.button("↩️ Отмена", "show", key)
                 return ui
             if action == "files":
-                return ready(data, store.files(key))
+                return ready(key, store.files(key))
             ui = Screen(summary(data), photo=photo)
             ui.button("📥 Получить PDF и DOCX", "files")
             ui.button("✏️ Редактировать резюме", "edit")
@@ -253,7 +266,7 @@ class Builder:
             store.set_photo(None)
             state.clear()
             state.update(view="saved", selected=key)
-            return ready(data, files)
+            return ready(key, files)
         else:
             if action == "back" and draft["section"] == 0 and not draft["pos"] and not draft.get("editing"):
                 return self.transition(store, state, "home", None, username)
@@ -281,11 +294,11 @@ class Builder:
         return question(draft, config, username)
 
 
-def ready(data, files):
+def ready(key, files):
     ui = Screen(
         "Резюме готово. Отправляй работодателю PDF, а для правок используй Word.",
         files=files,
-        filename="Резюме_" + data["name"].split()[0][:45],
+        filename="resume-" + key,
         mode="ready",
     )
     ui.button("✏️ Редактировать резюме", "edit")

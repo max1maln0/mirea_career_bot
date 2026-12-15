@@ -35,6 +35,15 @@ router.callback_query.filter(F.message.chat.type == ChatType.PRIVATE)
 workers = asyncio.Semaphore(3)
 
 
+class PhotoBuffer(BytesIO):
+    """Stop a download at the byte limit even when Telegram omits its size."""
+
+    def write(self, data):
+        if self.tell() + len(data) > MAX_BYTES:
+            raise ValueError("Photo too large")
+        return super().write(data)
+
+
 def chunks(text):
     while len(text) > 3500:
         end = text.rfind("\n", 0, 3500)
@@ -160,7 +169,7 @@ async def dispatch(message, builder, settings, event, payload=None, username=Non
                         or (not message.photo and not picture.file_size)
                     ):
                         raise ValueError
-                    content = BytesIO()
+                    content = PhotoBuffer()
                     await message.bot.download(picture.file_id, destination=content, timeout=20)
                     payload = await asyncio.to_thread(portrait, content.getvalue())
                     event = "photo"
