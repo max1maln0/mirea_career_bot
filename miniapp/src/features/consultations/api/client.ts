@@ -1,4 +1,4 @@
-import type { NewConsultation } from "../model/consultation";
+import type { Consultation, NewConsultation } from "../model/consultation";
 import type { Errors } from "../request/validation";
 
 declare global {
@@ -9,6 +9,7 @@ declare global {
 }
 
 export class AccessError extends Error {}
+class TemporaryError extends Error {}
 
 function requestSignal(url: string, signal?: AbortSignal) {
   // Keep the caller's cancellation on older Telegram WebViews.
@@ -52,12 +53,15 @@ export async function resource(url: string, body?: unknown, signal?: AbortSignal
   });
   if (!response.ok) {
     const data = await response.clone().json().catch(() => ({}));
+    if ([408, 500, 502, 503, 504].includes(response.status)) {
+      throw new TemporaryError(data.error || "Сервер временно недоступен.");
+    }
     if (response.status === 401 || response.status === 403) throw new AccessError(data.error);
     if (url === "/api/schedule" && response.status === 409 && data.impact) return response;
     if (url === "/api/profile" && response.status === 422 && data.fields && Object.keys(data.fields).length) {
       throw new FormError(data.fields);
     }
-    if (response.status !== 422 || !data.fields || (!url.startsWith("/api/consultations?") && !url.startsWith("/api/resume?"))) {
+    if (!body || response.status !== 422 || !data.fields || (!url.startsWith("/api/consultations?") && !url.startsWith("/api/resume?"))) {
       throw new Error(data.error || "Не удалось выполнить запрос.");
     }
   }
@@ -77,4 +81,29 @@ export async function api<T>(staff?: boolean, body?: unknown, id?: string, attac
   }
   if (!response.ok) throw new Error(data.error);
   return data;
+}
+
+// Only retry a read of one staff card. Never replay a form submission.
+export async function staffRequest(id: string, signal: AbortSignal): Promise<Consultation> {
+  const url = "/api/consultations?" + new URLSearchParams({ staff: "1", id });
+  for (let attempt = 0; ; attempt++) {
+    if (signal.aborted) throw new DOMException("Cancelled", "AbortError");
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal.addEventListener("abort", cancel, { once: true });
+    // Older Telegram WebViews may not support AbortSignal.timeout/any.
+    const timer = window.setTimeout(cancel, 15000);
+    try {
+      const response = await resource(url, undefined, controller.signal);
+      return await response.json();
+    } catch (error) {
+      const temporary = controller.signal.aborted || error instanceof TypeError ||
+        error instanceof TemporaryError || (error instanceof DOMException && error.name === "TimeoutError");
+      if (signal.aborted || attempt || !temporary) throw error;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", cancel);
+    }
+    await new Promise(resolve => window.setTimeout(resolve, 600));
+  }
 }

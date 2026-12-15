@@ -37,21 +37,20 @@ export function StaffScreen() {
 function Inbox({ archive, id }: { archive: boolean; id?: string }) {
   const { consultations, openStaffRequest, closures, inboxRevision } = useStaffConsultations();
   const router = useRouter();
-  const started = useRef(false);
   const listPosition = useRef(0);
   const now = moscowNow();
   const [filter, setFilter] = useState(0);
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(30);
   const [selected, setSelected] = useState<Consultation>();
-  const [opening, setOpening] = useState("");
+  const [opening, setOpening] = useState(id ?? "");
   const openedAt = useRef("");
-  const openingId = useRef(0);
+  const pending = useRef<AbortController | null>(null);
   const [outdated, setOutdated] = useState(false);
   const current = selected && consultations.find((item) => item.id === selected.id);
 
   function close() {
-    openingId.current++;
+    pending.current?.abort();
     setOpening("");
     setOutdated(false);
     if (id) {
@@ -63,44 +62,48 @@ function Inbox({ archive, id }: { archive: boolean; id?: string }) {
   }
 
   async function open(id: string) {
-    const ticket = ++openingId.current;
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
     setOpening(id);
-    const data = await openStaffRequest(id);
-    if (ticket !== openingId.current) return;
-    setOpening("");
-    if (data) {
+    try {
+      const data = await openStaffRequest(id, controller.signal);
+      if (!data || controller.signal.aborted) return;
       if (!selected) listPosition.current = window.scrollY;
       openedAt.current = inboxRevision;
       setOutdated(false);
       setSelected(data);
       window.scrollTo(0, 0);
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null;
+        if (!controller.signal.aborted) setOpening("");
+      }
     }
   }
 
   useEffect(() => {
-    if (id && !started.current) {
-      started.current = true;
-      void open(id);
-    }
+    if (id) void open(id);
+    return () => pending.current?.abort();
   }, [id]);
 
   // Completed requests disappear from the live inbox. Recheck their own
   // version on a revision change, without clearing edits for unrelated updates.
   useEffect(() => {
     if (!selected || current || opening || outdated || openedAt.current === inboxRevision) return;
-    let active = true;
-    void openStaffRequest(selected.id).then(latest => {
-      if (!active || !latest) return;
+    const controller = new AbortController();
+    void openStaffRequest(selected.id, controller.signal).then(latest => {
+      if (controller.signal.aborted || !latest) return;
       openedAt.current = inboxRevision;
       if (latest.version !== selected.version) setOutdated(true);
     });
-    return () => { active = false; };
+    return () => controller.abort();
   }, [selected, current, opening, outdated, inboxRevision]);
 
   if (id && !selected) {
     return <main className={panel}>
-      <p role="status">{opening || !started.current ? "Открываем заявку…" : "Не удалось открыть заявку."}</p>
-      {!opening && started.current && <button className={button} onClick={() => void open(id)}>Повторить</button>}
+      <p role="status">{opening ? "Открываем заявку…" : "Не удалось открыть заявку."}</p>
+      {!opening && <button className={button} onClick={() => void open(id)}>Повторить</button>}
       <button className="min-h-11 w-full" onClick={close}>К заявкам</button>
     </main>;
   }

@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { OpeningScreen } from "@/components/opening-screen";
 import { EventsProvider } from "@/features/events/store";
 import { usePathname, useRouter } from "next/navigation";
-import { AccessError, api, FormError, resource } from "../api/client";
+import { AccessError, api, FormError, resource, staffRequest } from "../api/client";
 import { moscowNow, type Availability, type Closures, type ScheduleEdit, type ScheduleImpact } from "./availability";
 import type { Appointment, Consultation, NewConsultation, StaffSummary } from "./consultation";
 
@@ -35,7 +35,7 @@ type StoreValue = { channels: string[]; busy: boolean; closures: Closures } & (
       consultations: StaffSummary[];
       inboxRevision: string;
       saveSchedule: (edit: ScheduleEdit) => Promise<ScheduleImpact | undefined>;
-      openStaffRequest: (id: string) => Promise<Consultation | undefined>;
+      openStaffRequest: (id: string, signal: AbortSignal) => Promise<Consultation | undefined>;
       change: (item: Consultation, action: StaffAction) => Promise<boolean>;
     }
 );
@@ -187,10 +187,13 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
         void load(true);
       }
     },
-    openStaffRequest: async (id) => {
+    openStaffRequest: async (id, signal) => {
       try {
-        return await api<Consultation>(true, undefined, id);
+        const data = await staffRequest(id, signal);
+        if (!signal.aborted && path === "/staff/requests/" + id) setError("");
+        return data;
       } catch (e) {
+        if (signal.aborted) return;
         if (e instanceof AccessError) { revision.current = ""; setInbox(undefined); }
         setError(message(e));
       }
