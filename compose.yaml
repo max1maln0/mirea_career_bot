@@ -20,6 +20,7 @@ x-telegram: &telegram
 
 services:
   db:
+    mem_limit: ${DB_MEM_LIMIT:-768m}
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
@@ -39,6 +40,9 @@ services:
 
   api:
     <<: *runtime
+    mem_limit: ${API_MEM_LIMIT:-768m}
+    tmpfs:
+      - /tmp:mode=1777,size=256m
     image: ${COMPOSE_PROJECT_NAME}-python:local
     pull_policy: build
     build: .
@@ -62,6 +66,7 @@ services:
       retries: 4
 
   web:
+    mem_limit: ${WEB_MEM_LIMIT:-512m}
     <<: *runtime
     build:
       context: .
@@ -81,6 +86,7 @@ services:
       retries: 3
 
   bot:
+    mem_limit: ${BOT_MEM_LIMIT:-512m}
     <<: *runtime
     image: ${COMPOSE_PROJECT_NAME}-python:local
     pull_policy: never

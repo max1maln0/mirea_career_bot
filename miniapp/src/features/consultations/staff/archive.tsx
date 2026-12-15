@@ -10,9 +10,19 @@ import { defaults, keys, periodLabel, range, ReportFilters, type Options } from 
 import { button, panel } from "./styles";
 
 type Preview = {
-  revision: string; years: number[]; options: Options; counts: Record<string, number>;
+  revision: string; registryLimit: number; years: number[]; options: Options; counts: Record<string, number>;
   items: { id: string; day: string | null; status: string; fullName: string; topic: string; group: string }[];
 };
+const delivery = {
+  queued: "Отчёт в очереди. Бот пришлёт файл в личный чат. Можно закрыть приложение.",
+  sent: "Бот отправил отчёт в личный чат.",
+  failed: "Не удалось отправить отчёт. Откройте чат с ботом и нажмите /start или скачайте Excel здесь.",
+  stale: "Заявки изменились. Обновите список и запросите отчёт заново.",
+  too_large: "Отчёт слишком большой. Сократите период или скачайте только статистику.",
+  unknown: "Не удалось проверить доставку. Проверьте личный чат с ботом.",
+};
+type Job = { id: string; status: keyof typeof delivery };
+
 const statuses = {
   waiting: "Ожидают решения", scheduled: "Назначено", pending: "Итог не указан",
   conducted: "Проведено", no_show: "Неявки", cancelled: "Отменено",
@@ -36,7 +46,8 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
   const [dialog, setDialog] = useState(false);
   const [includeRegistry, setIncludeRegistry] = useState(false);
   const [pending, setPending] = useState(false);
-  const [sent, setSent] = useState("");
+  const [job, setJob] = useState<Job>();
+  const queued = job?.status === "queued";
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [data, setData] = useState<{ key: string; report: Preview }>();
@@ -48,6 +59,7 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
   const ended = consultations.filter(({ meeting }) => meeting && meeting.date + meeting.to <= now.date + now.time).length;
   const request = JSON.stringify([params, inboxRevision, retry, ended]);
   const report = data?.key === request ? data.report : undefined;
+  const overLimit = includeRegistry && report && report.counts.total > report.registryLimit;
   const problem = failed?.key === request ? failed.message : "";
   const active = keys.filter(key => filters[key].length).length +
     Number(filters.period !== "all") + Number(filters.basis !== "submitted");
@@ -65,6 +77,42 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
     }, query.trim() ? 250 : 0);
     return () => { controller.abort(); clearTimeout(timer); };
   }, [request, params, query]);
+
+  useEffect(() => {
+    if (!job || job.status !== "queued") return;
+    const controller = new AbortController();
+    let errors = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    async function check(id: string) {
+      if (!document.hidden) {
+        try {
+          const response = await resource("/api/archive?id=" + encodeURIComponent(id), undefined, controller.signal);
+          const next: Job = await response.json();
+          if (controller.signal.aborted) return;
+          errors = 0;
+          if (next.status !== "queued") {
+            setJob(next);
+            if (next.status === "stale") setRetry(n => n + 1);
+            return;
+          }
+        } catch {
+          if (controller.signal.aborted) return;
+          if (++errors >= 3) {
+            setJob({ id, status: "unknown" });
+            return;
+          }
+        }
+      }
+      timer = setTimeout(() => void check(id), 5000);
+    }
+    timer = setTimeout(() => void check(job.id), 3000);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [job]);
+
+  function clearNotice() {
+    if (!queued) setJob(undefined);
+    setError("");
+  }
 
   async function loadMore() {
     if (!report || loadingMore) return;
@@ -84,11 +132,14 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
 
   async function download(telegram = false) {
     if (!report) return;
-    setPending(true); setError(""); setSent("");
+    setPending(true); clearNotice();
     try {
       const response = await resource("/api/archive", { mode: telegram ? "telegram" : "download",
         filters: JSON.parse(params), revision: report.revision, includeRegistry });
-      if (telegram) { setSent(request); return; }
+      if (telegram) {
+        setJob(await response.json() as Job);
+        return;
+      }
       const url = URL.createObjectURL(await response.blob());
       const anchor = document.createElement("a");
       anchor.href = url;
@@ -103,7 +154,7 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
   }
 
   function reset() {
-    setFilters(defaults()); setIncludeRegistry(false); setQuery(""); setError(""); setSent("");
+    setFilters(defaults()); setIncludeRegistry(false); setQuery(""); clearNotice();
   }
 
   return <main className="space-y-4">
@@ -117,7 +168,7 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
       </span>
     </button>
     {dialog && data && <ReportFilters initial={filters} options={data.report.options} years={data.report.years}
-      apply={value => { setFilters(value); setDialog(false); setError(""); setSent(""); }} close={() => setDialog(false)} />}
+      apply={value => { setFilters(value); setDialog(false); clearNotice(); }} close={() => setDialog(false)} />}
     {!!active && data && <div className="flex flex-wrap gap-2">
       {keys.flatMap(key => filters[key].map(value => <button key={key + value} disabled={pending}
         className="flex min-h-9 items-center gap-1 rounded-xl bg-brand-soft px-2 text-left text-sm text-brand-deep"
@@ -127,7 +178,7 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
       <button disabled={pending} className="min-h-9 text-sm font-semibold text-brand" onClick={reset}>Сбросить всё</button>
     </div>}
     <SearchField label="Поиск в архиве" placeholder="ФИО, группа или тема" value={query} maxLength={100} disabled={pending}
-      onChange={value => { setQuery(value); setError(""); setSent(""); }} />
+      onChange={value => { setQuery(value); clearNotice(); }} />
     {problem ? <section role="alert" className={panel}><p>{problem}</p>
       <button className={button} onClick={() => setRetry(n => n + 1)}>Обновить список</button></section> :
     <section className={panel} aria-busy={!report}>
@@ -150,7 +201,7 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
       <label className="flex min-h-11 cursor-pointer items-start gap-3">
         <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-brand" disabled={pending}
           checked={includeRegistry} onChange={event => {
-            setIncludeRegistry(event.target.checked); setSent(""); setError("");
+            setIncludeRegistry(event.target.checked); clearNotice();
           }}/>
         <span className="grid gap-1">
           <span className="text-[15px] font-medium">Добавить реестр заявок</span>
@@ -160,12 +211,18 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
         </span>
       </label>
       <button className={button + " flex items-center justify-center gap-2 disabled:opacity-50"}
-        disabled={pending || !report?.items.length} onClick={() => download()}>
+        disabled={pending || !report?.items.length || overLimit} onClick={() => download()}>
         <Download size={18}/>{pending ? "Готовим файл…" : report ? "Скачать Excel · " + (includeRegistry ? "5 листов" : "4 листа") : "Обновляем…"}
       </button>
-      {channels.includes("telegram") && !!report?.items.length && <button disabled={pending} onClick={() => download(true)}
-        className="min-h-11 w-full rounded-xl border border-line font-semibold text-brand-deep">Получить Excel в чате с ботом</button>}
-      {sent === request && <p role="status" className="text-sm text-success">Файл отправлен в личный чат с ботом.</p>}
+      {overLimit && <p role="alert" className="text-sm text-red-800">
+        В реестр входит до {report.registryLimit.toLocaleString("ru-RU")} заявок. Сократите период или снимите флажок для полной статистики.
+      </p>}
+      {channels.includes("telegram") && !!report?.items.length && <button disabled={pending || queued || overLimit} onClick={() => download(true)}
+        className="min-h-11 w-full rounded-xl border border-line font-semibold text-brand-deep disabled:opacity-50">
+          {queued ? "Отчёт в очереди" : "Получить Excel в чате с ботом"}
+        </button>}
+      {job && <p role="status" className={queued ? "text-sm text-muted" :
+        job.status === "sent" ? "text-sm text-success" : "text-sm text-red-800"}>{delivery[job.status]}</p>}
       {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
     </section>}
     {report && !!report.items.length && <h2 className="text-lg font-semibold">Заявки · {report.counts.total}</h2>}

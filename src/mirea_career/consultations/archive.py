@@ -1,11 +1,15 @@
 """Print-ready staff report. Export a snapshot, never executable spreadsheet content."""
-from collections import defaultdict
+import errno
+from collections import Counter
 from datetime import datetime, time
 from io import BytesIO
+from tempfile import TemporaryDirectory
 from textwrap import wrap
 
 from xlsxwriter import Workbook
+from xlsxwriter.exceptions import FileCreateError
 
+from .errors import Problem
 from .reporting import CHOICES, FORMATS, STATES, Report, counts
 
 MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -70,30 +74,26 @@ class Layout:
         for col, width in enumerate(widths):
             sheet.set_column(col, col, width)
         stamp = self.report.now.strftime("%d.%m.%Y в %H:%M МСК")
-        sheet.merge_range(0, 0, 0, len(widths) - 1 if name != "Заявки" else 1,
-                          "Центр карьеры РТУ МИРЭА", self.unit)
-        sheet.set_row(0, 21)
-        last = 1 if name == "Заявки" else len(widths) - 1
-        sheet.merge_range(1, 0, 1, last, title, self.title)
-        sheet.set_row(1, 30)
+        # constant_memory flushes a row on the first write to the next row.
         period = self.report.filters.period.replace(" · ", "  —  ")
-        if name == "Заявки":
-            for start, end, label in [(2, 7, "Сведения об обучении и обращении"),
-                                      (8, 12, "Контакты и пожелания студента"),
-                                      (13, 18, "Сведения о встрече")]:
-                sheet.merge_range(0, start, 0, end, "Для служебного использования", self.period)
-                sheet.merge_range(1, start, 1, end, label, self.unit)
-                sheet.merge_range(2, start, 2, end, "Сформировано " + stamp, self.period)
-        else:
+        if name != "Заявки":
             period += "     |     Сформировано " + stamp
-        sheet.merge_range(2, 0, 2, last, period, self.period)
-        sheet.set_row(2, 28)
+        headers = [("Центр карьеры РТУ МИРЭА", self.unit, 21), (title, self.title, 30), (period, self.period, 28)]
+        for row, (text, style, height_) in enumerate(headers):
+            sheet.set_row(row, height_)
+            sheet.merge_range(row, 0, row, 1 if name == "Заявки" else len(widths) - 1, text, style)
+            if name == "Заявки":
+                for start, end, label in [(2, 7, "Сведения об обучении и обращении"),
+                                          (8, 12, "Контакты и пожелания студента"),
+                                          (13, 18, "Сведения о встрече")]:
+                    value = ["Для служебного использования", label, "Сформировано " + stamp][row]
+                    sheet.merge_range(row, start, row, end, value, self.unit if row == 1 else self.period)
         return sheet
 
     def summary(self):
         sheet = self.sheet("Сводка", "Отчёт о карьерных консультациях", [21, 17, 15, 15, 14, 14])
         filters = self.report.filters
-        values = counts(self.report.rows)
+        values = self.report.totals
         sheet.merge_range("A4:D4", "Статус заявки", self.heading)
         sheet.merge_range("E4:F4", "Количество заявок", self.heading)
         sheet.set_row(3, 26)
@@ -165,10 +165,7 @@ class Layout:
         sheet.print_area(0, 0, index, len(columns) - 1)
 
     def breakdown(self, name, label, field):
-        groups = defaultdict(list)
-        for row in self.report.rows:
-            key = (row.day[:7] if row.day else "Без даты") if field == "month" else row.field(field)
-            groups[key].append(row)
+        groups = self.report.groups[field]
 
         # Keep quiet months visible in a year or semester report.
         filters = self.report.filters
@@ -178,10 +175,9 @@ class Layout:
             if span < 24:
                 for offset in range(span + 1):
                     year, month = divmod(start.month - 1 + offset, 12)
-                    groups.setdefault(f"{start.year + year:04d}-{month + 1:02d}", [])
+                    groups.setdefault(f"{start.year + year:04d}-{month + 1:02d}", Counter())
 
-        def metrics(rows):
-            values = counts(rows)
+        def metrics(values):
             return [values[key] for key, _ in METRICS]
 
         def lines():
@@ -191,10 +187,10 @@ class Layout:
                     # Keep ISO sort order but make the label readable even without Excel formatting.
                     year, month = key.split("-")
                     display = f"{MONTHS[int(month) - 1]} {year}"
-                yield [display, *metrics(groups[key])]
+                yield [display, *metrics(counts(groups[key]))]
 
         self.table(name, "Карьерные консультации " + name.lower(),
-                   [(label, 37)] + [(text, 17) for _, text in METRICS], lines(), metrics(self.report.rows))
+                   [(label, 37)] + [(text, 17) for _, text in METRICS], lines(), metrics(self.report.totals))
 
 
 def details(rows):
@@ -211,15 +207,45 @@ def details(rows):
                item.get("cancellationReason", ""), item["id"]]
 
 
-def registry(report: Report, *, include_registry: bool = True):
-    buffer = BytesIO()
-    with Workbook(buffer, {"in_memory": True, "strings_to_formulas": False, "strings_to_urls": False}) as book:
-        book.set_properties({"title": "Отчёт о карьерных консультациях", "author": "Центр карьеры РТУ МИРЭА"})
-        layout = Layout(book, report, include_registry)
-        layout.summary()
-        if include_registry:
-            layout.table("Заявки", "Реестр заявок студентов", DETAILS, details(report.rows))
-        layout.breakdown("По институтам", "Институт", "institute")
-        layout.breakdown("По темам", "Тема обращения", "topic")
-        layout.breakdown("По месяцам", "Месяц подачи" if report.filters.basis == "submitted" else "Месяц встречи", "month")
+def filename(export):
+    f = export.filters
+    period = f"{f.start}_{f.end}" if f.start else "unknown" if f.undated else "all"
+    scope = "registry" if export.includeRegistry else "statistics"
+    return f"consultations-{scope}-{period}.xlsx"
+
+
+class WorkbookBuffer(BytesIO):
+    def write(self, data):
+        if self.tell() + len(data) > 15 * 1024 * 1024:
+            raise Problem(413, "Файл превышает 15 МБ. Сократите период или выгрузите только статистику.")
+        return super().write(data)
+
+
+def registry(database, export):
+    try:
+        return _build(database, export)
+    except (OSError, FileCreateError) as exc:
+        cause = exc.args[0] if isinstance(exc, FileCreateError) and exc.args else exc
+        if getattr(cause, "errno", None) == errno.ENOSPC:
+            raise Problem(413, "Недостаточно места для реестра. Сократите период или скачайте статистику.") from None
+        raise
+
+
+def _build(database, export):
+    # Compose mounts /tmp as tmpfs. Even an interrupted export leaves no workbook in persistent storage.
+    buffer = WorkbookBuffer()
+    with database.snapshot() as db, TemporaryDirectory(prefix="career-") as directory:
+        report = Report(database, db, export)
+        options = {"constant_memory": True, "tmpdir": directory, "strings_to_formulas": False,
+                   "strings_to_urls": False}
+        with Workbook(buffer, options) as book:
+            book.set_properties({"title": "Отчёт о карьерных консультациях", "author": "Центр карьеры РТУ МИРЭА"})
+            layout = Layout(book, report, export.includeRegistry)
+            layout.summary()
+            if export.includeRegistry:
+                layout.table("Заявки", "Реестр заявок студентов", DETAILS, details(report.rows()))
+            layout.breakdown("По институтам", "Институт", "institute")
+            layout.breakdown("По темам", "Тема обращения", "topic")
+            label = "Месяц подачи" if export.filters.basis == "submitted" else "Месяц встречи"
+            layout.breakdown("По месяцам", label, "month")
     return buffer.getvalue()

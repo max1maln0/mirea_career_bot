@@ -4,18 +4,16 @@ import re
 from collections.abc import Set as AbstractSet
 from uuid import UUID
 
-from aiogram import Bot
-from aiogram.exceptions import TelegramAPIError
-from aiogram.types import BufferedInputFile
 from aiohttp import web
 from psycopg import Error as DatabaseError
 from pydantic import ValidationError
 
 from mirea_career.cabinet import Cabinet, ProfileEdit, Vacancy
-from mirea_career.consultations.archive import MIME, registry
+from mirea_career.consultations.archive import MIME, filename
 from mirea_career.consultations.errors import Problem
 from mirea_career.consultations.models import Change, Request
-from mirea_career.consultations.reporting import Export, Filters, Report
+from mirea_career.consultations.report_delivery import Reports, enqueue, status
+from mirea_career.consultations.reporting import Export, Filters, preview
 from mirea_career.consultations.repository import ConsultationRepository
 from mirea_career.consultations.resume import MAX_BODY, decode_resume
 from mirea_career.consultations.schedule import ScheduleEdit, update_schedule
@@ -76,6 +74,7 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
 
     events = Events(store.database)
     cabinet = Cabinet(store.database)
+    reports = Reports(store.database, staff_ids)
     exports = RequestLimit(5)
     uploads = RequestLimit(12)
     parsing = asyncio.Semaphore(2)
@@ -157,6 +156,10 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
             if req.path == "/archive":
                 if not staff:
                     raise Problem(403, "Выгрузка доступна только сотрудникам.")
+                if key:
+                    if req.method != "GET":
+                        raise Problem(400, "Недопустимый запрос статуса отчёта.")
+                    return web.json_response(await asyncio.to_thread(status, store.database, user, key))
                 periods = req.query.getall("period", ["all"])
                 if len(periods) != 1 or not re.fullmatch(r"all|unknown|[1-9][0-9]{3}", periods[0]):
                     raise Problem(400, "Некорректный период.")
@@ -175,27 +178,17 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                     raise Problem(403, "Получение в Telegram доступно только в боте.")
                 if export.mode != "preview":
                     exports.check(user)
-                selection = await asyncio.to_thread(Report, store.database, export.filters, export.revision)
                 if export.mode == "preview":
-                    return web.json_response(selection.preview(export.offset))
-                report = await asyncio.to_thread(registry, selection, include_registry=export.includeRegistry)
-                if export.filters.start:
-                    period = f"{export.filters.start}_{export.filters.end}"
-                else:
-                    period = "unknown" if export.filters.undated else "all"
-                scope = "registry" if export.includeRegistry else "statistics"
-                filename = f"consultations-{scope}-{period}.xlsx"
+                    async with reports.previews:
+                        return web.json_response(await asyncio.to_thread(preview, store.database, export))
                 if export.mode == "telegram":
-                    # Only the authenticated staff member can request their own private copy.
-                    try:
-                        async with Bot(token=token) as bot:
-                            document = BufferedInputFile(report, filename=filename)
-                            await bot.send_document(user, document, protect_content=True, request_timeout=20)
-                    except (TelegramAPIError, TimeoutError) as exc:
-                        raise Problem(502, "Не удалось отправить файл. Попробуйте скачать его напрямую.") from exc
-                    return web.json_response({"sent": True})
+                    job = await asyncio.to_thread(enqueue, store.database, user, export)
+                    return web.json_response(job, status=202)
+                if reports.workbook.locked():
+                    raise Problem(429, "Уже формируется отчёт. Повторите позже или выберите отправку в Telegram.")
+                report = await reports.build(export)
                 return web.Response(body=report, content_type=MIME, headers={
-                    "Content-Disposition": f'attachment; filename="{filename}"'
+                    "Content-Disposition": f'attachment; filename="{filename(export)}"'
                 })
             if req.path == "/events" and req.method == "GET":
                 if key:
@@ -265,6 +258,7 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
             raise ValueError("Консультанту нужен доступ к кабинету.")
         store.consultant = consultant if consultant is not None else (next(iter(staff_ids)) if len(staff_ids) == 1 else None)
         enable_notifications(app, store, token, app_url)
+        reports.enable(app, token)
     app.router.add_get("/health", health)
     app.router.add_post("/resume", handle)
     app.router.add_get("/resume", handle, allow_head=False)
