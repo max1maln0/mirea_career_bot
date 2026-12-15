@@ -1,19 +1,17 @@
 "use client";
 
-import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, Pencil, Plus, RefreshCw } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, EyeOff, Pencil, Plus, RefreshCw, Send } from "lucide-react";
 import { linkIssue, useEditorValidation } from "@/components/editor-validation";
 import { SearchField } from "@/components/search-field";
 import { useEffect, useState, type FormEvent } from "react";
-import { Switcher } from "@/components/switcher";
+import { kinds, matches, modes, type Vacancy } from "./model";
 import { resource } from "../consultations/api/client";
 import { button, panel } from "../consultations/staff/styles";
 
-const kinds = { internship: "Стажировка", job: "Работа" };
-const modes = { office: "Офис", remote: "Удалённо", hybrid: "Гибрид" };
-type Vacancy = {
-  id: string; version: number; title: string; company: string; city: string; kind: keyof typeof kinds;
-  mode: keyof typeof modes; salary: string; description: string; url: string; archived: boolean;
-};
+const tabs = { live: "Активные", drafts: "Черновики", archive: "Архив" };
+type Tab = keyof typeof tabs;
+const tabOf = (item: Vacancy): Tab => item.archived ? "archive" : item.published ? "live" : "drafts";
+
 const field = "aria-invalid:border-red-600 aria-invalid:bg-red-50 mt-1 block min-h-12 w-full min-w-0 rounded-xl border border-line bg-canvas px-3 text-base font-normal";
 const fields = [
   ["title", "Название вакансии", 160, "Стажёр Python"],
@@ -27,7 +25,7 @@ export function VacancyEditor() {
   const check = useEditorValidation();
   const [items, setItems] = useState<Vacancy[]>([]);
   const [draft, setDraft] = useState<Vacancy>();
-  const [archive, setArchive] = useState(false);
+  const [tab, setTab] = useState<Tab>("live");
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -36,7 +34,7 @@ export function VacancyEditor() {
   const [notice, setNotice] = useState("");
   useEffect(() => {
     let ignored = false;
-    resource("/api/vacancies").then(r => r.json()).then(rows => {
+    resource("/api/vacancies?staff=1").then(r => r.json()).then(rows => {
       if (!ignored) { setItems(rows); setError(""); }
     }).catch(e => { if (!ignored) setError(e.message); })
       .finally(() => { if (!ignored) setLoading(false); });
@@ -50,31 +48,33 @@ export function VacancyEditor() {
     if (busy) return;
     setBusy(true); setError(""); setNotice("");
     try {
-      const result: Vacancy = await (await resource("/api/vacancies", item)).json();
+      const result: Vacancy = await (await resource("/api/vacancies?staff=1", item)).json();
       setItems(prev => [result, ...prev.filter(v => v.id !== result.id)]);
-      setArchive(result.archived); setQuery(""); edit();
-      setNotice(result.archived ? "Вакансия в архиве." : "Черновик сохранён.");
+      setTab(tabOf(result)); setQuery(""); edit();
+      setNotice(result.archived ? "Вакансия в архиве." : result.published ? "Вакансия доступна студентам." : "Вакансия сохранена в черновиках.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось сохранить вакансию.");
     } finally { setBusy(false); }
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft) return;
+    if (!draft || busy) return;
+    const publish = draft.published || (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "publish";
     setError("");
     if (!check.valid(event.currentTarget, {
       title: !draft.title.trim() ? "Укажите название вакансии." : undefined,
       company: !draft.company.trim() ? "Укажите работодателя." : undefined,
       description: Array.from(draft.description.trim()).length < 3 ? "Добавьте описание от трёх символов." : undefined,
-      url: linkIssue(draft.url),
+      url: publish && !draft.url.trim() ? "Для публикации добавьте ссылку для отклика." : linkIssue(draft.url),
     })) return;
-    void save(draft);
+    void save({ ...draft, published: publish });
   }
   if (draft) return <main className="space-y-4">
     <button className="flex min-h-11 items-center gap-2 font-semibold text-brand" disabled={busy} onClick={() => edit()}><ArrowLeft size={18}/>К вакансиям</button>
     <h1 className="text-3xl font-bold tracking-tight">{draft.version ? "Редактирование" : "Новая вакансия"}</h1>
     <form className={panel} noValidate onSubmit={submit}>
-      <p className="text-sm text-muted">Черновик доступен только сотрудникам. Обязательны название, работодатель и описание.</p>
+      <p className="text-sm text-muted">{draft.published ? "После сохранения студенты увидят изменения." :
+        "Черновик видят только сотрудники. Для публикации нужна ссылка для отклика."}</p>
       {fields.map(([key,label,max,placeholder]) => <label className="block text-sm font-semibold" key={key}>{label}
         <input {...check.field(key)} type={key === "url" ? "url" : "text"} className={field} maxLength={max} placeholder={placeholder}
           required={key === "company" || key === "title"} value={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.value })}/>{check.hint(key)}
@@ -91,10 +91,19 @@ export function VacancyEditor() {
           placeholder="Задачи, требования и условия" value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })}/>{check.hint("description")}
       </label>
       {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
-      <button className={button} disabled={busy}>{busy ? "Сохраняем…" : "Сохранить черновик"}</button>
+      {draft.published ? <button className={button} disabled={busy}>{busy ? "Сохраняем…" : "Сохранить изменения"}</button> :
+        <div className="space-y-2">
+          <button type="submit" value="draft" disabled={busy} className="min-h-12 w-full rounded-xl bg-brand-soft font-semibold text-brand">
+            Сохранить черновик
+          </button>
+          <button type="submit" value="publish" disabled={busy} className={button + " flex items-center justify-center gap-2"}>
+            <Send size={17}/>Опубликовать
+          </button>
+        </div>}
     </form>
   </main>;
-  const visible = items.filter(v => v.archived === archive && [v.title,v.company,v.city].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+  const visible = items.filter(item => tabOf(item) === tab && matches(item, query));
+  const empty = { live: "Нет опубликованных вакансий", drafts: "Черновиков пока нет", archive: "Архив пуст" };
   return <main className="space-y-4">
     <header className="flex items-center justify-between">
       <h1 className="text-3xl font-bold tracking-tight">Вакансии</h1>
@@ -102,17 +111,21 @@ export function VacancyEditor() {
         setLoading(true); setNotice(""); refresh(n => n+1);
       }}><RefreshCw size={19}/></button>
     </header>
-    <p className="text-sm text-muted">Раздел готовится к запуску. Студенты пока не видят вакансии.</p>
     <button disabled={busy || loading} className={button + " flex items-center justify-center gap-2"} onClick={() => edit({
-      id: crypto.randomUUID(), version: 0, title: "", company: "", kind: "internship", mode: "office", salary: "", city: "", description: "", url: "", archived: false,
+      id: crypto.randomUUID(), version: 0, title: "", company: "", kind: "internship", mode: "office", salary: "", city: "", description: "", url: "", archived: false, published: false,
     })}><Plus size={19}/>Добавить вакансию</button>
-    <Switcher labels={["Черновики", "Архив"]} second={archive} change={v => { setArchive(v); setNotice(""); setQuery(""); }}/>
+    <div role="group" aria-label="Статус вакансии" className="grid grid-cols-3 border-b border-line">
+      {(Object.keys(tabs) as Tab[]).map(key => (
+        <button key={key} aria-pressed={tab === key} className="-mb-px min-h-12 border-b-[3px] border-transparent text-sm font-medium text-muted aria-pressed:border-brand aria-pressed:text-brand"
+          onClick={() => { setTab(key); setNotice(""); setQuery(""); }}>{tabs[key]}</button>
+      ))}
+    </div>
     <SearchField label="Поиск вакансий" placeholder="Роль, компания, город" value={query}
       onChange={setQuery} />
     {error && <p role="alert" className="text-red-800">{error}</p>}
     {notice && <p role="status" className="text-success">{notice}</p>}
     {loading && <p role="status">Загрузка…</p>}
-    {!loading && !error && !visible.length && <p className="rounded-2xl border border-dashed border-line p-4 text-muted">{query ? "Ничего не найдено" : archive ? "Архив пуст" : "Черновиков пока нет"}</p>}
+    {!loading && !error && !visible.length && <p className="rounded-2xl border border-dashed border-line p-4 text-muted">{query ? "Ничего не найдено" : empty[tab]}</p>}
     {visible.map(item => <article key={item.id} className={panel + " wrap-anywhere"}>
       <div className="space-y-1">
         <p className="text-sm text-muted">{item.company}</p>
@@ -127,9 +140,17 @@ export function VacancyEditor() {
         {item.url && <a href={item.url} target="_blank" rel="noopener noreferrer" className="text-sm text-brand underline">Ссылка для отклика</a>}
       </details>
       <div className="flex flex-wrap gap-2 text-sm font-semibold text-brand-deep">
-        {!archive && <button className="flex min-h-11 grow items-center justify-center gap-1.5 rounded-xl bg-brand-soft px-2" disabled={busy || loading} onClick={() => edit(item)}><Pencil size={16}/>Изменить</button>}
+        {!item.archived && <button className="flex min-h-11 grow items-center justify-center gap-1.5 rounded-xl bg-brand-soft px-2" disabled={busy || loading} onClick={() => edit(item)}><Pencil size={16}/>Изменить</button>}
         <button className="flex min-h-11 grow items-center justify-center gap-1.5 rounded-xl border border-line px-2" disabled={busy || loading}
-          onClick={() => save({ ...item, archived: !archive })}>{archive ? <><ArchiveRestore size={16}/>Вернуть в черновики</> : <><Archive size={16}/>В архив</>}</button>
+          onClick={() => save({ ...item, published: false, archived: !item.archived })}>{item.archived ? <><ArchiveRestore size={16}/>Вернуть в черновики</> : <><Archive size={16}/>В архив</>}</button>
+        {item.published && <button className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-line"
+          disabled={busy || loading} onClick={() => save({ ...item, published: false })}>
+          <EyeOff size={16}/>Снять с публикации
+        </button>}
+        {tab === "drafts" && <button className={button + " flex items-center justify-center gap-2"} disabled={busy || loading}
+          onClick={() => item.url ? save({ ...item, published: true }) : edit(item)}>
+          <Send size={16}/>{item.url ? "Опубликовать" : "Добавить ссылку для публикации"}
+        </button>}
       </div>
     </article>)}
   </main>;
