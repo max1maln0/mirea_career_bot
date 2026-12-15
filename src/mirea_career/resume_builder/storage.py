@@ -4,6 +4,7 @@ import json
 from uuid import uuid4
 
 from ..database import Database
+from .photos import for_storage
 
 
 class Store:
@@ -42,7 +43,7 @@ class Store:
     def set_photo(self, image):
         self.db.execute(
             "UPDATE cv_sessions SET photo=%s WHERE owner=%s",
-            (self.seal("portrait", image) if image else None, self.tag),
+            (self.seal("portrait", for_storage(image)) if image else None, self.tag),
         )
 
     def settings(self, lock=False):
@@ -51,7 +52,9 @@ class Store:
         return self.privacy.unpack("cv:config", config), started, completed
 
     def configure(self, config):
-        self.db.execute("UPDATE cv_settings SET config=%s WHERE id=1", (self.privacy.pack("cv:config", config),))
+        self.db.execute(
+            "UPDATE cv_settings SET config=%s WHERE id=1", (self.privacy.pack("cv:config", config),)
+        )
 
     def started(self):
         self.db.execute("UPDATE cv_settings SET started=started+1 WHERE id=1")
@@ -99,7 +102,7 @@ class Store:
                 self.tag,
                 key,
                 self.seal(f"{key}:data", answers),
-                self.seal(f"{key}:photo", photo) if photo else None,
+                self.seal(f"{key}:photo", for_storage(photo)) if photo else None,
                 self.seal(f"{key}:pdf", pdf),
                 self.seal(f"{key}:docx", docx),
             ),

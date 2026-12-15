@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from io import BytesIO
 from urllib.parse import urljoin
 
 from aiogram import F, Router
@@ -24,7 +25,7 @@ from aiogram.types import (
 from mirea_career.bot.handlers.start import start
 from mirea_career.config import Settings
 
-from .documents import portrait
+from .photos import MAX_BYTES, as_png, portrait
 from .service import Builder
 
 router = Router(name="resume_builder")
@@ -87,7 +88,11 @@ async def deliver(message, ui, settings):
         except TelegramBadRequest:
             logging.getLogger(__name__).debug("Keyboard could not be updated in place")
     if ui.photo:
-        await message.answer_photo(BufferedInputFile(ui.photo, filename="photo.png"), protect_content=True)
+        try:
+            png = await asyncio.to_thread(as_png, ui.photo)
+            await message.answer_photo(BufferedInputFile(png, filename="photo.png"), protect_content=True)
+        except (TelegramAPIError, OSError, ValueError):
+            ui.text = "Предпросмотр фото недоступен. Ты можешь заменить его в личных данных.\n\n" + ui.text
     if ui.files:
         try:
             await message.answer_media_group(
@@ -130,15 +135,25 @@ async def dispatch(message, builder, settings, event, payload=None, username=Non
             if event == "upload":
                 if not await asyncio.to_thread(builder.wants_photo, owner):
                     return
-                picture = message.photo[-1]
+                picture = message.photo[-1] if message.photo else message.document
                 try:
-                    if not picture.file_size or picture.file_size > 5_000_000:
+                    if (
+                        not picture
+                        or (picture.file_size or 0) > MAX_BYTES
+                        or (not message.photo and not picture.file_size)
+                    ):
                         raise ValueError
-                    content = await message.bot.download(picture, timeout=12)
+                    content = BytesIO()
+                    await message.bot.download(picture.file_id, destination=content, timeout=20)
                     payload = await asyncio.to_thread(portrait, content.getvalue())
                     event = "photo"
-                except (TelegramAPIError, ValueError, OSError, TimeoutError):
-                    event, payload = "invalid", "Не удалось прочитать фото. Пришли портрет до 5 МБ и 12 Мп."
+                except (TelegramAPIError, TimeoutError):
+                    event, payload = "invalid", "Не удалось скачать фото из Telegram. Отправь его ещё раз."
+                except (ValueError, OSError):
+                    event, payload = (
+                        "invalid",
+                        "Пришли JPG, PNG или WebP до 5 МБ и 12 Мп, не меньше 80 × 80.",
+                    )
             ui = await asyncio.to_thread(builder.handle, owner, event, payload, username)
         if ui and ui.mode == "exit":
             await start(message, settings, builder)
@@ -164,7 +179,9 @@ async def resume_callback(callback: CallbackQuery, settings: Settings, builder: 
     if not isinstance(callback.message, Message) or callback.message.chat.id != callback.from_user.id:
         return
     event = "open" if callback.data == "cv:open" else "callback"
-    await dispatch(callback.message, builder, settings, event, callback.data[3:], callback.from_user.username)
+    await dispatch(
+        callback.message, builder, settings, event, callback.data[3:], callback.from_user.username
+    )
 
 
 @router.message()
@@ -176,7 +193,7 @@ async def resume_answer(message: Message, settings: Settings, builder: Builder |
             event, payload = "contact", message.contact.phone_number
         else:
             event, payload = "invalid", "Пришли свой контакт или напиши номер вручную."
-    elif message.photo:
+    elif message.photo or message.document:
         event, payload = "upload", None
     elif message.text and not message.text.startswith("/"):
         event, payload = "text", message.text
