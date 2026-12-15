@@ -7,7 +7,18 @@ from .admin import settings_screen
 from .documents import DEFAULT_COLOR, render
 from .questions import MULTI, SECTIONS
 from .storage import Store
-from .survey import Screen, answer, complete, current, jump, question, start, summary
+from .survey import (
+    Screen,
+    answer,
+    complete,
+    current,
+    jump,
+    question,
+    start,
+    summary,
+    upgrade,
+    valid_education,
+)
 
 LIMIT = 5
 
@@ -20,17 +31,26 @@ class Builder:
     def wants_photo(self, owner):
         with self.database.snapshot() as db:
             state = Store(db, owner, self.database).load()
+            if state.get("draft") and not state.get("schema"):
+                upgrade(state["draft"])
             return state.get("view") == "ask" and current(state["draft"]) == "photo"
 
     def handle(self, owner, event, payload=None, username=None):
         with self.database.edit_record("cv", self.database.privacy.token("cv", owner).hex()) as db:
             store = Store(db, owner, self.database)
             state = store.load()
+            if state and not state.get("schema"):
+                if state.get("draft"):
+                    upgrade(state["draft"])
+                state.pop("token", None)
+                if event == "callback":
+                    event = "open"
             view = state.get("view")
             if event == "pause":
                 if state:
-                    store.save({"draft": state["draft"]} if state.get("draft") else {})
-                return
+                    store.park(state)
+                    store.save({})
+                return state.get("sharing", False)
             if event == "callback":
                 try:
                     token, index = payload.split(":")
@@ -46,15 +66,20 @@ class Builder:
             elif event not in ("open", "admin"):
                 return
             if event == "share":
+                state.update(sharing=True, schema=2)
+                store.save(state)
                 return Screen("Нажми «Отправить номер» на клавиатуре или введи его вручную.", mode="share")
             if event == "exit":
-                store.save({"draft": state["draft"]} if state.get("draft") else {})
-                return Screen("", mode="exit")
+                store.park(state)
+                store.save({})
+                return Screen("", mode="exit", remove_keyboard=bool(state.get("sharing")))
+            sharing = state.pop("sharing", False)
             old_key = current(state["draft"]) if view == "ask" else None
             try:
                 if event == "admin" or (view == "admin" and event != "open"):
                     if owner not in self.staff:
                         return
+                    store.park(state)
                     screen = settings_screen(store, state, event, payload)
                 else:
                     screen = self.transition(store, state, event, payload, username)
@@ -63,8 +88,20 @@ class Builder:
                 if view != "ask":
                     return Screen(str(exc))
                 state = store.load()
+                if not state.get("schema"):
+                    upgrade(state["draft"])
+                state.pop("sharing", None)
                 screen = question(state["draft"], store.settings()[0], username)
                 screen.text = str(exc) + "\n\n" + screen.text
+            screen.remove_keyboard = sharing or event == "contact"
+            if (
+                screen.remove_keyboard
+                and old_key == "phone"
+                and state.get("view") == "ask"
+                and current(state["draft"]) == "email"
+            ):
+                screen.keyboard_notice = "Номер сохранён."
+            state["schema"] = 2
             screen.refresh = event == "page" or (
                 event == "option"
                 and view == "ask"
@@ -82,60 +119,77 @@ class Builder:
         draft = state.get("draft")
         state.pop("target", None)
         config = store.settings()[0]
+        if action in ("open", "home", "library", "new", "edit"):
+            store.park(state)
         if action in ("open", "home"):
-            documents = store.library()
-            if draft or documents or action == "home":
-                state["view"] = "home"
-                ui = Screen(
-                    "Конструктор резюме\n\nЧерновик сохраняется после каждого ответа. "
-                    "После проверки пришлю PDF и редактируемый Word."
-                )
-                if draft:
-                    ui.button("▶️ Продолжить заполнение", "continue")
-                ui.button("➕ Новое резюме", "new")
-                ui.button("📂 Мои резюме", "library")
-                if draft:
-                    ui.button("🗑 Удалить черновик", "discard")
-                if store.owner in self.staff:
-                    ui.button("⚙️ Настройки конструктора", "admin")
-                ui.button("🏠 В главное меню", "exit")
-                return ui
-            action = "new"
-
-        if action in ("new", "edit", "discard"):
-            if action == "new" and len(store.library()) >= LIMIT:
-                ui = Screen(f"Сохранено {LIMIT} резюме. Удали одно, чтобы создать новое.")
-                ui.button("📂 Мои резюме", "library")
-                ui.button("⬅️ Назад", "home")
-                return ui
-            if draft:
-                state["view"] = "confirm"
-                ui = Screen("Удалить текущий черновик и его фото? Готовые резюме сохранятся.")
-                ui.button("🗑 Да, удалить черновик", "confirmed", action)
-                ui.button("↩️ Отмена", "home")
-                return ui
-        if action == "confirmed":
-            action = arg
-            if action == "discard":
-                state.pop("draft", None)
-                store.set_photo(None)
-                return self.transition(store, state, "home", None, username)
-        if action == "new":
-            store.started()
-            store.set_photo(None)
-            draft = state["draft"] = start(config)
-        elif action == "edit":
-            data, photo = store.get(state["selected"])
-            store.set_photo(photo)
-            draft = state["draft"] = start(config, data, state["selected"])
-        elif action == "library":
+            state["view"] = "home"
+            ui = Screen(
+                "📝 Конструктор резюме\n\n"
+                "Отвечай на вопросы в удобном темпе. После проверки пришлю PDF и редактируемый Word.\n\n"
+                "Для резюме понадобятся фамилия и имя, телефон, почта и желаемая должность.\n\n"
+                "Ответы сохраняются автоматически. В «Моих резюме» можно продолжить или удалить "
+                "черновик. При удалении резюме копии в чате сохраняются."
+            )
+            ui.rows.append([("➕ Создать новое", ("new",)), ("📂 Мои резюме", ("library",))])
+            ui.button("🏠 В главное меню", "exit")
+            return ui
+        if action == "library":
             state["view"] = "library"
-            docs = store.library()
-            ui = Screen("📂 Мои резюме" if docs else "Готовых резюме пока нет.")
+            docs, drafts = store.library(), store.drafts()
+            ui = Screen(
+                "📂 Мои резюме\n\n📝 Черновики можно продолжить.\n📄 Готовые резюме можно скачать или изменить."
+                if docs or drafts
+                else "📂 Мои резюме\n\nЗдесь появятся твои черновики и готовые резюме."
+            )
+            for key, entry, date in drafts:
+                title = (
+                    entry["data"].get("role") or entry["data"].get("name") or f"Этап {entry['section'] + 1}"
+                )
+                ui.button(f"📝 {title[:24]} · {date}", "draft", key)
             for key, role, date in docs:
                 ui.button("📄 " + role[:36] + " · " + date, "show", key)
             ui.button("⬅️ К конструктору", "home")
             return ui
+        if action in ("draft", "discard", "discard_confirm"):
+            if action == "discard_confirm":
+                store.take_draft(arg, discard=True)
+                return self.transition(store, state, "library", None, username)
+            if action == "discard":
+                ui = Screen("Удалить этот черновик вместе с фотографией? Готовые файлы сохранятся.")
+                ui.button("🗑 Да, удалить", "discard_confirm", arg)
+                ui.button("↩️ Отмена", "draft", arg)
+                return ui
+            entry = next((d for k, d, _ in store.drafts() if k == arg), None)
+            if entry is None:
+                return self.transition(store, state, "library", None, username)
+            ui = Screen("📝 Черновик\n\n" + summary(entry["data"]))
+            ui.button("▶️ Продолжить заполнение", "continue", arg)
+            ui.button("🗑 Удалить черновик", "discard", arg)
+            ui.button("⬅️ Мои резюме", "library")
+            return ui
+        if action in ("new", "edit"):
+            drafts = store.drafts()
+            if action == "edit":
+                for key, entry, _ in drafts:
+                    if entry.get("original") == state["selected"]:
+                        return self.transition(store, state, "draft", key, username)
+            if len(drafts) >= LIMIT or (action == "new" and store.count() >= LIMIT):
+                ui = Screen(
+                    "Можно хранить пять черновиков и пять готовых резюме. Освободи место в «Моих резюме»."
+                )
+                ui.button("📂 Мои резюме", "library")
+                ui.button("⬅️ Назад", "home")
+                return ui
+        if action == "new":
+            store.started()
+            draft = state["draft"] = start(config)
+        elif action == "continue":
+            draft = state["draft"] = store.take_draft(arg)
+            draft.pop("last_section", None)
+        elif action == "edit":
+            data, photo = store.get(state["selected"])
+            store.set_photo(photo)
+            draft = state["draft"] = start(config, data, state["selected"])
         elif action in ("show", "files", "delete", "remove"):
             if action == "show":
                 state["selected"] = arg
@@ -181,6 +235,10 @@ class Builder:
             draft.pop("editing", None)
             jump(draft, 9)
         elif action == "generate" and state["view"] == "review" and complete(draft["data"]):
+            if not draft.get("original") and store.count() >= LIMIT:
+                ui = Screen("Сохранено пять готовых резюме. Удали одно, чтобы выпустить новое.")
+                ui.button("📂 Мои резюме", "library")
+                return ui
             data = draft["data"]
             photo = store.photo()
             try:
@@ -196,7 +254,7 @@ class Builder:
             state.clear()
             state.update(view="saved", selected=key)
             return ready(data, files)
-        elif action != "continue":
+        else:
             if action == "back" and draft["section"] == 0 and not draft["pos"] and not draft.get("editing"):
                 return self.transition(store, state, "home", None, username)
             if action == "invalid":
@@ -212,8 +270,10 @@ class Builder:
             ui = Screen("Этап 10 из 10 · Проверка\n\n" + summary(draft["data"]), photo=store.photo())
             if complete(draft["data"]):
                 ui.button("📄 Сформировать резюме", "generate")
+            elif not valid_education(draft["data"]):
+                ui.text += "\nПроверь уровень образования, курс и годы выпуска."
             else:
-                ui.text += "\nУкажи фамилию и имя, должность и хотя бы один контакт."
+                ui.text += "\nУкажи фамилию и имя, должность, телефон и электронную почту."
             ui.button("✏️ Редактировать раздел", "sections")
             ui.button("🏠 В главное меню", "exit")
             return ui

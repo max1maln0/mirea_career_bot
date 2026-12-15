@@ -3,7 +3,7 @@
 import re
 
 from .documents import DEFAULT_COLOR, HEADINGS
-from .questions import FIELDS, GUIDE, OPTIONAL, SKILLS, clean
+from .questions import FIELDS, GUIDE, OPTIONAL, clean
 from .survey import Screen
 
 
@@ -26,19 +26,10 @@ def settings_screen(store, state, action, arg):
                 raise ValueError("Нужен тёмный цвет. Каждая пара цифр должна быть от 00 до 55.")
             config["color"] = value
         else:
-            if category == "skills":
-                catalog = config.setdefault(category, SKILLS.copy())
-                if not key:
-                    key, sep, arg = arg.partition(":")
-                    if not sep or len(catalog) >= 20:
-                        raise ValueError("Формат «Направление: SQL, Excel». Максимум 20 направлений.")
-                    key = clean(key, 36)
-                items = [clean(item, 40) for item in arg.split(",") if item.strip()]
-            else:
-                catalog = config.setdefault(category, {})
-                items = [clean(item, 150) for item in arg.splitlines() if item.strip()]
-            if not 1 <= len(items) <= (24 if category == "skills" else 60):
-                raise ValueError("Проверь список. Лимит — 24 навыка или 60 программ.")
+            catalog = config.setdefault(category, {})
+            items = [clean(item, 150) for item in arg.splitlines() if item.strip()]
+            if not 1 <= len(items) <= 60:
+                raise ValueError("Укажи от 1 до 60 программ.")
             catalog[key] = list(dict.fromkeys(items))
         store.configure(config)
     elif action == "reset":
@@ -46,10 +37,7 @@ def settings_screen(store, state, action, arg):
             config.pop(arg, None)
         elif target:
             category, key = target
-            if category == "skills" and key in SKILLS:
-                config.setdefault("skills", SKILLS.copy())[key] = SKILLS[key]
-            else:
-                config.get(category, {}).pop(key, None)
+            config.get(category, {}).pop(key, None)
         store.configure(config)
     elif action == "toggle":
         hidden = set(config.get("hidden", []))
@@ -72,11 +60,6 @@ def settings_screen(store, state, action, arg):
     elif action == "questions":
         ui = Screen("Выбери вопрос для изменения формулировки.")
         ui.options([(v[0], ("configure", ["prompts", k])) for k, v in FIELDS.items()])
-    elif action == "skills":
-        ui = Screen("Подборки навыков по направлениям")
-        for key in config.get("skills", SKILLS):
-            ui.button(key, "configure", ["skills", key])
-        ui.button("➕ Добавить направление", "configure", ["skills", ""])
     elif action == "directions":
         ui = Screen("Справочник конструктора · выбери уровень и институт.")
         for level, faculties in GUIDE.items():
@@ -91,25 +74,19 @@ def settings_screen(store, state, action, arg):
         state["target"] = arg
         category, key = arg
         if category == "headings":
-            ui = Screen("Введи название раздела до 36 символов.\n\n" + config.get(category, {}).get(key, key))
+            ui = Screen(
+                "Введи название раздела до 36 символов.\n\n" + config.get(category, {}).get(key, key)
+            )
         elif category == "prompts":
             ui = Screen(
                 "Введи новую формулировку вопроса до 140 символов.\n\n"
-                + config.get(category, {}).get(key, FIELDS[key][0])
+                + config.get(category, {}).get(key, FIELDS[key][1])
             )
         elif category == "color":
             ui = Screen(
                 "Активный шаблон PDF и DOCX · цвет левой колонки #"
                 + config.get("color", DEFAULT_COLOR)
                 + "\nВведи тёмный цвет в HEX, например #203451. Изменения применятся при следующей генерации."
-            )
-        elif category == "skills":
-            ui = Screen(
-                key
-                + "\nВведи обновлённый список через запятую.\n\n"
-                + ", ".join(config.get("skills", SKILLS)[key])
-                if key
-                else "Введи направление и навыки. Пример\nАналитика данных: SQL, R"
             )
         else:
             level, faculty = key.split("/")
@@ -119,7 +96,7 @@ def settings_screen(store, state, action, arg):
             )
         if key or category == "color":
             ui.button(
-                "🗑 Удалить подборку" if category == "skills" and key not in SKILLS else "↩️ Вернуть исходное",
+                "↩️ Вернуть исходное",
                 "reset",
                 category,
             )
@@ -130,7 +107,6 @@ def settings_screen(store, state, action, arg):
         for label, key in (
             ("💬 Вопросы", "questions"),
             ("⏭ Пропуск вопросов", "branches"),
-            ("🛠 Навыки", "skills"),
             ("🎓 Программы МИРЭА", "directions"),
         ):
             ui.button(label, key)

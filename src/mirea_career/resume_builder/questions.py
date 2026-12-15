@@ -1,10 +1,10 @@
-"""Question catalogue and validation shared by the chat and document gate."""
+"""Survey wording, choices and validation shared by the chat and document gate."""
 
 import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from mirea_career.consultations.validation import GUIDE, OPTIONS, valid_email
+from mirea_career.consultations.validation import GUIDE, valid_email
 from mirea_career.urls import checked_https
 
 SECTIONS = (
@@ -14,95 +14,142 @@ SECTIONS = (
     "Опыт и стажировки",
     "Образование",
     "Навыки",
-    "Иностранные языки",
+    "Языки",
     "Проекты, курсы и достижения",
     "О себе",
     "Проверка",
 )
+EDUCATION = ("school", "faculty", "direction", "course", "graduation")
 STEPS = (
-    ("name", "city", "phone", "email", "telegram", "preferred", "portfolio", "photo"),
+    ("name", "city", "phone", "email", "telegram", "photo"),
     ("role", "salary"),
     ("employment", "mode", "schedule", "relocation", "travel"),
     ("jobs",),
-    ("school", "level", "faculty", "direction", "course", "graduation"),
-    ("track", "skills"),
+    (
+        "school",
+        "level",
+        "faculty",
+        "direction",
+        "course",
+        "graduation",
+        "masters",
+        *("master_" + k for k in EDUCATION),
+    ),
+    ("skills",),
     ("languages",),
     ("projects",),
     ("about",),
 )
 GROUPS = {
-    "jobs": ("company", "position", "since", "until", "tasks", "tools", "results"),
+    "jobs": ("company", "position", "since", "until", "tasks", "results"),
     "languages": ("language", "fluency"),
     "projects": ("kind", "title", "org", "year", "result", "link"),
 }
+
+# Short labels are used for summaries. Questions and examples are shown only in the chat.
 FIELDS = {
-    "name": ("Фамилия и имя", "Иванов Иван. Можно добавить отчество."),
-    "city": ("Город", "Москва"),
-    "phone": ("Телефон", "+7 999 123-45-67. Введи номер или нажми «Отправить мой номер»."),
-    "email": ("Электронная почта", "student@example.com"),
-    "telegram": ("Имя в Telegram", "@student_example. Укажи свой ник или подтверди предложенный."),
-    "preferred": ("Как лучше связаться?", "Выбери один из указанных контактов."),
-    "portfolio": ("Ссылка на портфолио", "https://example.com/portfolio"),
-    "photo": (
-        "Фото",
-        "Отправь портрет, на котором хорошо видно лицо. В резюме останется круглая центральная часть.",
+    "name": ("Фамилия и имя", "Напиши, пожалуйста, свою фамилию и имя ✍️", "Иванов Иван"),
+    "city": ("Город", "В каком городе ты живёшь? 📍", "Москва"),
+    "phone": ("Телефон", "Оставь номер, по которому с тобой можно связаться 📱", "+7 999 123-45-67"),
+    "email": ("Почта", "На какую почту тебе могут написать работодатели? ✉️", "ivan@example.com"),
+    "telegram": (
+        "Telegram",
+        "Добавим твой Telegram? Подтверди свой ник или напиши его вручную.",
+        "@ivan_example",
     ),
-    "role": ("Кем хочешь работать?", "Стажёр-аналитик"),
-    "salary": ("Желаемая зарплата в месяц", "60 000 руб."),
-    "employment": ("Тип занятости", "Стажировка и частичная занятость"),
-    "mode": ("Формат работы", "Гибрид"),
-    "schedule": ("График", "Гибкий график"),
-    "relocation": ("Готовность к переезду", "Выбери подходящий вариант."),
-    "travel": ("Готовность к командировкам", "Выбери подходящий вариант."),
-    "jobs": ("Где ты работал или стажировался?", "Добавь место работы или переходи к образованию."),
-    "company": ("Организация", "Студия «Среда»"),
-    "position": ("Должность", "Стажёр отдела аналитики"),
-    "since": ("Начало работы", "06.2025 · ММ.ГГГГ"),
-    "until": ("Окончание работы", "09.2025 · ММ.ГГГГ"),
+    "photo": ("Фото", "Хочешь добавить фото? Пришли портрет, на котором лицо в центре 📷", ""),
+    "role": ("Должность", "Кем ты хочешь работать? 🎯", "Стажёр-аналитик данных"),
+    "salary": ("Зарплата", "На какую зарплату в месяц ты рассчитываешь?", "60 000 ₽"),
+    "employment": ("Занятость", "Какие варианты занятости тебе подходят? 💼", ""),
+    "mode": ("Формат", "Где тебе удобно работать?", ""),
+    "schedule": ("График", "Какой график тебе подойдёт?", ""),
+    "relocation": ("Переезд", "Рассматриваешь переезд ради работы?", ""),
+    "travel": ("Командировки", "Сможешь ездить в командировки?", ""),
+    "jobs": ("Опыт", "Расскажи о работе или стажировке 💼", ""),
+    "company": (
+        "Организация",
+        "Как называется компания, где ты работал или проходил стажировку?",
+        "Яндекс",
+    ),
+    "position": ("Должность", "Как называлась твоя должность?", "Стажёр отдела аналитики"),
+    "since": ("Начало работы", "Укажи месяц и год начала работы.", "06.2025"),
+    "until": ("Окончание работы", "Когда ты закончил работу в этой компании?", "09.2025"),
     "tasks": (
-        "Какие задачи ты выполнял?",
-        "Собрал требования и подготовил 10 тестовых сценариев. Каждая строка станет пунктом списка.",
+        "Задачи",
+        "Чем ты занимался? Напиши каждую задачу с новой строки.",
+        "Готовил еженедельные отчёты по активности пользователей.",
     ),
-    "tools": ("Инструменты", "SQL, Postman, Git"),
-    "results": ("Чего удалось добиться?", "Сократил время подготовки отчёта с двух часов до 15 минут."),
-    "school": ("Учебное заведение", "РТУ МИРЭА. Напиши своё или выбери из списка."),
-    "level": ("Уровень образования", "Бакалавриат"),
-    "faculty": ("Институт или факультет", "ИИТ. Можно ввести свой вариант."),
-    "direction": ("Направление подготовки", "Прикладная информатика. Можно ввести вручную."),
-    "course": ("Курс обучения", "3 курс"),
-    "graduation": ("Год выпуска или ожидаемого окончания", "2027"),
-    "track": ("Профессиональное направление", "Выбери подборку навыков или пропусти, чтобы ввести свои."),
+    "results": (
+        "Результаты",
+        "Что изменилось благодаря твоей работе?",
+        "Автоматизировал сверку данных и сократил подготовку отчёта с двух часов до 40 минут.",
+    ),
+    "school": ("Учебное заведение", "Где ты учишься или учился? 🎓", "РТУ МИРЭА"),
+    "level": (
+        "Уровень",
+        "Выбери программу. Если учишься в магистратуре, сначала укажи бакалавриат или специалитет.",
+        "",
+    ),
+    "faculty": ("Институт", "В каком институте или на каком факультете ты учишься?", "ИИТ"),
+    "direction": ("Направление", "Укажи своё направление подготовки.", "Прикладная информатика"),
+    "course": ("Курс", "На каком ты курсе? Если уже есть диплом, пропусти этот шаг.", ""),
+    "graduation": ("Год выпуска", "В каком году ты получил или планируешь получить диплом?", "2027"),
+    "masters": ("Магистратура", "Добавим магистратуру отдельной записью? 🎓", ""),
     "skills": (
-        "Профессиональные навыки",
-        "SQL, Excel, BPMN. Добавь свои через запятую, затем нажми «Готово».",
+        "Навыки",
+        "Какие навыки пригодятся тебе на работе? Введи их через запятую или с новой строки 🛠",
+        "Хроматография, пробоподготовка, Excel",
     ),
-    "languages": ("Какими языками ты владеешь?", "Добавь язык и уровень владения."),
-    "language": ("Иностранный язык", "Английский"),
-    "fluency": ("Уровень владения", "B2"),
-    "projects": ("Что ещё стоит показать работодателю?", "Добавь проект, курс или достижение."),
-    "kind": ("Тип записи", "Выбери, например, хакатон."),
-    "title": ("Название", "Данные для города"),
-    "org": ("Организация или организатор", "РТУ МИРЭА"),
-    "year": ("Год", "2025"),
+    "languages": ("Языки", "Какими языками ты владеешь? 🌍", ""),
+    "language": ("Язык", "Напиши название языка.", "Английский"),
+    "fluency": (
+        "Уровень",
+        "Как ты оцениваешь свой уровень? Напиши его своими словами или по шкале A1–C2.",
+        "B2 или свободно общаюсь",
+    ),
+    "projects": ("Достижения", "Что ещё хочешь показать работодателю? 🏆", ""),
+    "kind": ("Тип записи", "Что добавим в резюме?", ""),
+    "title": ("Название", "Как называется проект, курс или мероприятие?", "Хакатон «Кубок ИРИП»"),
+    "org": ("Организатор", "Кто был организатором?", "РТУ МИРЭА"),
+    "year": ("Год", "В каком году это было?", "2025"),
     "result": (
-        "Твой вклад или результат",
-        "Подготовил дашборд по открытым данным. Команда заняла второе место.",
+        "Вклад и результат",
+        "Расскажи, что сделал именно ты и чего удалось добиться.",
+        "Разработал сервис записи на консультации. Команда заняла второе место.",
     ),
-    "link": ("Ссылка на работу или документ", "https://example.com/project"),
-    "about": ("О себе", "Учусь на прикладной информатике и хочу развиваться в системном анализе."),
+    "link": (
+        "Ссылка",
+        "Есть ссылка на проект или сертификат? Пришли её целиком.",
+        "https://example.com/project",
+    ),
+    "about": (
+        "О себе",
+        "Расскажи о себе в двух-трёх предложениях. Что у тебя получается и чему хочешь научиться? 💬",
+        "Изучаю прикладную информатику. Пишу SQL-запросы и хочу научиться оценивать продуктовые метрики.",
+    ),
 }
-CONTACTS = {"phone": "Телефон", "email": "Email", "telegram": "Telegram"}
-REQUIRED = {"name", "role", "company", "position", "since", "until", "language", "fluency", "kind", "title"}
-MULTI = {"employment", "mode", "schedule", "skills"}
-OPTIONAL = {"city", "portfolio", "photo", "salary", "relocation", "travel", "tools", "course", "org", "link"}
-SKILLS = {
-    "Аналитика": ["SQL", "Excel", "BPMN", "UML", "Power BI", "Python"],
-    "Разработка": ["Python", "Java", "C++", "JavaScript", "Git", "Docker", "SQL"],
-    "Дизайн": ["Figma", "UX-исследования", "Типографика", "Прототипирование"],
-    "Инженерия": ["AutoCAD", "КОМПАС-3D", "MATLAB", "SolidWorks"],
-    "Информационная безопасность": ["Linux", "TCP/IP", "SIEM", "Python"],
-    "Менеджмент": ["Планирование", "Scrum", "Excel", "Переговоры"],
+for field in EDUCATION:
+    label, prompt, example = FIELDS[field]
+    FIELDS["master_" + field] = ("Магистратура, " + label.lower(), prompt, example)
+FIELDS["master_school"] = ("Вуз магистратуры", "Где ты учишься или учился в магистратуре?", "РТУ МИРЭА")
+
+REQUIRED = {
+    "name",
+    "phone",
+    "email",
+    "role",
+    "company",
+    "position",
+    "since",
+    "until",
+    "language",
+    "fluency",
+    "kind",
+    "title",
+    "master_school",
 }
+MULTI = {"employment", "mode", "schedule"}
+OPTIONAL = {"city", "photo", "salary", "relocation", "travel", "course", "master_course", "org", "link"}
 OPTIONS_BY_KEY = {
     "salary": ["По договорённости"],
     "employment": ["Полная занятость", "Частичная занятость", "Стажировка", "Проектная работа"],
@@ -112,11 +159,18 @@ OPTIONS_BY_KEY = {
     "travel": ["Да", "Нет", "Иногда"],
     "until": ["По настоящее время"],
     "school": ["РТУ МИРЭА"],
-    "level": ["Бакалавриат", "Специалитет", "Магистратура", "Аспирантура", "СПО"],
-    "course": OPTIONS["courses"],
-    "language": ["Английский", "Немецкий", "Французский", "Китайский"],
-    "fluency": ["A1", "A2", "B1", "B2", "C1", "C2", "Родной"],
-    "kind": ["Проект", "Курс", "Сертификат", "Хакатон", "Олимпиада", "Волонтёрство", "Публикация"],
+    "level": ["Бакалавриат", "Специалитет", "Аспирантура", "СПО"],
+    "masters": ["Да, добавить", "Нет"],
+    "kind": [
+        "Проект",
+        "Курс",
+        "Сертификат",
+        "Хакатон",
+        "Олимпиада",
+        "Волонтёрство",
+        "Публикация",
+        "Другое",
+    ],
 }
 LONG = {"tasks", "results", "result", "about"}
 
@@ -124,24 +178,24 @@ LONG = {"tasks", "results", "result", "about"}
 def choices(key, data, config, username):
     if key == "telegram":
         return ["@" + username] if username else []
-    if key == "preferred":
-        return [v for k, v in CONTACTS.items() if data.get(k)]
-    if key == "track":
-        return list(config.get("skills", SKILLS))
-    if key == "skills":
-        return list(
-            dict.fromkeys(config.get("skills", SKILLS).get(data.get("track"), []) + data.get("skills", []))
-        )
-    if data.get("school") == "РТУ МИРЭА":
-        level = {"Магистратура": "masters", "Аспирантура": "postgraduate"}.get(
-            data.get("level"), "undergraduate"
-        )
-        faculties = GUIDE[level]
+    prefix = "master_" if key.startswith("master_") else ""
+    key = key.removeprefix(prefix)
+    level = "Магистратура" if prefix else data.get("level")
+    if key == "course":
+        years = {"Бакалавриат": 4, "Специалитет": 6, "Магистратура": 2, "Аспирантура": 4, "СПО": 4}
+        return [f"{i} курс" for i in range(1, years.get(level, 0) + 1)]
+    if data.get(prefix + "school") == "РТУ МИРЭА" and level != "СПО":
+        guide = {"Магистратура": "masters", "Аспирантура": "postgraduate"}.get(level, "undergraduate")
+        faculties = GUIDE[guide]
         if key == "faculty":
             return list(faculties)
         if key == "direction":
-            faculty = data.get("faculty", "")
-            return config.get("directions", {}).get(level + "/" + faculty, faculties.get(faculty, []))
+            faculty = data.get(prefix + "faculty", "")
+            items = config.get("directions", {}).get(guide + "/" + faculty)
+            if items is not None:
+                return items
+            code = {"Бакалавриат": ".03.", "Специалитет": ".05."}.get(level)
+            return [v for v in faculties.get(faculty, []) if not code or code in v.split()[0]]
     return OPTIONS_BY_KEY.get(key, [])
 
 
@@ -155,7 +209,27 @@ def clean(text, limit):
 
 
 def validate(key, text, entry):
-    limit = 1000 if key in LONG else 400 if key in ("portfolio", "link") else 160
+    if key in (
+        "course",
+        "master_course",
+        "level",
+        "masters",
+        "travel",
+        "relocation",
+    ) and text not in choices(key, entry, {}, None):
+        raise ValueError("Выбери вариант под вопросом.")
+    if (
+        key == "master_graduation"
+        and entry.get("graduation")
+        and text.isdecimal()
+        and len(text) == 4
+        and int(text) < int(entry["graduation"])
+    ):
+        raise ValueError(
+            "Проверь годы выпуска. Магистратура не может закончиться раньше предыдущей программы."
+        )
+    key = key.removeprefix("master_")
+    limit = 1000 if key in LONG else 400 if key == "link" else 160
     value = clean(text, limit)
     if key not in LONG and "\n" in value:
         raise ValueError("Ответ нужен в одну строку.")
@@ -175,7 +249,9 @@ def validate(key, text, entry):
             digits = "+7" + digits
         elif len(digits) == 11 and digits[0] in "78":
             digits = "+7" + digits[1:]
-        if not re.fullmatch(r"\+[1-9][0-9]{7,14}", digits) or (digits.startswith("+7") and len(digits) != 12):
+        if not re.fullmatch(r"\+[1-9][0-9]{7,14}", digits) or (
+            digits.startswith("+7") and len(digits) != 12
+        ):
             raise ValueError("Укажи телефон с кодом страны.")
         if digits.startswith("+7"):
             value = f"+7 {digits[2:5]} {digits[5:8]}-{digits[8:10]}-{digits[10:]}"
@@ -187,7 +263,7 @@ def validate(key, text, entry):
         value = "@" + value.removeprefix("@")
         if not re.fullmatch(r"@[a-zA-Z][a-zA-Z0-9_]{3,30}[a-zA-Z0-9]", value):
             raise ValueError("Введи Telegram-имя от 5 до 32 символов, например @student_example.")
-    if key in ("portfolio", "link"):
+    if key == "link":
         try:
             checked_https(value)
         except ValueError:

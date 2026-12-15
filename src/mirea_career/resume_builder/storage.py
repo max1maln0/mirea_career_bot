@@ -59,6 +59,48 @@ class Store:
     def started(self):
         self.db.execute("UPDATE cv_settings SET started=started+1 WHERE id=1")
 
+    def park(self, state):
+        """Move the active draft and its portrait together inside the owner lock."""
+        if draft := state.pop("draft", None):
+            key = draft.setdefault("id", str(uuid4()))
+            image = for_storage(self.photo())
+            if not draft["data"] and not image:
+                return
+            self.db.execute(
+                "INSERT INTO cv_drafts(owner,id,state,photo) VALUES (%s,%s,%s,%s)",
+                (
+                    self.tag,
+                    key,
+                    self.seal(f"draft:{key}", draft),
+                    self.seal(f"draft:{key}:photo", image) if image else None,
+                ),
+            )
+            self.set_photo(None)
+
+    def drafts(self):
+        rows = self.db.execute(
+            "SELECT id,state,updated_at FROM cv_drafts WHERE owner=%s ORDER BY updated_at DESC",
+            (self.tag,),
+        )
+        return [
+            (str(key), json.loads(self.read(f"draft:{key}", blob)), date.strftime("%d.%m.%Y %H:%M"))
+            for key, blob, date in rows
+        ]
+
+    def take_draft(self, key, *, discard=False):
+        row = self.db.execute(
+            "DELETE FROM cv_drafts WHERE owner=%s AND id=%s RETURNING state,photo", (self.tag, key)
+        ).fetchone()
+        if not row:
+            raise ValueError("Черновик уже изменился. Открой «Мои резюме» заново.")
+        if not discard:
+            self.set_photo(self.read(f"draft:{key}:photo", row[1]) if row[1] else None)
+            return json.loads(self.read(f"draft:{key}", row[0]))
+
+    def count(self):
+        query = "SELECT count(*) FROM cv_documents WHERE owner=%s"
+        return self.db.execute(query, (self.tag,)).fetchone()[0]
+
     def library(self):
         rows = self.db.execute(
             """SELECT id, answers, updated_at FROM cv_documents

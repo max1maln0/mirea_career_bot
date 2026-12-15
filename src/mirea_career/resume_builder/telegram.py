@@ -19,6 +19,7 @@ from aiogram.types import (
     LinkPreviewOptions,
     Message,
     ReplyKeyboardMarkup,
+    ReplyKeyboardRemove,
     WebAppInfo,
 )
 
@@ -45,13 +46,27 @@ def chunks(text):
         yield text
 
 
+def button_style(action, label):
+    if action in ("discard", "discard_confirm", "delete", "remove", "remove_entry"):
+        return "danger"
+    if action in ("generate", "done", "keep", "continue", "files") or label.startswith("✅"):
+        return "success"
+    if action in ("new", "review", "share", "entry", "edit", "section") or label == "➡️ Дальше":
+        return "primary"
+    return None
+
+
 def keyboard(ui, settings, staff):
     rows = []
     index = 0
     for row in ui.rows:
         buttons = []
-        for label, _ in row:
-            buttons.append(InlineKeyboardButton(text=label, callback_data=f"cv:{ui.token}:{index}"))
+        for label, action in row:
+            buttons.append(
+                InlineKeyboardButton(
+                    text=label, callback_data=f"cv:{ui.token}:{index}", style=button_style(action[0], label)
+                )
+            )
             index += 1
         rows.append(buttons)
     if ui.mode == "ready" and settings.mini_app_url and not staff:
@@ -72,7 +87,9 @@ async def deliver(message, ui, settings):
         await message.answer(
             ui.text,
             reply_markup=ReplyKeyboardMarkup(
-                keyboard=[[KeyboardButton(text="📱 Отправить номер", request_contact=True)]],
+                keyboard=[
+                    [KeyboardButton(text="📱 Отправить номер", request_contact=True, style="primary")]
+                ],
                 resize_keyboard=True,
                 one_time_keyboard=True,
             ),
@@ -155,6 +172,11 @@ async def dispatch(message, builder, settings, event, payload=None, username=Non
                         "Пришли JPG, PNG или WebP до 5 МБ и 12 Мп, не меньше 80 × 80.",
                     )
             ui = await asyncio.to_thread(builder.handle, owner, event, payload, username)
+        if ui and ui.remove_keyboard:
+            await message.answer(
+                ui.keyboard_notice if ui.mode != "exit" else "Черновик сохранён.",
+                reply_markup=ReplyKeyboardRemove(),
+            )
         if ui and ui.mode == "exit":
             await start(message, settings, builder)
         elif ui:

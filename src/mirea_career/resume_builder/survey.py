@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 
 from .questions import (
-    CONTACTS,
+    EDUCATION,
     FIELDS,
     GROUPS,
     MULTI,
@@ -26,6 +26,8 @@ class Screen:
     mode: str = "send"
     token: str = ""
     refresh: bool = False
+    remove_keyboard: bool = False
+    keyboard_notice: str = "Клавиатура для отправки номера скрыта."
 
     def button(self, label, *action):
         self.rows.append([(label, action)])
@@ -43,7 +45,7 @@ def describe(record):
     return "\n".join(
         f"{FIELDS[k][0]} — {show(v)}"
         for k, v in record.items()
-        if k in FIELDS and v and k not in ("photo", "track")
+        if k in FIELDS and v and k not in ("photo", "masters")
     )
 
 
@@ -62,17 +64,68 @@ def summary(data):
     return "\n".join(lines)
 
 
+def normalize(data):
+    # Resuming a legacy survey must not shift the user to an unrelated question.
+    if data.get("level") == "Магистратура":
+        data.pop("level")
+        data["masters"] = "Да, добавить"
+        for key in EDUCATION:
+            if key in data:
+                data["master_" + key] = data.pop(key)
+        if course := data.get("master_course"):
+            data["master_course"] = course.removeprefix("Магистратура, ")
+    for key in ("preferred", "portfolio", "track"):
+        data.pop(key, None)
+    for job in data.get("jobs", []):
+        job.pop("tools", None)
+    return data
+
+
+def upgrade(d):
+    normalize(d["data"])
+    d["hidden"] = [key for key in d.get("hidden", []) if key not in REQUIRED]
+    if d.get("group") == "jobs":
+        d["record"].pop("tools", None)
+        d["pos"] = min(5, d["pos"])
+    elif d["section"] == 0:
+        d["pos"] = min(5, d["pos"])
+    elif d["section"] == 4 and d["data"].get("masters"):
+        jump(d, 4)
+    elif d["section"] == 5:
+        if d.get("pending"):
+            d["data"]["skills"] = d["pending"]
+        jump(d, 5)
+
+
+def valid_education(data):
+    if data.get("masters") == "Да, добавить":
+        if data.get("level") not in ("Бакалавриат", "Специалитет") or not data.get("master_school"):
+            return False
+        if data.get("graduation") and data.get("master_graduation", "9999") < data["graduation"]:
+            return False
+    return all(
+        not data.get(key) or data[key] in choices(key, data, {}, None)
+        for key in ("course", "master_course")
+    )
+
+
 def complete(data):
-    return bool(data.get("name") and data.get("role") and any(data.get(k) for k in CONTACTS))
+    return bool(
+        data.get("name")
+        and data.get("role")
+        and data.get("phone")
+        and data.get("email")
+        and valid_education(data)
+    )
 
 
 def start(config, values=None, original=None):
     return {
-        "data": values or {},
+        "data": normalize(values or {}),
         "section": 9 if original else 0,
         "pos": 0,
         "original": original,
-        "hidden": config.get("hidden", []),
+        "hidden": [k for k in config.get("hidden", []) if k not in REQUIRED],
     }
 
 
@@ -131,8 +184,12 @@ def advance(d, delta=1):
                 return
             j = 0 if delta > 0 else len(STEPS[i]) - 1
         key = STEPS[i][j]
-        if key == "preferred" and sum(bool(d["data"].get(k)) for k in CONTACTS) < 2:
-            d["data"].pop("preferred", None)
+        data = d["data"]
+        if key == "masters" and data.get("level") not in ("Бакалавриат", "Специалитет"):
+            continue
+        if key.startswith("master_") and data.get("masters") != "Да, добавить":
+            continue
+        if key == "course" and not data.get("level"):
             continue
         if key in d["hidden"] and not d["data"].get(key):
             continue
@@ -145,23 +202,36 @@ def question(d, config, username):
     i = d["section"]
     data = d["data"]
     value = fields(d).get(key)
-    prompt, hint = FIELDS[key]
-    prompt = config.get("prompts", {}).get(key, prompt)
-    title = f"Этап {i + 1} из 10 · {SECTIONS[i]}"
-    if key == "name":
-        hint += (
-            "\n\nОтветы сохраняются в черновике. Для PDF и Word нужны имя, должность и один контакт. "
-            "Управлять данными можно в разделе «Мои резюме» и в меню черновика. "
-            "При удалении файлов из конструктора копии в чате сохраняются."
-        )
-    if key == "projects" and not data.get("jobs"):
-        hint += " Пока нет опыта? Опиши свою роль в учебном проекте и что получилось."
-    example = (
-        ""
-        if key in GROUPS or key in ("preferred", "photo", "travel", "relocation", "kind", "track")
-        else "Пример · "
-    )
-    screen = Screen(f"{title}\n\n{prompt}\n{example}{hint}")
+    _, prompt, example = FIELDS[key]
+    hint = {
+        "photo": "Можно пропустить. Подойдёт фотография до 5 МБ.",
+        "jobs": "Можно добавить несколько мест работы. Если опыта пока нет, переходи к образованию.",
+        "projects": "Подойдут учебный проект, хакатон, сертификат или другое достижение.",
+        "languages": "Добавь каждый язык отдельно и укажи уровень владения.",
+        "employment": "Можно выбрать несколько вариантов.",
+        "mode": "Можно выбрать несколько вариантов.",
+        "schedule": "Можно выбрать несколько вариантов.",
+    }.get(key, "")
+    if key == "kind" and d.get("custom_kind"):
+        prompt, example = "Как назвать этот вид достижения?", "Научная конференция"
+    else:
+        prompt = config.get("prompts", {}).get(key, prompt)
+    if key == "title":
+        example = {
+            "Проект": "Карта свободных аудиторий РТУ МИРЭА",
+            "Хакатон": "Кубок ИРИП",
+            "Курс": "Основы анализа данных в Яндекс Практикуме",
+        }.get(fields(d).get("kind"), "Студенческая весна")
+    parts = []
+    if d.get("last_section") != i:
+        parts.append(f"Этап {i + 1} из 10 · {SECTIONS[i]}")
+        d["last_section"] = i
+    parts.append(prompt)
+    if hint:
+        parts.append(hint)
+    if example:
+        parts.append("Например: " + example)
+    screen = Screen("\n\n".join(parts))
     if key == "phone":
         screen.button("📱 Отправить мой номер", "share")
     if key in GROUPS:
@@ -179,12 +249,11 @@ def question(d, config, username):
             )
         screen.button("➡️ Дальше" if value else "⏭ Нет опыта" if key == "jobs" else "⏭ Пропустить", "next")
     else:
-        if value and key not in MULTI:
+        if value and key not in MULTI and not d.get("custom_kind"):
             screen.text += "\n\nСохранено · " + ("фото" if key == "photo" else show(value))
             screen.button("✅ Оставить как есть", "keep")
-        opts = choices(key, data, config, username)
+        opts = [] if d.get("custom_kind") else choices(key, data, config, username)
         if key in MULTI:
-            screen.text += "\nМожно выбрать несколько вариантов."
             picked = d.get("pending", value or [])
             if picked:
                 screen.text += "\n\nВыбрано · " + show(picked)
@@ -193,7 +262,13 @@ def question(d, config, username):
         buttons = []
         for option in opts[page * 8 : page * 8 + 8]:
             prefix = "✅ " if key in MULTI and option in picked else ""
-            buttons.append((prefix + option[:60], ("option", option)))
+            short = {
+                "Полная занятость": "Полная",
+                "Частичная занятость": "Частичная",
+                "Проектная работа": "Проектная",
+            }
+            label = short.get(option, option) if key in MULTI else option
+            buttons.append((prefix + label[:60], ("option", option)))
         screen.options(buttons, 1 if any(len(x[0]) > 17 for x in buttons) else 2)
         nav = []
         if page:
@@ -202,12 +277,13 @@ def question(d, config, username):
             nav.append(("Ещё ➡️", ("page", page + 1)))
         if nav:
             screen.rows.append(nav)
+        actions = []
         if key in MULTI and picked:
-            screen.button("✅ Готово", "done")
-        if key not in REQUIRED and (key != "telegram" or data.get("phone") or data.get("email")):
-            screen.button("🧹 Очистить" if value else "⏭ Пропустить", "skip")
-        if key == "telegram" and not (data.get("phone") or data.get("email")):
-            screen.text += "\nНужен хотя бы один контакт. Можно вернуться и указать телефон или почту."
+            actions.append(("✅ Готово", ("done",)))
+        if key not in REQUIRED and key != "masters":
+            actions.append(("🧹 Очистить" if value else "⏭ Пропустить", ("skip",)))
+        if actions:
+            screen.rows.append(actions)
         if "group" in d and not d["pos"] and d["index"] < len(data.get(d["group"], [])):
             screen.button("🗑 Удалить запись", "remove_entry")
     if d.get("editing") and "group" not in d and complete(data):
@@ -220,6 +296,8 @@ def answer(d, action, arg, store):
     key = current(d)
     record = fields(d)
     if action == "back":
+        if d.pop("custom_kind", False):
+            return
         advance(d, -1)
         return
     if action == "page":
@@ -239,6 +317,19 @@ def answer(d, action, arg, store):
         d["data"][d["group"]].pop(d["index"])
         advance(d, -1)
         return
+    if key == "kind" and action == "option" and arg == "Другое":
+        d["custom_kind"] = True
+        return
+    if key == "skills" and action == "text":
+        items = list(dict.fromkeys(clean(x, 60) for x in arg.replace("\n", ",").split(",") if x.strip()))
+        if not 1 <= len(items) <= 24:
+            raise ValueError("Укажи от 1 до 24 навыков через запятую.")
+        record[key] = items
+        advance(d)
+        return
+    if key == "skills" and action == "keep":
+        advance(d)
+        return
     if key in MULTI and action not in ("skip", "done"):
         selected = d.get("pending", record.get(key, [])).copy()
         if action == "option":
@@ -246,18 +337,14 @@ def answer(d, action, arg, store):
                 selected.remove(arg)
             else:
                 selected.append(arg)
-        elif action == "text" and key == "skills":
-            items = [clean(x, 40) for x in arg.split(",") if x.strip()]
-            if not items:
-                raise ValueError("Введи навыки через запятую.")
-            selected = list(dict.fromkeys(selected + items))
         else:
             raise ValueError("Отметь пункты кнопками и нажми «Готово».")
-        if len(selected) > 24:
-            raise ValueError("Можно выбрать до 24 навыков.")
         d["pending"] = selected
         return
+    previous = record.get(key)
     if action == "skip":
+        if key in REQUIRED or key == "masters":
+            raise ValueError("Это обязательное поле.")
         record.pop(key, None)
         if key == "photo":
             store.set_photo(None)
@@ -272,11 +359,20 @@ def answer(d, action, arg, store):
     else:
         if action == "keep":
             arg = record[key]
-        elif action not in ("text", "option") or (
-            action == "text" and key in ("preferred", "track", "kind", "travel", "relocation")
-        ):
+        elif action not in ("text", "option"):
             raise ValueError("Выбери один из вариантов под вопросом.")
         record[key] = validate(key, arg, record)
-    if key in CONTACTS and record.get("preferred") not in [v for k, v in CONTACTS.items() if record.get(k)]:
-        record.pop("preferred", None)
+        d.pop("custom_kind", None)
+    if previous != record.get(key):
+        if key in ("school", "master_school", "level", "faculty", "master_faculty"):
+            prefix = "master_" if key.startswith("master_") else ""
+            record.pop(prefix + "direction", None)
+            if not key.endswith("faculty"):
+                record.pop(prefix + "faculty", None)
+                record.pop(prefix + "course", None)
+        if key == "level" and record.get(key) not in ("Бакалавриат", "Специалитет"):
+            record.pop("masters", None)
+        if key in ("level", "masters") and record.get("masters") != "Да, добавить":
+            for field_name in EDUCATION:
+                record.pop("master_" + field_name, None)
     advance(d)

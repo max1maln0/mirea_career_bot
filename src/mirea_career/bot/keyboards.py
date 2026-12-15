@@ -24,7 +24,9 @@ def main_keyboard(
         career_links(),
     ]
     if resume:
-        rows.append([InlineKeyboardButton(text="📝 Создать резюме", callback_data="cv:open")])
+        rows.append(
+            [InlineKeyboardButton(text="📝 Создать резюме", callback_data="cv:open", style="primary")]
+        )
     if mini_app_url:
         rows.insert(
             0,
