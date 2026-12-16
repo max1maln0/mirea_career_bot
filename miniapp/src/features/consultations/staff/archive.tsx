@@ -2,7 +2,7 @@
 
 import { ChevronDown, ChevronRight, Download, SlidersHorizontal, X } from "lucide-react";
 import { SearchField } from "@/components/search-field";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { resource } from "../api/client";
 import { moscowNow } from "../model/availability";
 import { useStaffConsultations } from "../model/provider";
@@ -46,6 +46,8 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
   const [dialog, setDialog] = useState(false);
   const [includeRegistry, setIncludeRegistry] = useState(false);
   const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState("");
+  const downloadAttempt = useRef(0);
   const [job, setJob] = useState<Job>();
   const queued = job?.status === "queued";
   const [error, setError] = useState("");
@@ -110,6 +112,8 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
   }, [job]);
 
   function clearNotice() {
+    downloadAttempt.current++;
+    setNotice("");
     if (!queued) setJob(undefined);
     setError("");
   }
@@ -131,22 +135,45 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
   }
 
   async function download(telegram = false) {
-    if (!report) return;
+    if (!report?.items.length || pending || overLimit) return;
     setPending(true); clearNotice();
+    const attempt = downloadAttempt.current;
     try {
+      const app = window.Telegram?.WebApp;
+      const native = !telegram && !!app?.downloadFile && !!app.isVersionAtLeast?.("8.0");
       const response = await resource("/api/archive", { mode: telegram ? "telegram" : "download",
-        filters: JSON.parse(params), revision: report.revision, includeRegistry });
+        filters: JSON.parse(params), revision: report.revision, includeRegistry }, undefined, native);
       if (telegram) {
         setJob(await response.json() as Job);
+        return;
+      }
+      const name = (includeRegistry ? "Реестр и статистика" : "Статистика") + " — " + periodLabel(filters) + ".xlsx";
+      const fallback = channels.includes("telegram") ? "Можно получить Excel в чате с ботом." : "Обновите Telegram и повторите попытку.";
+      if (native && app?.downloadFile) {
+        const { ticket } = await response.json();
+        if (typeof ticket !== "string" || !/^[a-f0-9]{64}$/.test(ticket)) throw new Error("Не удалось подготовить файл.");
+        const url = new URL("/api/archive", location.origin);
+        url.searchParams.set("ticket", ticket);
+        setNotice("Подтвердите скачивание в Telegram. " + fallback);
+        try {
+          app.downloadFile({ url: url.href, file_name: name }, accepted => {
+            if (downloadAttempt.current !== attempt) return;
+            setNotice(accepted ? "Telegram принял запрос. Проверьте загрузки." : "Скачивание не подтверждено. " + fallback);
+          });
+        } catch {
+          setNotice("");
+          setError("Не удалось открыть окно скачивания. " + fallback);
+        }
         return;
       }
       const url = URL.createObjectURL(await response.blob());
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = (includeRegistry ? "Реестр и статистика" : "Статистика") + " — " + periodLabel(filters) + ".xlsx";
+      anchor.download = name;
       document.body.append(anchor);
       anchor.click(); anchor.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
+      setNotice("Проверьте загрузки. " + fallback);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось скачать файл.");
       setRetry(n => n + 1);
@@ -172,7 +199,7 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
     {!!active && data && <div className="flex flex-wrap gap-2">
       {keys.flatMap(key => filters[key].map(value => <button key={key + value} disabled={pending}
         className="flex min-h-9 items-center gap-1 rounded-xl bg-brand-soft px-2 text-left text-sm text-brand-deep"
-        onClick={() => setFilters({ ...filters, [key]: filters[key].filter(v => v !== value) })}>
+        onClick={() => { clearNotice(); setFilters({ ...filters, [key]: filters[key].filter(v => v !== value) }); }}>
         {data.report.options[key][value]}<X size={15} className="shrink-0"/>
       </button>))}
       <button disabled={pending} className="min-h-9 text-sm font-semibold text-brand" onClick={reset}>Сбросить всё</button>
@@ -212,8 +239,10 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
       </label>
       <button className={button + " flex items-center justify-center gap-2 disabled:opacity-50"}
         disabled={pending || !report?.items.length || overLimit} onClick={() => download()}>
-        <Download size={18}/>{pending ? "Готовим файл…" : report ? "Скачать Excel · " + (includeRegistry ? "5 листов" : "4 листа") : "Обновляем…"}
+        <Download size={18}/>{pending ? "Готовим файл…" : !report ? "Обновляем…" : !report.items.length
+          ? "Нет заявок для выгрузки" : "Скачать Excel · " + (includeRegistry ? "5 листов" : "4 листа")}
       </button>
+      {notice && <p role="status" className="text-sm text-muted">{notice}</p>}
       {overLimit && <p role="alert" className="text-sm text-red-800">
         В реестр входит до {report.registryLimit.toLocaleString("ru-RU")} заявок. Сократите период или снимите флажок для полной статистики.
       </p>}

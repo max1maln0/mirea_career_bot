@@ -4,7 +4,12 @@ import type { Errors } from "../request/validation";
 declare global {
   interface Window {
     careerStartup?: Promise<Response | undefined>;
-    Telegram?: { WebApp?: { initData: string; ready: () => void } };
+    Telegram?: { WebApp?: {
+      initData: string;
+      ready: () => void;
+      isVersionAtLeast?: (version: string) => boolean;
+      downloadFile?: (file: { url: string; file_name: string }, callback: (accepted: boolean) => void) => void;
+    } };
   }
 }
 
@@ -33,7 +38,7 @@ export function encodeResume(file: File) {
   });
 }
 
-export async function resource(url: string, body?: unknown, signal?: AbortSignal) {
+export async function resource(url: string, body?: unknown, signal?: AbortSignal, nativeDownload = false) {
   // Consume the startup response once, exclusively for the initial inbox read.
   let initial: Response | undefined;
   if (url === "/api/consultations" && !body && !signal && window.careerStartup) {
@@ -47,6 +52,7 @@ export async function resource(url: string, body?: unknown, signal?: AbortSignal
       "X-Mini-App": "1",
       "X-Telegram-Init-Data": window.Telegram?.WebApp?.initData ?? "",
       "Content-Type": "application/json",
+      ...(nativeDownload ? { "X-Native-Download": "1" } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
     cache: "no-store", signal: requestSignal(url, signal),
