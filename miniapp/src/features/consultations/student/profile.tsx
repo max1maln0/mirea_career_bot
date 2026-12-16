@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowUpRight, Bell, ChevronRight, FilePlus2, MessagesSquare, ShieldCheck, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Bell, ChevronRight, MessagesSquare, ShieldCheck, UserRound } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { consent as consentPolicy } from "@contracts/options.json";
 import { CampusArt } from "@/components/campus-art";
@@ -144,9 +144,6 @@ export function ProfileScreen() {
     <section className="space-y-3 pt-1"><h2 className="text-lg font-semibold">Моя карьера</h2>
       <div className={box}>
         <StudentLink className={row} href="/consultations"><MessagesSquare/>Мои консультации<ChevronRight/></StudentLink>
-        <a className={row} href="https://hh.ru/applicant/resumes/new" target="_blank" rel="noopener noreferrer">
-          <FilePlus2/>Создать резюме на hh.ru<ArrowUpRight/>
-        </a>
       </div>
     </section>
     <section className="space-y-3 pt-1"><h2 className="text-lg font-semibold">Настройки</h2>
