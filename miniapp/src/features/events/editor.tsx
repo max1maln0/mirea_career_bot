@@ -5,7 +5,7 @@ import { useState, type FormEvent } from "react";
 import { Switcher } from "@/components/switcher";
 import { Schedule } from "../consultations/staff/schedule";
 import { linkIssue, useEditorValidation } from "@/components/editor-validation";
-import { eventPlaces } from "@contracts/options.json";
+import { eventPlaces, eventPlaceDetailLimit } from "@contracts/options.json";
 import { ArrowLeft, Plus } from "lucide-react";
 import { button, panel } from "../consultations/staff/styles";
 import { moscowNow } from "../consultations/model/availability";
@@ -65,6 +65,7 @@ function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) =
   const [error, setError] = useState("");
   const [time, setTime] = useState(item?.time ?? "");
   const [date, setDate] = useState(item?.date ?? moscowNow().date);
+  const [place, setPlace] = useState(item?.place ?? "");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -75,7 +76,7 @@ function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) =
     if (action !== "publish" && action !== "hide") return;
     const published = action === "publish";
     const data: Draft = { id, version: item?.version ?? 0, title: read("title"), description: read("description"),
-      date, time, place: read("place"), url: read("url"), published, photo: photo ? photo.data : photo };
+      date, time, place, placeDetail: read("placeDetail"), url: read("url"), published, photo: photo ? photo.data : photo };
     setError("");
     const now = moscowNow();
     const past = published && date + data.time <= now.date + now.time;
@@ -86,6 +87,7 @@ function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) =
       time: !data.time ? "Укажите время начала." :
         past && date === now.date ? "Выберите время позже " + now.time + " по Москве." : undefined,
       place: !data.place ? "Выберите место из списка." : undefined,
+      placeDetail: /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(data.placeDetail ?? "") ? "Укажите место одной строкой." : undefined,
       description: Array.from(data.description).length < 3 ? "Добавьте описание от трёх символов." : undefined,
       url: linkIssue(data.url),
     })) return;
@@ -120,13 +122,24 @@ function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) =
             {check.hint("time")}
           </div>
         </div>
-        <label className="block">Где пройдёт
-          <select {...check.field("place")} className={field} required defaultValue={item?.place ?? ""}>
-            <option value="" disabled>Выберите место</option>
-            {item && !eventPlaces.includes(item.place) && <option value={item.place}>{item.place}</option>}
-            {eventPlaces.map(place => <option key={place} value={place}>{place}</option>)}
-          </select>{check.hint("place")}
-        </label>
+        <div className="space-y-3">
+          <label className="block">Где пройдёт
+            <select {...check.field("place")} className={field} required value={place}
+              onChange={event => setPlace(event.target.value)}>
+              <option value="" disabled>Выберите адрес или онлайн</option>
+              {item && !eventPlaces.includes(item.place) && <option value={item.place}>{item.place}</option>}
+              {eventPlaces.map(address => <option key={address} value={address}>{address}</option>)}
+            </select>{check.hint("place")}
+          </label>
+          {place && place !== "Онлайн" && <label className="block">
+            <span className="flex flex-wrap items-baseline justify-between gap-x-2">
+              Точное место <span className="text-xs font-normal text-muted">Необязательно</span>
+            </span>
+            <input key={place} {...check.field("placeDetail")} className={field} maxLength={eventPlaceDetailLimit}
+              placeholder="Главный холл, 1-й этаж" defaultValue={item?.place === place ? item.placeDetail : ""}/>
+            {check.hint("placeDetail")}
+          </label>}
+        </div>
         <label className="block">Описание<textarea {...check.field("description")} className={field + " py-3"} required rows={5} minLength={3}
           placeholder="Что узнают участники и кому будет полезно" maxLength={2500} defaultValue={item?.description}/>{check.hint("description")}</label>
         <label className="block">Ссылка на регистрацию · по желанию<input type="url" pattern="https://.+" {...check.field("url")} className={field}

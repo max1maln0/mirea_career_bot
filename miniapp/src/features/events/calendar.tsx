@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CalendarDays, Clock3, ChevronDown, ChevronLeft, ChevronRight, ArrowUpRight, MapPin } from "lucide-react";
+import { CalendarDays, Clock3, ChevronDown, ChevronLeft, ChevronRight, ArrowUpRight, MapPin, Video } from "lucide-react";
 import { CampusArt } from "@/components/campus-art";
 import { Switcher } from "@/components/switcher";
 import { StudentLink } from "@/components/student-link";
@@ -33,7 +33,12 @@ function Card({ item, edit, feed }: { item: CareerEvent; edit?: (item: CareerEve
           {edit && <span className="rounded-lg bg-canvas px-2 py-1 text-xs">{item.published ? "Опубликовано" : "Скрыто"}</span>}
         </div>
         <h3 className="text-[21px] leading-tight font-bold tracking-tight">{item.title}</h3>
-        <p className="flex items-start gap-1.5 text-sm text-muted"><MapPin size={17} className="shrink-0" />{item.place}</p>
+        <p className="flex items-start gap-2 text-sm leading-5 text-muted">
+          {item.place === "Онлайн" ? <Video size={17} className="mt-0.5 shrink-0"/> : <MapPin size={17} className="mt-0.5 shrink-0"/>}
+          <span className="min-w-0">{item.place}
+            {item.placeDetail && <span className="mt-0.5 block font-medium text-ink">{item.placeDetail}</span>}
+          </span>
+        </p>
         <details className="ticket-fold group relative border-t border-dashed border-[#bdcbe2] text-sm leading-relaxed">
           <summary className="flex min-h-11 items-center justify-between pt-2 font-semibold text-brand">О мероприятии <ChevronDown className="group-open:rotate-180" size={17}/></summary>
           <p className="mt-1 whitespace-pre-wrap">{item.description}</p>
@@ -90,6 +95,7 @@ export function Upcoming() {
               <span className="grid min-w-0 grow gap-1 wrap-anywhere">
                 <strong className="line-clamp-2 text-[16px] leading-tight font-semibold">{event.title}</strong>
                 <span className="text-[13px] text-muted">{event.time} · {event.place.replace(", ", ",\u00a0")}</span>
+                {event.placeDetail && <span className="line-clamp-2 text-[13px] font-medium">{event.placeDetail}</span>}
               </span>
               <ChevronRight size={17} className="shrink-0 text-muted"/>
             </StudentLink>

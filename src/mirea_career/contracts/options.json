@@ -3,6 +3,7 @@
     "url": "https://www.mirea.ru/docs/256610/",
     "version": "mirea-256610-v2"
   },
+  "eventPlaceDetailLimit": 100,
   "eventPlaces": [
     "Проспект Вернадского, 78",
     "Проспект Вернадского, 86",

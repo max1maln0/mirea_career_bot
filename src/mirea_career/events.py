@@ -5,7 +5,7 @@ from io import BytesIO
 from uuid import UUID
 
 from PIL import Image, ImageOps
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, ValidationInfo, field_validator
 
 from .consultations.errors import Problem
 from .consultations.models import MOSCOW, Clock, Model
@@ -22,9 +22,19 @@ class Event(Model):
     date: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
     time: Clock
     place: str = Field(min_length=2, max_length=200)
+    placeDetail: str = Field(default="", max_length=OPTIONS["eventPlaceDetailLimit"])
     url: str = Field(default="", max_length=500)
     published: bool = Field(strict=True)
     photo: str | None = Field(default=None, max_length=1_400_000)
+
+    @field_validator("placeDetail")
+    @classmethod
+    def venue_detail(cls, value: str, info: ValidationInfo) -> str:
+        if info.data.get("place") == "Онлайн":
+            return ""
+        if any(not char.isprintable() and char not in "\u00a0\u202f" for char in value):
+            raise ValueError("invalid venue detail")
+        return " ".join(value.split())
 
 
 def cover(data: str) -> bytes:
@@ -76,6 +86,10 @@ class Events:
             if event.url:
                 checked_https(event.url)
         except (ValidationError, ValueError) as exc:
+            if isinstance(exc, ValidationError) and any(
+                issue["loc"] == ("placeDetail",) for issue in exc.errors(include_input=False)
+            ):
+                raise Problem(422, f"Укажите точное место одной строкой до {OPTIONS['eventPlaceDetailLimit']} символов.") from exc
             raise Problem(422, "Проверьте поля мероприятия. Для регистрации нужна ссылка HTTPS.") from exc
         if event.published and starts <= datetime.now(MOSCOW).strftime("%Y-%m-%d %H:%M"):
             raise Problem(422, "Для публикации выберите будущее время по Москве.")
@@ -88,11 +102,14 @@ class Events:
             previous = db.execute("SELECT version, cover, payload FROM events WHERE id=%s", (item["id"],)).fetchone()
             if event.version != (previous[0] if previous else 0):
                 raise Problem(409, "Мероприятие изменилось. Откройте его заново.")
-            # Previously saved free-text venues may be kept unchanged on that event only.
-            if event.place not in OPTIONS["eventPlaces"] and (
-                not previous or self.privacy.unpack(context, previous[2])["place"] != event.place
-            ):
+            # Older clients omit the detail entirely. Keep it only for the same venue.
+            old = {}
+            if previous and (event.place not in OPTIONS["eventPlaces"] or "placeDetail" not in event.model_fields_set):
+                old = self.privacy.unpack(context, previous[2])
+            if event.place not in OPTIONS["eventPlaces"] and old.get("place") != event.place:
                 raise Problem(422, "Выберите место проведения из списка.")
+            if old.get("place") == event.place and "placeDetail" not in event.model_fields_set:
+                item["placeDetail"] = old.get("placeDetail", "")
             if previous and event.photo is None:
                 photo = previous[1]
             item.update(hasPhoto=bool(photo), version=event.version + 1)

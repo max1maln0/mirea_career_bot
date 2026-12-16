@@ -7,7 +7,7 @@ import { CoverCache } from "./cover-cache";
 
 export type CareerEvent = {
   id: string; version: number; title: string; description: string;
-  date: string; time: string; place: string; url: string; published: boolean; hasPhoto: boolean;
+  date: string; time: string; place: string; placeDetail?: string; url: string; published: boolean; hasPhoto: boolean;
 };
 export type Draft = Omit<CareerEvent, "hasPhoto"> & { photo?: string | null };
 
