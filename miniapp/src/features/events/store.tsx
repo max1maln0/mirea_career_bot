@@ -10,6 +10,7 @@ export type CareerEvent = {
   date: string; time: string; place: string; placeDetail?: string; url: string; published: boolean; hasPhoto: boolean;
 };
 export type Draft = Omit<CareerEvent, "hasPhoto"> & { photo?: string | null };
+type EventList = { unchanged: true } | { revision: string; items: CareerEvent[] };
 
 type Calendar = {
   items: CareerEvent[]; error: string; loaded: boolean;
@@ -26,7 +27,8 @@ export function EventsProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CareerEvent[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
-  const revision = useRef(0);
+  const generation = useRef(0);
+  const revision = useRef("initial");
   const loading = useRef(false);
 
   const [covers] = useState(() => new CoverCache());
@@ -35,17 +37,21 @@ export function EventsProvider({ children }: { children: ReactNode }) {
   const reload = useCallback(async () => {
     if (document.hidden || loading.current) return;
     loading.current = true;
-    const ticket = revision.current;
+    const ticket = generation.current;
     try {
-      const next: CareerEvent[] = await (await resource("/api/events")).json();
-      if (revision.current === ticket) {
-        setItems(previous => previous.length === next.length && previous.every((item, index) =>
-          item.id === next[index].id && item.version === next[index].version
-        ) ? previous : next);
+      const response = await resource("/api/events?revision=" + encodeURIComponent(revision.current));
+      const next: EventList | CareerEvent[] = await response.json();
+      if (generation.current === ticket) {
+        if (Array.isArray(next)) {
+          setItems(next);
+        } else if (!("unchanged" in next)) {
+          revision.current = next.revision;
+          setItems(next.items);
+        }
         setError("");
       }
     } catch {
-      if (revision.current === ticket) setError("Не удалось обновить календарь.");
+      if (generation.current === ticket) setError("Не удалось обновить календарь.");
     } finally {
       setLoaded(true);
       loading.current = false;
@@ -65,7 +71,8 @@ export function EventsProvider({ children }: { children: ReactNode }) {
 
   async function save(event: Draft) {
     const item: CareerEvent = await (await resource("/api/events", event)).json();
-    revision.current++;
+    generation.current++;
+    revision.current = "initial";
     setItems((old) => sorted([...old.filter((entry) => entry.id !== item.id), item]));
     setError("");
   }

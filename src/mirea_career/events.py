@@ -1,5 +1,6 @@
 """Published career events and local, metadata-free covers."""
 import base64
+import hashlib
 from datetime import datetime
 from io import BytesIO
 from uuid import UUID
@@ -54,20 +55,35 @@ def cover(data: str) -> bytes:
         raise Problem(422, "Не удалось прочитать обложку. Выберите другое фото.") from exc
 
 
+def event_revision(versions):
+    digest = hashlib.sha256()
+    for key, version in versions:
+        digest.update(key.bytes)
+        digest.update(version.to_bytes(4, "big"))
+    return digest.hexdigest()
+
+
 class Events:
     def __init__(self, database: Database):
         self.database = database
         self.privacy = database.privacy
 
-    def list(self, staff):
-        with self.database.pool.connection() as db:
-            sql = "SELECT id, payload FROM events"
-            args = ()
-            if not staff:
-                sql += " WHERE published AND starts>=%s"
-                args = (datetime.now(MOSCOW).strftime("%Y-%m-%d %H:%M"),)
-            return [self.privacy.unpack(f"event:{key}", payload)
-                    for key, payload in db.execute(sql + " ORDER BY starts, id", args)]
+    def list(self, staff, known=None):
+        # Every edit increments version. Use the same visibility and time cutoff for
+        # both reads so that hidden or just-ended events also invalidate the list.
+        where = "" if staff else " WHERE published AND starts >= %s"
+        args = () if staff else (datetime.now(MOSCOW).strftime("%Y-%m-%d %H:%M"),)
+        source = " FROM events" + where + " ORDER BY starts, id"
+        with self.database.snapshot() as db:
+            if known and known != "initial":
+                versions = db.execute("SELECT id, version" + source, args)
+                if event_revision(versions) == known:
+                    return {"unchanged": True}
+            rows = db.execute("SELECT id, version, payload" + source, args).fetchall()
+        items = [self.privacy.unpack(f"event:{key}", payload) for key, _, payload in rows]
+        if known is None:
+            return items
+        return {"revision": event_revision((key, version) for key, version, _ in rows), "items": items}
 
     def image(self, key, staff):
         with self.database.pool.connection() as db:

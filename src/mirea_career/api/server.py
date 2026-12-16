@@ -194,7 +194,7 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                 if key:
                     image = await asyncio.to_thread(events.image, key, staff)
                     return web.Response(body=image, content_type="image/webp")
-                result = await asyncio.to_thread(events.list, staff)
+                result = await asyncio.to_thread(events.list, staff, req.query.get("revision"))
             elif req.method == "GET" and key:
                 if not staff:
                     raise Problem(403, "Доступ только для сотрудников.")
