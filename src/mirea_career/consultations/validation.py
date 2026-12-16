@@ -1,6 +1,6 @@
 import json
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from importlib.resources import files
 
 from pydantic import ValidationInfo
@@ -19,6 +19,7 @@ CHOICES = {"course": "courses", "institute": "institutes", "topic": "topics"}
 MESSAGES = {
     "consent": "Подтверди согласие на обработку персональных данных.",
     "fullName": "Укажи фамилию и имя буквами. Отчество добавь, если оно есть.",
+    "birthDate": "Проверь дату рождения. Введи прошедшую дату в формате ДД.ММ.ГГГГ.",
     "email": "Укажи адрес почты, например student@example.org.",
     "phone": "Укажи номер из 10 цифр с кодом +7, 8 или без кода.",
     "institute": "Выбери институт из списка.",
@@ -85,10 +86,26 @@ def check_direction(value: str, institute: str, course: str) -> str:
     raise ValueError(MESSAGES["direction"])
 
 
+def birth_date(value: str) -> date:
+    if re.fullmatch(r"[0-9]{8}", value):
+        value = f"{value[:2]}.{value[2:4]}.{value[4:]}"
+    if not re.fullmatch(r"[0-9]{2}\.[0-9]{2}\.[0-9]{4}", value):
+        raise ValueError(MESSAGES["birthDate"])
+    try:
+        result = datetime.strptime(value, "%d.%m.%Y").date()
+    except ValueError:
+        raise ValueError(MESSAGES["birthDate"]) from None
+    if not date(1900, 1, 1) <= result < datetime.now(timezone(timedelta(hours=3))).date():
+        raise ValueError(MESSAGES["birthDate"])
+    return result
+
+
 def validate_student_field(value: str, info: ValidationInfo) -> str:
     field = info.field_name
     if field in CHOICES:
         valid = value in OPTIONS[CHOICES[field]]
+    elif field == "birthDate":
+        return birth_date(value).strftime("%d.%m.%Y") if value else ""
     elif field == "phone":
         compact = re.sub(r"[ \u00a0\u202f\u2010-\u2014\u2212-]", "", value)
         match = re.fullmatch(r"(?:\+?7|8)?(\([0-9]{3}\)|[0-9]{3})([0-9]{7})", compact)

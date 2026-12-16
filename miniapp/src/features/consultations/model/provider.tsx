@@ -8,7 +8,7 @@ import { AccessError, api, FormError, resource, staffRequest } from "../api/clie
 import { moscowNow, type Availability, type Closures, type ScheduleEdit, type ScheduleImpact } from "./availability";
 import type { Appointment, Consultation, NewConsultation, StaffSummary } from "./consultation";
 
-export type StudentData = Pick<Consultation, "fullName" | "email" | "phone" | "institute" | "course" | "group" | "direction">;
+export type StudentData = Pick<Consultation, "fullName" | "birthDate" | "email" | "phone" | "institute" | "course" | "group" | "direction">;
 type Profile = { version: number; data: StudentData | null; updates: boolean; reminders: boolean };
 type Edit = { version: number } & ({ data: StudentData; consent: boolean } | { updates: boolean; reminders: boolean });
 

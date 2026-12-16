@@ -1,7 +1,7 @@
 """Print-ready staff report. Export a snapshot, never executable spreadsheet content."""
 import errno
 from collections import Counter
-from datetime import datetime, time
+from datetime import date, datetime, time
 from io import BytesIO
 from tempfile import TemporaryDirectory
 from textwrap import wrap
@@ -16,15 +16,16 @@ MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 MONTHS = ("Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
           "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь")
 
-# Each printed registry panel starts with the applicant and submission time.
 DETAILS = [
-    ("ФИО студента", 37), ("Дата подачи (МСК)", 23), ("Статус", 26), ("Институт", 16),
-    ("Группа", 18), ("Курс или статус", 21), ("Направление подготовки", 40), ("Тема обращения", 37),
-    ("Телефон", 21), ("Электронная почта", 35), ("Желаемый формат", 19),
-    ("Предложенные интервалы (МСК)", 33), ("Комментарий студента", 57),
+    ("ФИО", 37), ("Дата рождения", 18), ("Телефон", 21), ("Электронная почта", 35),
+    ("Институт", 16), ("Курс или статус", 21), ("Группа", 18), ("Направление подготовки", 40),
+    ("Вид консультации", 37), ("Статус заявки", 26), ("Желаемый формат", 19),
+    ("Дата подачи (МСК)", 23), ("Предложенные интервалы (МСК)", 33), ("Комментарий заявителя", 48),
     ("Дата встречи", 18), ("Начало (МСК)", 16), ("Окончание (МСК)", 18), ("Формат встречи", 19),
-    ("Причина отмены", 45), ("Номер заявки", 43),
+    ("Причина отказа или отмены", 45), ("Номер заявки", 43),
 ]
+PANELS = [(2, 7, "Контакты и сведения об обучении"), (8, 13, "Заявка на консультацию"),
+          (14, 19, "Сведения о встрече")]
 METRICS = [("total", "Всего заявок"), ("waiting", "Ожидают решения"), ("scheduled", "Назначено"),
            ("pending", "Итог не указан"), ("conducted", "Проведено"), ("no_show", "Неявки"), ("cancelled", "Отменено")]
 
@@ -63,9 +64,8 @@ class Layout:
             sheet.set_landscape()
         sheet.set_margins(.42, .42, .55, .6)
         if name == "Заявки":
-            # A single page across 19 columns made a normal printout illegible.
             sheet.repeat_columns(0, 1)
-            sheet.set_v_pagebreaks([8, 13])
+            sheet.set_v_pagebreaks([start for start, _, _ in PANELS[1:]])
             sheet.set_print_scale(80)
             sheet.print_across()
         else:
@@ -83,9 +83,7 @@ class Layout:
             sheet.set_row(row, height_)
             sheet.merge_range(row, 0, row, 1 if name == "Заявки" else len(widths) - 1, text, style)
             if name == "Заявки":
-                for start, end, label in [(2, 7, "Сведения об обучении и обращении"),
-                                          (8, 12, "Контакты и пожелания студента"),
-                                          (13, 18, "Сведения о встрече")]:
+                for start, end, label in PANELS:
                     value = ["Для служебного использования", label, "Сформировано " + stamp][row]
                     sheet.merge_range(row, start, row, end, value, self.unit if row == 1 else self.period)
         return sheet
@@ -143,11 +141,8 @@ class Layout:
         for index, values in enumerate(rows, 4):
             h = 22
             for col, value in enumerate(values):
-                if isinstance(value, (datetime, time)):
-                    if isinstance(value, time):
-                        kind = "time"
-                    else:
-                        kind = "stamp" if col == 1 else "date"
+                if isinstance(value, (date, time)):
+                    kind = "stamp" if isinstance(value, datetime) else "time" if isinstance(value, time) else "date"
                     sheet.write_datetime(index, col, value, self.temporal[kind])
                 elif isinstance(value, int):
                     sheet.write_number(index, col, value, self.number)
@@ -198,10 +193,14 @@ def details(rows):
         item, meeting = row.item, row.meeting
         times = "\n".join(f"{datetime.fromisoformat(s['date']):%d.%m.%Y}   {s['from']}–{s['to']}"
                           for s in (item.get("rescheduleOptions") or item["intervals"]))
-        yield [item["fullName"], row.created or "Без даты", STATES[row.status], item["institute"],
-               item["group"], item["course"], item["direction"], item["topic"], item["phone"], item["email"],
-               FORMATS[item["format"]], times, item.get("comment", ""),
-               datetime.fromisoformat(meeting["date"]) if meeting else "",
+        status = STATES[row.status]
+        if row.status == "cancelled" and not meeting and item.get("cancellationReason"):
+            status = "Отказ"
+        birthday = datetime.strptime(item["birthDate"], "%d.%m.%Y").date() if item.get("birthDate") else ""
+        yield [item["fullName"], birthday, item["phone"], item["email"], item["institute"],
+               item["course"], item["group"], item["direction"], item["topic"], status,
+               FORMATS[item["format"]], row.created or "Без даты", times, item.get("comment", ""),
+               date.fromisoformat(meeting["date"]) if meeting else "",
                time.fromisoformat(meeting["from"]) if meeting else "",
                time.fromisoformat(meeting["to"]) if meeting else "", FORMATS.get(meeting.get("format"), ""),
                item.get("cancellationReason", ""), item["id"]]
@@ -243,7 +242,7 @@ def _build(database, export):
             layout = Layout(book, report, export.includeRegistry)
             layout.summary()
             if export.includeRegistry:
-                layout.table("Заявки", "Реестр заявок студентов", DETAILS, details(report.rows()))
+                layout.table("Заявки", "Реестр заявок", DETAILS, details(report.rows()))
             layout.breakdown("По институтам", "Институт", "institute")
             layout.breakdown("По темам", "Тема обращения", "topic")
             label = "Месяц подачи" if export.filters.basis == "submitted" else "Месяц встречи"

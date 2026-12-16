@@ -206,7 +206,7 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
         <span className="grid gap-1">
           <span className="text-[15px] font-medium">Добавить реестр заявок</span>
           <span className="text-[13px] leading-snug text-muted">{includeRegistry
-            ? "В файле будут ФИО, контакты и комментарии студентов."
+            ? "В файле будут ФИО, даты рождения, контакты и комментарии заявителей."
             : "Только статистика по институтам, темам и месяцам."}</span>
         </span>
       </label>

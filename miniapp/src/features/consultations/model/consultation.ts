@@ -12,6 +12,7 @@ export type Consultation = {
   id: string;
   version: number;
   fullName: string;
+  birthDate?: string;
   phone: string;
   email: string;
   course: string;

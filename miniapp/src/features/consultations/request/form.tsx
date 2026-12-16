@@ -15,7 +15,7 @@ import { DirectionPicker } from "./direction-picker";
 import { programmes, studyLevel } from "./directions";
 
 import { consent as consentPolicy, office } from "@contracts/options.json";
-import { focusInvalid, normalizeGroup, normalizePhone, readRequest, validateRequest, type Errors } from "./validation";
+import { focusInvalid, normalizeBirthDate, normalizeGroup, normalizePhone, readRequest, validateRequest, type Errors } from "./validation";
 
 const inputClass = "aria-invalid:border-red-600 aria-invalid:bg-red-50 min-h-12 min-w-0 w-full rounded-xl border border-[#d7dfeb] bg-[#fafbfd] px-3 text-base text-ink placeholder:text-muted";
 const primaryButton = "flex min-h-14 w-full items-center justify-center rounded-2xl bg-brand px-4 font-semibold text-white hover:bg-brand-deep";
@@ -77,12 +77,13 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
     if (!name || review) return;
     const key = name as keyof NewConsultation;
     if (name === "format") setShowOffice(new FormData(form).get("format") !== "online");
-    if (!blur && !errors[key] && key !== "topic") return;
+    if (!blur && !errors[key] && key !== "topic" && !(key === "course" && errors.group)) return;
     const data = readRequest(form, intervals);
     const next = validateRequest(data, closures);
     if (key === "topic") setCustomTopic(data.topic === "Другое");
     setErrors((old) => ({
       ...old, [key]: next[key],
+      ...(key === "course" && old.group ? { group: next.group } : {}),
       ...(key === "topic" && data.topic !== "Другое" ? { comment: undefined } : {}),
     }));
   }
@@ -230,6 +231,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
             <Section title="Личные данные" icon={UserRound}>
               <div className="space-y-1 text-[15px]">
                 <p className="font-semibold">{review.fullName}</p>
+                {review.birthDate && <p>Дата рождения · {review.birthDate}</p>}
                 <p>{review.email}</p><p>{review.phone}</p>
                 <p>{[review.institute, review.course, review.group].filter(Boolean).join(" · ")}</p>
                 <p>{review.direction}</p>
@@ -276,6 +278,11 @@ export function StudentFields({ defaults, errors, prefix = "", source, clearDire
       {source && <p className="text-sm text-muted">Данные из {source}. Изменения останутся только в этой заявке.</p>}
       <Field name={prefix + "fullName"} error={errors.fullName} label="ФИО">
         <input className={inputClass} {...field("fullName")} autoComplete="name" placeholder="Иванов Иван Иванович" maxLength={150} required />
+      </Field>
+      <Field name={prefix + "birthDate"} error={errors.birthDate} label="Дата рождения (необязательно)">
+        <input className={inputClass} {...field("birthDate")} autoComplete="bday" inputMode="numeric"
+          placeholder="ДД.ММ.ГГГГ" maxLength={10}
+          onBlur={e => { e.currentTarget.value = normalizeBirthDate(e.currentTarget.value); }} />
       </Field>
       <Field name={prefix + "email"} error={errors.email} label="Электронная почта">
         <input className={inputClass} {...field("email")} type="email" autoComplete="email" placeholder="name@edu.mirea.ru" maxLength={254} required />

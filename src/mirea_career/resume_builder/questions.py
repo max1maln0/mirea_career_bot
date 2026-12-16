@@ -4,7 +4,7 @@ import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from mirea_career.consultations.validation import GUIDE, valid_email
+from mirea_career.consultations.validation import GUIDE, birth_date, valid_email
 from mirea_career.urls import checked_https
 
 SECTIONS = (
@@ -21,7 +21,7 @@ SECTIONS = (
 )
 EDUCATION = ("school", "faculty", "direction", "course", "graduation")
 STEPS = (
-    ("name", "city", "phone", "email", "telegram", "photo"),
+    ("name", "city", "phone", "email", "telegram", "photo", "birthDate"),
     ("role", "salary"),
     ("employment", "mode", "schedule", "relocation", "travel"),
     ("jobs",),
@@ -49,6 +49,11 @@ GROUPS = {
 # Short labels are used for summaries. Questions and examples are shown only in the chat.
 FIELDS = {
     "name": ("Фамилия и имя", "Напиши, пожалуйста, свою фамилию и имя ✍️", "Иванов Иван"),
+    "birthDate": (
+        "Дата рождения",
+        "Хочешь добавить дату рождения в резюме? 🎂 Введи её в формате ДД.ММ.ГГГГ или пропусти этот шаг.",
+        "15.04.2003",
+    ),
     "city": ("Город", "В каком городе ты живёшь? 📍", "Москва"),
     "phone": ("Телефон", "Оставь номер, по которому с тобой можно связаться 📱", "+7 999 123-45-67"),
     "email": ("Почта", "На какую почту тебе могут написать работодатели? ✉️", "ivan@example.com"),
@@ -149,7 +154,7 @@ REQUIRED = {
     "master_school",
 }
 MULTI = {"employment", "mode", "schedule"}
-OPTIONAL = {"city", "photo", "salary", "relocation", "travel", "course", "master_course", "org", "link"}
+OPTIONAL = {"birthDate", "city", "photo", "salary", "relocation", "travel", "course", "master_course", "org", "link"}
 OPTIONS_BY_KEY = {
     "salary": ["По договорённости"],
     "employment": ["Полная занятость", "Частичная занятость", "Стажировка", "Проектная работа"],
@@ -234,6 +239,8 @@ def validate(key, text, entry):
     if key not in LONG and "\n" in value:
         raise ValueError("Ответ нужен в одну строку.")
     now = datetime.now(ZoneInfo("Europe/Moscow"))
+    if key == "birthDate":
+        return birth_date(value).strftime("%d.%m.%Y")
     if key == "name":
         parts = value.split()
         if len(parts) < 2 or not all(p.isalpha() for w in parts for p in re.split("[-'’]", w)):

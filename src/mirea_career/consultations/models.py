@@ -57,6 +57,7 @@ class Options(Model):
 
 class StudentData(Model):
     fullName: str = Field(min_length=2, max_length=150)
+    birthDate: str = Field(default="", max_length=10)
     phone: str = Field(max_length=24, pattern=r"^\+?[0-9 ()\-\u00a0\u202f\u2010-\u2014\u2212]+$")
     email: str = Field(max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
     institute: Text
@@ -64,7 +65,7 @@ class StudentData(Model):
     group: str = Field(default="", max_length=40, validate_default=True)
     direction: Text
     check_student = field_validator(
-        "fullName", "phone", "email", "institute", "group", "course", "direction"
+        "fullName", "birthDate", "phone", "email", "institute", "group", "course", "direction"
     )(validate_student_field)
 
 

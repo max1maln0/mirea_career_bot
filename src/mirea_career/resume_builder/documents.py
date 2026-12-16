@@ -107,6 +107,8 @@ def columns(data, headings):
 
     add(left, "name", data["name"].replace(" ", "\n", 1))
     add(left, "role", data["role"])
+    if birthday := data.get("birthDate"):
+        add(left, "text", "Дата рождения · " + birthday)
     rows = []
     add(rows, "text", data.get("city"))
     for key, prefix in (("phone", "tel:"), ("email", "mailto:"), ("telegram", "https://t.me/")):

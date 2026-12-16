@@ -186,6 +186,7 @@ export function ConsultationDetail({ id }: { id: string }) {
             </summary>
             <div className="space-y-2 text-sm wrap-anywhere">
               <p>{item.fullName}</p>
+              {item.birthDate && <p>Дата рождения · {item.birthDate}</p>}
               <p>{item.email} · {item.phone}</p>
               <p>{[item.institute, item.course, item.group].filter(Boolean).join(" · ")}</p>
               <p>{item.direction}</p>

@@ -2,7 +2,7 @@ import { courses, institutes, topics } from "./options";
 import { directionError } from "./directions";
 import type { StudentData } from "../model/provider";
 import type { NewConsultation } from "../model/consultation";
-import { optionsError, type Availability, type Closures } from "../model/availability";
+import { moscowNow, optionsError, type Availability, type Closures } from "../model/availability";
 
 export type Errors = Partial<Record<keyof NewConsultation | "resume", string>>;
 
@@ -13,6 +13,18 @@ export function focusInvalid(form: HTMLFormElement) {
     target.focus({ preventScroll: true });
     target.scrollIntoView({ block: "center" });
   });
+}
+
+export function normalizeBirthDate(value: string) {
+  return value.trim().replace(/^(\d{2})(\d{2})(\d{4})$/, "$1.$2.$3");
+}
+
+function validBirthDate(value: string) {
+  if (!/^\d{2}\.\d{2}\.\d{4}$/.test(value)) return false;
+  const iso = value.split(".").reverse().join("-");
+  const day = new Date(iso);
+  return iso >= "1900-01-01" && iso < moscowNow().date &&
+    !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === iso;
 }
 
 export function normalizeGroup(value: string) {
@@ -42,6 +54,7 @@ export function readRequest(form: HTMLFormElement, intervals: Availability[]): N
   const read = (name: string) => String(data.get(name) ?? "").trim();
   return {
     id: "", consent: data.has("consent"), fullName: read("fullName").replace(/\s+/g, " "), email: read("email"), phone: normalizePhone(read("phone")) ?? read("phone"),
+    birthDate: normalizeBirthDate(read("birthDate")),
     group: normalizeGroup(read("group")), institute: read("institute"), course: read("course"),
     direction: read("direction"), topic: read("topic"), comment: read("comment"),
     format: read("format") as NewConsultation["format"], intervals,
@@ -54,6 +67,9 @@ export function validateStudent(request: StudentData & { consent: boolean }): Er
   if (fullName.length > 150 || fullName.split(" ").length < 2 ||
       !fullName.split(" ").every((word) => /^\p{L}+(?:[-'’]\p{L}+)*$/u.test(word))) {
     errors.fullName = "Укажи фамилию и имя буквами. Отчество добавь, если оно есть.";
+  }
+  if (request.birthDate && !validBirthDate(request.birthDate)) {
+    errors.birthDate = "Проверь дату рождения. Введи прошедшую дату в формате ДД.ММ.ГГГГ.";
   }
   if (!emailValid(email)) errors.email = "Укажи адрес почты, например student@example.org.";
   if (!request.consent) errors.consent = "Подтверди согласие на обработку персональных данных.";

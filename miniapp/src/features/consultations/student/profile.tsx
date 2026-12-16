@@ -38,9 +38,12 @@ export function ProfileScreen() {
   function updateField(form: HTMLFormElement, name: string, blur = false) {
     if (section !== "data" || !name) return;
     const key = name as keyof Errors;
-    if (!blur && !errors[key]) return;
+    if (!blur && !errors[key] && !(key === "course" && errors.group)) return;
     const next = validateStudent(readRequest(form, []));
-    setErrors(old => ({ ...old, [key]: next[key] }));
+    setErrors(old => ({
+      ...old, [key]: next[key],
+      ...(key === "course" && old.group ? { group: next.group } : {}),
+    }));
   }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -57,8 +60,8 @@ export function ProfileScreen() {
           focusInvalid(form);
           return;
         }
-        const { fullName, phone, email, institute, course, group, direction, consent } = request;
-        await saveProfile({ version: draft.version, consent, data: { fullName, phone, email, institute, course, group, direction } });
+        const { fullName, birthDate, phone, email, institute, course, group, direction, consent } = request;
+        await saveProfile({ version: draft.version, consent, data: { fullName, birthDate, phone, email, institute, course, group, direction } });
         setNotice("Профиль сохранён. Данные подставятся в новые заявки.");
       } else {
         await saveProfile({ version: draft.version, updates: draft.updates, reminders: draft.reminders });

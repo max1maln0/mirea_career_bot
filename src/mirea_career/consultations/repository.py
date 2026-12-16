@@ -86,6 +86,8 @@ class ConsultationRepository:
 
     def create(self, user: int, request: Request, resume: bytes | None = None):
         item = request.model_dump(mode="json", by_alias=True)
+        if not item["birthDate"]:
+            item.pop("birthDate")  # Keep retries compatible with requests saved before this field existed.
         if resume is not None:
             item.update(hasResume=True, _resumeHash=hashlib.sha256(resume).hexdigest())
         item.pop("consent")  # Request requires an explicit true value.
