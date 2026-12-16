@@ -12,7 +12,7 @@ export function Team() {
     <section aria-label="Карьерный консультант">
       <details className="group">
         <summary className="flex cursor-pointer items-center gap-3.5">
-          <img loading="lazy" decoding="async" src="/team/galkinamu.webp" width={100} height={130} alt=""
+          <img loading="lazy" decoding="async" src="/team/galkinamu.webp?v=2" width={288} height={352} alt=""
             className="h-[88px] w-[72px] shrink-0 rounded-xl bg-brand-soft object-cover object-top"/>
           <span className="grid grow gap-1">
             <span className="text-[13px] font-medium text-brand">Консультацию проводит</span>
