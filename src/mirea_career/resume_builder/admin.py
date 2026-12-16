@@ -107,7 +107,7 @@ def settings_screen(store, state, action, arg):
         for label, key in (
             ("💬 Вопросы", "questions"),
             ("⏭ Пропуск вопросов", "branches"),
-            ("🎓 Программы МИРЭА", "directions"),
+            ("🎓 Программы РТУ МИРЭА", "directions"),
         ):
             ui.button(label, key)
         ui.button("🏠 В главное меню", "exit")
