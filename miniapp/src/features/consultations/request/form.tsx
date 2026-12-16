@@ -227,11 +227,11 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
               {resume && <p className="rounded-xl bg-canvas p-3 text-sm">Резюме · {resume.name}</p>}
               {review.comment && <p className="whitespace-pre-wrap">{review.comment}</p>}
             </Section>
-            <Section title="Данные студента" icon={UserRound}>
+            <Section title="Личные данные" icon={UserRound}>
               <div className="space-y-1 text-[15px]">
                 <p className="font-semibold">{review.fullName}</p>
                 <p>{review.email}</p><p>{review.phone}</p>
-                <p>{review.institute} · {review.course} · {review.group}</p>
+                <p>{[review.institute, review.course, review.group].filter(Boolean).join(" · ")}</p>
                 <p>{review.direction}</p>
               </div>
             </Section>
@@ -272,7 +272,7 @@ export function StudentFields({ defaults, errors, prefix = "", source, clearDire
       "aria-describedby": errors[name] ? id + "-error" : undefined };
   }
   return (
-    <Section title="Данные студента" icon={UserRound}>
+    <Section title="Личные данные" icon={UserRound}>
       {source && <p className="text-sm text-muted">Данные из {source}. Изменения останутся только в этой заявке.</p>}
       <Field name={prefix + "fullName"} error={errors.fullName} label="ФИО">
         <input className={inputClass} {...field("fullName")} autoComplete="name" placeholder="Иванов Иван Иванович" maxLength={150} required />
@@ -295,13 +295,13 @@ export function StudentFields({ defaults, errors, prefix = "", source, clearDire
         </select>
       </Field>
       <div className="grid min-[430px]:grid-cols-[1.4fr_1fr] gap-3">
-        <Field name={prefix + "course"} error={errors.course} label="Курс">
+        <Field name={prefix + "course"} error={errors.course} label="Курс или статус">
           <select className={inputClass} {...field("course")} required onChange={e => updateStudies(institute, e.target.value)}>
-            <Options placeholder="Курс" values={courses} />
+            <Options placeholder="Выбери курс или статус" values={courses} />
           </select>
         </Field>
-        <Field name={prefix + "group"} error={errors.group} label="Группа">
-          <input className={inputClass} {...field("group")} placeholder="ИКБО-12-23" onBlur={e => { e.currentTarget.value = normalizeGroup(e.currentTarget.value); }} maxLength={40} required />
+        <Field name={prefix + "group"} error={errors.group} label={course === "Выпускник" ? "Группа (необязательно)" : "Группа"}>
+          <input className={inputClass} {...field("group")} placeholder="ИКБО-12-23" onBlur={e => { e.currentTarget.value = normalizeGroup(e.currentTarget.value); }} maxLength={40} required={course !== "Выпускник"} />
         </Field>
       </div>
       <Field name={prefix + "direction"} error={errors.direction} label="Направление обучения">

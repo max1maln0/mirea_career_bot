@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { moscowNow } from "../model/availability";
 import { button } from "./styles";
 
-export const categories = { institute: "Институт", course: "Курс", status: "Статус", format: "Формат", topic: "Тема" };
+export const categories = { institute: "Институт", course: "Курс или статус", status: "Статус", format: "Формат", topic: "Тема" };
 export type Category = keyof typeof categories;
 export const keys = Object.keys(categories) as Category[];
 export type Options = Record<Category, Record<string, string>>;

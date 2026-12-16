@@ -59,8 +59,8 @@ export function validateStudent(request: StudentData & { consent: boolean }): Er
   if (!request.consent) errors.consent = "Подтверди согласие на обработку персональных данных.";
   if (!normalizePhone(phone)) errors.phone = "Проверь номер. Пример +7 (999) 123-45-67.";
   if (!institutes.includes(institute)) errors.institute = "Выбери институт.";
-  if (!courses.includes(course)) errors.course = "Выбери курс.";
-  if (!/^[А-ЯЁA-Z]{2,10}-\d{1,3}-\d{2}$/.test(group)) errors.group = "Пример группы — ИКБО-12-23.";
+  if (!courses.includes(course)) errors.course = "Выбери курс или статус.";
+  if ((course !== "Выпускник" || group) && !/^[А-ЯЁA-Z]{2,10}-\d{1,3}-\d{2}$/.test(group)) errors.group = "Пример группы — ИКБО-12-23.";
   const problem = directionError(direction, institute, course);
   if (problem && institute) errors.direction = problem;
   return errors;

@@ -60,8 +60,8 @@ class StudentData(Model):
     phone: str = Field(max_length=24, pattern=r"^\+?[0-9 ()\-\u00a0\u202f\u2010-\u2014\u2212]+$")
     email: str = Field(max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
     institute: Text
-    group: str = Field(min_length=1, max_length=40)
     course: Text
+    group: str = Field(default="", max_length=40, validate_default=True)
     direction: Text
     check_student = field_validator(
         "fullName", "phone", "email", "institute", "group", "course", "direction"

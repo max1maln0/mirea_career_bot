@@ -178,7 +178,7 @@ function Inbox({ archive, id }: { archive: boolean; id?: string }) {
                   className="flex w-full items-center gap-2 py-4 text-left">
                   <span className="min-w-0 grow space-y-1 wrap-anywhere">
                     <strong className="block leading-snug font-semibold">{item.fullName}</strong>
-                    <span className="block text-sm text-muted">{item.group} · {item.topic}</span>
+                    <span className="block text-sm text-muted">{[item.group, item.topic].filter(Boolean).join(" · ")}</span>
                     {item.meeting?.format === "online" && !item.hasMeetingLink &&
                       item.meeting.date + item.meeting.to > now.date + now.time && (
                         <span className="block text-sm font-semibold text-attention">Нужна ссылка на встречу</span>

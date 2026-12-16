@@ -60,7 +60,7 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
       <section className={panel}>
         <div>
           <h2 className="text-lg font-semibold">{item.fullName}</h2>
-          <p className="text-sm text-muted">{item.institute} · {item.group} · {item.course}</p>
+          <p className="text-sm text-muted">{[item.institute, item.group, item.course].filter(Boolean).join(" · ")}</p>
           <p className="text-sm text-muted">{item.direction}</p>
         </div>
         <div className="grid gap-1 text-brand-deep">

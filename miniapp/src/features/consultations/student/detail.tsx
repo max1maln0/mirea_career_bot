@@ -187,7 +187,7 @@ export function ConsultationDetail({ id }: { id: string }) {
             <div className="space-y-2 text-sm wrap-anywhere">
               <p>{item.fullName}</p>
               <p>{item.email} · {item.phone}</p>
-              <p>{item.institute} · {item.course} · {item.group}</p>
+              <p>{[item.institute, item.course, item.group].filter(Boolean).join(" · ")}</p>
               <p>{item.direction}</p>
               {item.comment && <p className="whitespace-pre-wrap">{item.comment}</p>}
             </div>

@@ -6,6 +6,7 @@ const postgraduate = guide.postgraduate["Аспирантура"];
 const all = new Set([...Object.values(undergraduate).flat(), ...Object.values(masters).flat(), ...postgraduate]);
 
 export function studyLevel(course: string) {
+  if (course === "Выпускник") return "graduate";
   if (!course) return "all";
   if (course === "Аспирантура") return "postgraduate";
   return course.startsWith("Магистратура") ? "masters" : "undergraduate";
@@ -17,6 +18,7 @@ export function programmes(institute: string, course: string) {
   if (level === "postgraduate") return postgraduate;
   const basic = undergraduate[institute] ?? [];
   const advanced = masters[institute] ?? [];
+  if (level === "graduate") return [...basic, ...advanced, ...postgraduate];
   if (level === "all") return [...basic, ...advanced];
   return level === "masters" ? advanced : basic;
 }

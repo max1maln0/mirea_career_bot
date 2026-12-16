@@ -21,7 +21,7 @@ STATES = {
     "conducted": "Проведена", "no_show": "Неявка", "cancelled": "Отменена",
 }
 WAITING = ("in_review", "needs_reply", "move")
-CHOICES = {"institute": "Институт", "course": "Курс", "status": "Статус", "format": "Формат", "topic": "Тема"}
+CHOICES = {"institute": "Институт", "course": "Курс или статус", "status": "Статус", "format": "Формат", "topic": "Тема"}
 Values = Annotated[list[Annotated[str, Field(min_length=1, max_length=160)]], Field(max_length=40)]
 Day = Annotated[str, Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")]
 

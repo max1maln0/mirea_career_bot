@@ -118,7 +118,7 @@ export function ProfileScreen() {
         </span>
         <span className="grid min-w-0 grow gap-1 wrap-anywhere">
           <strong className="text-[19px] leading-tight">{name}</strong>
-          <span className="text-sm text-[#405777]">{[student.institute, student.course, student.group].join(" · ")}</span>
+          <span className="text-sm text-[#405777]">{[student.institute, student.course, student.group].filter(Boolean).join(" · ")}</span>
         </span>
       </span>
       <span className="flex items-center justify-between border-t border-dashed border-[#b2c4e6] pt-3 text-sm font-semibold text-brand">

@@ -234,7 +234,7 @@ export function Archive({ open, opening }: { open: (id: string) => void; opening
         <span className="grid min-w-0 gap-1 wrap-anywhere">
           <span className="text-xs text-muted">{item.day ? item.day.split("-").reverse().join(".") : "Без даты"} · {item.status}</span>
           <strong>{item.fullName}</strong>
-          <span className="text-sm text-muted">{item.group} · {item.topic}</span>
+          <span className="text-sm text-muted">{[item.group, item.topic].filter(Boolean).join(" · ")}</span>
         </span>
         <ChevronRight size={18} className="shrink-0 text-muted" />
       </button>

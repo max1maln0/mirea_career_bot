@@ -22,7 +22,7 @@ MESSAGES = {
     "email": "Укажи адрес почты, например student@example.org.",
     "phone": "Укажи номер из 10 цифр с кодом +7, 8 или без кода.",
     "institute": "Выбери институт из списка.",
-    "course": "Выбери курс из списка.",
+    "course": "Выбери курс или статус.",
     "group": "Укажи группу в формате ИКБО-12-23.",
     "direction": "Проверь направление, институт и курс. Выбери подходящий вариант из списка.",
     "topic": "Выбери тему консультации.",
@@ -61,7 +61,10 @@ def valid_email(value: str) -> bool:
 
 
 def check_direction(value: str, institute: str, course: str) -> str:
-    if course == "Аспирантура":
+    if course == "Выпускник":
+        available = (GUIDE["undergraduate"].get(institute, []) + GUIDE["masters"].get(institute, [])
+                     + GUIDE["postgraduate"]["Аспирантура"])
+    elif course == "Аспирантура":
         available = GUIDE["postgraduate"]["Аспирантура"]
     else:
         level = "masters" if course.startswith("Магистратура") else "undergraduate"
@@ -103,6 +106,8 @@ def validate_student_field(value: str, info: ValidationInfo) -> str:
             all(chunk.isalpha() for chunk in re.split("[-'’]", word)) for word in parts
         )
     elif field == "group":
+        if not value and info.data.get("course") == "Выпускник":
+            return ""
         value = re.sub(r"\s*[-\u2010-\u2014\u2212]\s*", "-", value.upper())
         valid = re.fullmatch(r"[А-ЯЁA-Z]{2,10}-[0-9]{1,3}-[0-9]{2}", value)
     elif field == "direction":
