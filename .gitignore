@@ -3,6 +3,7 @@
 !.env.example
 *.env
 .venv/
+/.kiro/
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -14,3 +15,9 @@ dist/
 *.log
 *.sqlite3*
 *.dump
+*.pem
+*.key
+*.p12
+*.pfx
+*.pgdump
+*.sql.gz
