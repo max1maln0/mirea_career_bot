@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="216" viewBox="0 0 1000 216" role="img" aria-labelledby="title">
+  <title id="title">Карьерный старт · План развития · РТУ МИРЭА</title>
+  <defs>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" stroke="#fff" opacity=".19" fill="none"/>
+    </pattern>
+    <linearGradient id="fade">
+      <stop stop-color="#1649cd" offset=".23"/>
+      <stop stop-color="#1649cd" stop-opacity="0" offset=".93"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="1000" height="216" rx="22"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <path d="M0 0h1000v216H0z" fill="#1649cd"/>
+    <path d="M0 0h1000v216H0z" fill="url(#grid)"/>
+    <path d="M0 0h1000v216H0z" fill="url(#fade)"/>
+    <g font-family="Arial, Helvetica, sans-serif" fill="#fff">
+      <g transform="translate(46 31)">
+        <circle cx="15" cy="15" r="15" fill="#d7ff70"/>
+        <path d="M9 21 21 9M10 9h11v11" fill="none" stroke="#142443" stroke-width="2.8" stroke-linejoin="round"/>
+      </g>
+      <text x="88" y="53" font-size="21" font-weight="700" letter-spacing="1.3">РТУ МИРЭА</text>
+      <text x="43" y="127" font-weight="700" font-size="64" letter-spacing="-2">Карьерный старт</text>
+      <rect x="46" y="150" width="211" height="40" rx="12" fill="#d7ff70"/>
+      <text x="151" y="177" text-anchor="middle" fill="#112d62" font-weight="700" font-size="24">План развития</text>
+    </g>
+    <path d="M477 218v-9a33 33 0 0 1 33-33h91a32 32 0 0 0 32-32V92a32 32 0 0 1 32-32h165" fill="none" stroke="#c1d5ff" stroke-width="2.5" stroke-dasharray="6 7"/>
+    <g stroke="#d7ff70" fill="#1649cd" stroke-width="3">
+      <circle cx="633" cy="119" r="7"/>
+      <circle cx="772" cy="60" r="6" fill="#d7ff70"/>
+    </g>
+    <g transform="translate(549 176) rotate(-10)">
+      <rect x="-26" y="-26" width="52" height="52" rx="15" fill="#eff5ff"/>
+      <path d="M-10-13H4L11-6V14H-10ZM4-13v8h7M-4 1h9M-4 7h6" fill="none" stroke="#1649cd" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(707 60) rotate(9)">
+      <rect x="-28" y="-28" width="56" height="56" rx="16" fill="#d7ff70"/>
+      <g fill="none" stroke="#102c68" stroke-width="2.6" stroke-linejoin="round">
+        <rect x="-15" y="-8" width="30" height="21" rx="4"/>
+        <path d="M-6-8v-4q0-2 2-2h8q2 0 2 2v4M-8-8v21M8-8v21"/>
+      </g>
+    </g>
+    <g transform="translate(718 -13) scale(1.05)">
+      <defs>
+        <linearGradient id="pass-back" x1="0" y1="0" x2="0" y2="1">
+          <stop stop-color="#d0fa70"/>
+          <stop offset=".58" stop-color="#b4e554"/>
+          <stop offset="1" stop-color="#70992c"/>
+        </linearGradient>
+        <linearGradient id="pass-front" gradientUnits="userSpaceOnUse" x1="109" y1="22" x2="126" y2="26">
+          <stop stop-color="#a0cf43"/>
+          <stop offset=".12" stop-color="#ccf866"/>
+          <stop offset=".72" stop-color="#dfff83"/>
+          <stop offset=".94" stop-color="#d1fb62"/>
+          <stop offset="1" stop-color="#a5d248"/>
+        </linearGradient>
+      </defs>
+      <g transform="rotate(13 108 125)">
+
+        <path d="M51 -22h21l47 72-16 5Z M117 -22h19l-17 79h-18Z" fill="#0b3295" opacity=".65"/>
+        <path d="M54 -22h21l46 70v10h-17V49Z" fill="url(#pass-back)"/>
+        <path d="m58 -21 47 67m-33-67 43 66" fill="none" stroke="#638c27" stroke-opacity=".6" stroke-dasharray="2 2"/>
+        <path d="m55-21 48 68" stroke="#dfff8c" stroke-width="1.3"/>
+        <path d="m106 25 15 23v6h-17l-2-8Z" fill="#527719" opacity=".36"/>
+        <path d="M119-22h19l-17 71v8h-17v-8Z" fill="url(#pass-front)"/>
+        <path d="M121-20 106 49m29-69-16 69" stroke="#739331" stroke-opacity=".7" stroke-width=".9" stroke-dasharray="2 2"/>
+        <defs>
+        <linearGradient id="pass-fold" x1="0" y1="0" x2="0" y2="1">
+          <stop stop-color="#b5de55"/>
+          <stop offset=".64" stop-color="#d7ff70"/>
+          <stop offset=".81" stop-color="#ecffa3"/>
+          <stop offset="1" stop-color="#91b937"/>
+        </linearGradient>
+        <linearGradient id="pass-steel" x1="0" y1="0" x2=".85" y2="1">
+          <stop stop-color="#829aca"/>
+          <stop offset=".32" stop-color="#fff"/>
+          <stop offset=".62" stop-color="#9bafd9"/>
+          <stop offset=".85" stop-color="#eef5ff"/>
+          <stop offset="1" stop-color="#829aca"/>
+        </linearGradient>
+      </defs>
+      <rect x="101" y="58" width="23" height="15" rx="5" fill="none" stroke="#071d5a" stroke-width="5"/>
+      <rect x="101" y="58" width="23" height="15" rx="5" fill="none" stroke="url(#pass-steel)" stroke-width="3"/>
+      <path d="M104 48h17v10q0 3-3 3h-11q-3 0-3-3Z" fill="url(#pass-fold)"/>
+      <path d="M105.5 50h14m-14 3h14" stroke="#739831" stroke-width="1" stroke-dasharray="1.5 1"/>
+        <rect x="53" y="84" width="111" height="145" rx="8" fill="#0b3295"/>
+        <rect x="57" y="78" width="111" height="145" rx="8" fill="#faf8ef"/>
+        <rect x="96" y="84" width="33" height="6" rx="3" fill="#0d3eb9"/>
+        <rect x="109" y="70" width="7" height="19" rx="3" fill="url(#pass-steel)" stroke="#486196" stroke-width=".8"/>
+      <path d="M111 73v12" stroke="white" stroke-width="1.4" stroke-linecap="round"/>
+        <path fill="#172857" d="M70 101h76v5H70zm0 9h52v3H70z"/>
+        <rect x="70" y="124" width="47" height="54" rx="3" fill="#c6d9fc"/>
+        <g fill="#2050cb">
+          <circle cx="93" cy="142" r="11"/>
+          <path d="M73 178c1-30 39-30 41 0Z"/>
+        </g>
+        <path d="M126 128h28m-28 9h20m-20 9h26" stroke="#6981a5" stroke-width="3"/>
+        <path d="M57 190h111" stroke="#8e99b2" stroke-dasharray="4 3"/>
+        <path d="M70 206h80" stroke="#16223d" stroke-width="14" stroke-dasharray="1 2 3 2 2 2 1 4 5 1"/>
+        <g transform="rotate(-26 133 173)">
+          <circle cx="133" cy="173" r="21" fill="#d7ff70" stroke="#faf8ef" stroke-width="3"/>
+          <path d="M123 174h19m-9-9 9 9-9 9" stroke="#152553" stroke-width="4" fill="none"/>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>
