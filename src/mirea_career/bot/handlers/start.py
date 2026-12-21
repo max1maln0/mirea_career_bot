@@ -13,15 +13,23 @@ from mirea_career.bot.keyboards import (
 )
 from mirea_career.bot.texts import ABOUT, greeting
 from mirea_career.config import Settings
+from mirea_career.resume_builder.controls import replace_controls
 
 router = Router(name="start")
+
+
+async def pause_resume(message: Message, builder) -> None:
+    if not builder:
+        return
+    if await asyncio.to_thread(builder.handle, message.chat.id, "pause"):
+        await message.answer("Черновик сохранён.", reply_markup=ReplyKeyboardRemove())
+    await replace_controls(message)
 
 
 @router.message(Command("menu", "help"), F.chat.type == ChatType.PRIVATE)
 @router.message(CommandStart(), F.chat.type == ChatType.PRIVATE)
 async def start(message: Message, settings: Settings, builder=None) -> Message:
-    if builder and await asyncio.to_thread(builder.handle, message.chat.id, "pause"):
-        await message.answer("Черновик сохранён.", reply_markup=ReplyKeyboardRemove())
+    await pause_resume(message, builder)
     staff = message.chat.id in settings.staff_ids
     return await message.answer(
         greeting(settings.mini_app_url, staff=staff),
@@ -34,8 +42,7 @@ async def start(message: Message, settings: Settings, builder=None) -> Message:
 async def show_about(callback: CallbackQuery, builder=None) -> None:
     await callback.answer()
     if isinstance(callback.message, Message):
-        if builder and await asyncio.to_thread(builder.handle, callback.from_user.id, "pause"):
-            await callback.message.answer("Черновик сохранён.", reply_markup=ReplyKeyboardRemove())
+        await pause_resume(callback.message, builder)
         await callback.message.edit_text(
             ABOUT,
             reply_markup=about_keyboard(),
@@ -47,8 +54,7 @@ async def show_about(callback: CallbackQuery, builder=None) -> None:
 async def show_main(callback: CallbackQuery, settings: Settings, builder=None) -> None:
     await callback.answer()
     if isinstance(callback.message, Message):
-        if builder and await asyncio.to_thread(builder.handle, callback.from_user.id, "pause"):
-            await callback.message.answer("Черновик сохранён.", reply_markup=ReplyKeyboardRemove())
+        await pause_resume(callback.message, builder)
         staff = callback.from_user.id in settings.staff_ids
         await callback.message.edit_text(
             greeting(settings.mini_app_url, staff=staff),

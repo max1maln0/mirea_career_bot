@@ -14,6 +14,7 @@ dependencies = [
     "cryptography>=48,<51",
     "python-docx>=1.2,<2",
     "reportlab>=4.5,<5",
+    "pypdfium2>=5.15.2,<6",
     "aiogram>=3.26,<4",
     "python-dotenv>=1.0,<2",
     "psycopg[binary,pool]>=3.3,<4",
@@ -26,5 +27,5 @@ dependencies = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-"mirea_career" = ["migrations/*.sql", "resume_builder/fonts/*"]
+"mirea_career" = ["migrations/*.sql", "resume_builder/fonts/*", "resume_builder/samples/*.jpg"]
 "mirea_career.contracts" = ["options.json", "directions.json"]

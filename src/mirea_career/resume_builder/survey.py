@@ -21,6 +21,9 @@ class Screen:
     text: str
     rows: list = field(default_factory=list)
     photo: bytes | None = None
+    preview: bytes | None = None
+    sample_key: str | None = None
+    close_preview: bool = False
     files: tuple | None = None
     filename: str = ""
     mode: str = "send"

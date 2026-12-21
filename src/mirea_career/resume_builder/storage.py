@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from ..database import Database
 from .photos import for_storage
+from .templates import TEMPLATES, template_id
 
 
 class Store:
@@ -107,10 +108,11 @@ class Store:
             WHERE owner=%s ORDER BY updated_at DESC""",
             (self.tag,),
         )
-        return [
-            (str(key), json.loads(self.read(f"{key}:data", blob))["role"], date.strftime("%d.%m.%Y"))
-            for key, blob, date in rows
-        ]
+        result = []
+        for key, blob, date in rows:
+            data = json.loads(self.read(f"{key}:data", blob))
+            result.append((str(key), data["role"], TEMPLATES[template_id(data)].name, date.strftime("%d.%m.%Y")))
+        return result
 
     def get(self, key):
         row = self.db.execute(

@@ -36,14 +36,15 @@ def for_storage(raw: bytes | None) -> bytes | None:
     return raw
 
 
-def as_png(raw: bytes, *, framed=False) -> bytes:
+def as_png(raw: bytes, *, framed=False, frame_color=(255, 255, 255, 68)) -> bytes:
     # Old drafts and saved documents may still have PNG photos.
     with Image.open(BytesIO(raw), formats=("PNG", "WEBP")) as im:
         image = im.convert("RGBA")
     if framed:
         side = SIZE + 30
         frame = Image.new("RGBA", (side, side))
-        ImageDraw.Draw(frame).ellipse((1, 1, side - 2, side - 2), outline=(255, 255, 255, 68), width=4)
+        ImageDraw.Draw(frame).ellipse((1, 1, side - 2, side - 2), outline=frame_color,
+                                      width=16 if frame_color == "#FFFFFF" else 4)
         frame.alpha_composite(image, (15, 15))
         image = frame
     out = BytesIO()

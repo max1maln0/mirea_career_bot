@@ -1,6 +1,7 @@
 **
 !requirements.lock
 !src/mirea_career/resume_builder/fonts/*
+!src/mirea_career/resume_builder/samples/*.jpg
 !src/mirea_career/**/*.py
 !src/mirea_career/**/*.json
 !src/mirea_career/migrations/*.sql

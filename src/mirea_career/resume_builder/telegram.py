@@ -15,6 +15,7 @@ from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     InputMediaDocument,
+    InputMediaPhoto,
     KeyboardButton,
     LinkPreviewOptions,
     Message,
@@ -27,6 +28,7 @@ from mirea_career.bot.handlers.start import start
 from mirea_career.config import Settings
 from mirea_career.limits import RequestLimit
 
+from .controls import is_latest, replace_controls
 from .photos import MAX_BYTES, as_png, portrait
 from .service import POLICY, Builder
 from .survey import Screen
@@ -35,10 +37,15 @@ router = Router(name="resume_builder")
 router.message.filter(F.chat.type == ChatType.PRIVATE)
 router.callback_query.filter(F.message.chat.type == ChatType.PRIVATE)
 workers = asyncio.Semaphore(3)
+# Slow Telegram downloads must not occupy the slots for buttons and text.
+# Bound simultaneous image decodes separately for the 512 MiB bot container.
+photo_workers = asyncio.Semaphore(2)
 uploads = RequestLimit(5)
 # The event loop reserves each owner before waiting for a shared worker.
 # The flag prevents duplicate "busy" replies while that operation is pending.
 active: dict[int, bool] = {}
+# Telegram file IDs are bot-specific. Only bundled, fictional samples have a key.
+sample_ids: dict[tuple[int, str], str] = {}
 
 
 class PhotoBuffer(BytesIO):
@@ -62,6 +69,8 @@ def chunks(text):
 
 
 def button_style(action, label):
+    if action == "current":
+        return None  # Keep the green check visible on a neutral background.
     if action in ("discard", "discard_confirm", "delete", "remove", "remove_entry"):
         return "danger"
     if action in ("generate", "done", "keep", "continue", "files") or label.startswith("✅"):
@@ -103,6 +112,7 @@ async def deliver(message, ui, settings):
     if ui.mode == "share":
         await message.answer(
             ui.text,
+            protect_content=True,
             reply_markup=ReplyKeyboardMarkup(
                 keyboard=[
                     [KeyboardButton(text="📱 Отправить номер", request_contact=True, style="primary")]
@@ -113,12 +123,13 @@ async def deliver(message, ui, settings):
         )
         return
     markup = keyboard(ui, settings, message.chat.id in settings.staff_ids)
-    if ui.refresh and message.from_user and message.from_user.is_bot:
+    if ui.preview:
+        return await deliver_preview(message, ui, markup)
+    if ui.refresh and message.has_protected_content and message.from_user and message.from_user.is_bot:
         try:
-            await message.edit_text(
+            return await message.edit_text(
                 ui.text, reply_markup=markup, link_preview_options=LinkPreviewOptions(is_disabled=True)
             )
-            return
         except TelegramBadRequest:
             logging.getLogger(__name__).debug("Keyboard could not be updated in place")
     if ui.photo:
@@ -137,25 +148,62 @@ async def deliver(message, ui, settings):
             )
         except TelegramAPIError as exc:
             logging.getLogger(__name__).warning("Resume delivery failed (%s)", type(exc).__name__)
-            await message.answer(
+            return await message.answer(
                 "Файлы сохранены. Повтори отправку через «Мои резюме» → «Получить PDF и DOCX».",
                 reply_markup=markup,
+                protect_content=True,
             )
-            return
     parts = list(chunks(ui.text))
+    sent = None
     for index, part in enumerate(parts):
         request = message.answer(
             part,
+            protect_content=True,
             reply_markup=markup if index == len(parts) - 1 else None,
             link_preview_options=LinkPreviewOptions(is_disabled=True),
         )
         try:
-            await request
+            sent = await request
         except TelegramRetryAfter as exc:
             if exc.retry_after > 15:
                 raise
             await asyncio.sleep(exc.retry_after + 1)
-            await request
+            sent = await request
+    return sent
+
+
+async def deliver_preview(message, ui, markup):
+    key = (message.bot.id, ui.sample_key) if ui.sample_key else None
+    cached = sample_ids.get(key) if key else None
+    edit = bool(
+        ui.refresh and message.photo and message.has_protected_content
+        and message.from_user and message.from_user.is_bot
+    )
+    while True:
+        picture = cached or BufferedInputFile(ui.preview, filename="preview.jpg")
+        try:
+            if edit:
+                sent = await message.edit_media(
+                    media=InputMediaPhoto(media=picture, caption=ui.text), reply_markup=markup
+                )
+            else:
+                sent = await message.answer_photo(
+                    picture, caption=ui.text, reply_markup=markup, protect_content=True
+                )
+        except TelegramBadRequest:
+            if cached:
+                sample_ids.pop(key, None)
+                cached = None
+                continue
+            if edit:
+                edit = False
+                continue
+            return await message.answer(
+                "Изображение недоступно.\n\n" + ui.text, reply_markup=markup, protect_content=True
+            )
+        if key and not cached and isinstance(sent, Message) and sent.photo:
+            sample_ids[key] = sent.photo[-1].file_id
+        return sent
 
 
 async def process(message, builder, event, payload, username):
@@ -198,28 +246,44 @@ async def dispatch(message, builder, settings, event, payload=None, username=Non
             await message.answer("Конструктор пока не настроен.")
         return
     owner = message.chat.id
+    gallery_tap = event == "callback" and bool(message.photo)
     try:
         if owner in active:
+            if gallery_tap:
+                # Extra chat messages would move the arrows under the user's finger.
+                return
             if not active[owner]:
                 active[owner] = True
                 await message.answer("Ещё обрабатываю предыдущий ответ. Дождись сообщения и повтори действие.")
             return
         active[owner] = False
         try:
-            async with workers:
+            async with photo_workers if event == "upload" else workers:
                 ui = await process(message, builder, event, payload, username)
+            if not ui:
+                return
+            if gallery_tap and ui.mode == "stale" and is_latest(message):
+                # A second tap can arrive after this same card has already changed.
+                return
+            if ui.remove_keyboard:
+                await message.answer(
+                    ui.keyboard_notice if ui.mode != "exit" else "Черновик сохранён.",
+                    reply_markup=ReplyKeyboardRemove(), protect_content=True,
+                )
+            if ui.mode == "exit":
+                await replace_controls(message, callback=True)
+                await start(message, settings, builder)
+                return
+            sent = await deliver(message, ui, settings)
         finally:
             active.pop(owner, None)
-        if ui and ui.remove_keyboard:
-            await message.answer(
-                ui.keyboard_notice if ui.mode != "exit" else "Черновик сохранён.",
-                reply_markup=ReplyKeyboardRemove(),
+        # A new tap can be handled as soon as the new keyboard is visible.
+        if ui.token or ui.mode == "stale":
+            await replace_controls(
+                message, sent if ui.rows else None, callback=event == "callback",
+                stale=ui.mode == "stale", gallery=ui.close_preview or (ui.refresh and ui.preview is not None),
             )
-        if ui and ui.mode == "exit":
-            await start(message, settings, builder)
-        elif ui:
-            await deliver(message, ui, settings)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - scrub Telegram errors at the handler boundary
         logging.getLogger(__name__).error("Resume request failed (%s)", type(exc).__name__)
         await message.answer("Не удалось выполнить действие. Открой /resume, чтобы продолжить.")
 
@@ -233,14 +297,23 @@ async def open_resume(message: Message, settings: Settings, builder: Builder | N
     await dispatch(message, builder, settings, event, username=message.from_user.username)
 
 
+async def acknowledge(callback: CallbackQuery):
+    try:
+        await callback.answer()
+    except TelegramAPIError:
+        logging.getLogger(__name__).debug("Could not acknowledge resume callback")
+
+
 @router.callback_query(F.data.startswith("cv:"))
 async def resume_callback(callback: CallbackQuery, settings: Settings, builder: Builder | None):
-    await callback.answer()
     if not isinstance(callback.message, Message) or callback.message.chat.id != callback.from_user.id:
+        await acknowledge(callback)
         return
     event = "open" if callback.data == "cv:open" else "callback"
-    await dispatch(
-        callback.message, builder, settings, event, callback.data[3:], callback.from_user.username
+    # Do not delay the media edit by a full Telegram round trip.
+    await asyncio.gather(
+        acknowledge(callback),
+        dispatch(callback.message, builder, settings, event, callback.data[3:], callback.from_user.username),
     )
 
 
