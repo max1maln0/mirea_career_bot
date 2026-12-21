@@ -25,7 +25,7 @@ class Screen:
     sample_key: str | None = None
     close_preview: bool = False
     replace_menu: bool = False
-    files: tuple | None = None
+    files: dict[str, bytes] | None = None
     filename: str = ""
     mode: str = "send"
     token: str = ""
@@ -39,6 +39,18 @@ class Screen:
     def options(self, items, columns=2):
         for i in range(0, len(items), columns):
             self.rows.append(items[i : i + columns])
+
+    def pages(self, index, count, action, template=None):
+        if count <= 1:
+            return
+
+        def target(offset):
+            page = (index + offset) % count
+            return (action, [template, page] if template else page)
+
+        self.rows.append([
+            ("‹", target(-1)), (f"{index + 1} / {count}", ("current",)), ("›", target(1)),
+        ])
 
 
 def show(value):

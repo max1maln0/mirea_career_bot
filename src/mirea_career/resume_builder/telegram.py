@@ -72,7 +72,7 @@ def chunks(text):
 def button_style(action, label):
     if action == "current":
         return None  # Keep the green check visible on a neutral background.
-    if action in ("discard", "discard_confirm", "delete", "remove", "remove_entry"):
+    if action in ("discard_confirm", "remove", "remove_entry"):
         return "danger"
     if action in ("generate", "done", "keep", "continue", "files") or label.startswith("✅"):
         return "success"
@@ -99,7 +99,7 @@ def keyboard(ui, settings, staff):
         rows.insert(0, [InlineKeyboardButton(text="📄 Положение РТУ МИРЭА", url=POLICY["url"])])
     if ui.mode == "ready" and settings.mini_app_url and not staff:
         rows.insert(
-            1,
+            -1,
             [
                 InlineKeyboardButton(
                     text="📅 Записаться на консультацию",
@@ -128,7 +128,7 @@ async def deliver(message, ui, settings):
     if ui.preview:
         return await deliver_preview(message, ui, markup)
     entities = None
-    if ui.mode in ("menu", "ready", "consent", "question"):
+    if ui.mode in ("menu", "ready", "consent", "question", "confirm"):
         title = ui.text.partition("\n")[0]
         entities = [MessageEntity(type="bold", offset=0, length=len(title.encode("utf-16-le")) // 2)]
     if ui.refresh and message.has_protected_content and message.from_user and message.from_user.is_bot:
@@ -145,17 +145,18 @@ async def deliver(message, ui, settings):
         except (TelegramAPIError, OSError, ValueError):
             ui.text = "Предпросмотр фото недоступен. Ты можешь заменить его в личных данных.\n\n" + ui.text
     if ui.files:
+        documents = [
+            BufferedInputFile(raw, filename=f"{ui.filename}.{ext}") for ext, raw in ui.files.items()
+        ]
         try:
-            await message.answer_media_group(
-                media=[
-                    InputMediaDocument(media=BufferedInputFile(raw, filename=ui.filename + ext))
-                    for raw, ext in zip(ui.files, (".pdf", ".docx"), strict=True)
-                ]
-            )
+            if len(documents) == 1:
+                await message.answer_document(documents[0])
+            else:
+                await message.answer_media_group(media=[InputMediaDocument(media=doc) for doc in documents])
         except TelegramAPIError as exc:
             logging.getLogger(__name__).warning("Resume delivery failed (%s)", type(exc).__name__)
             return await message.answer(
-                "Файлы сохранены. Повтори отправку через «Мои резюме» → «Скачать PDF и Word».",
+                "Файлы сохранены. Повтори отправку через «Скачать резюме».",
                 reply_markup=markup,
                 protect_content=True,
             )

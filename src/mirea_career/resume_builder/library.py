@@ -7,6 +7,29 @@ from .survey import Screen
 from .templates import DEFAULT, TEMPLATES, template_id
 
 LIMIT = 5
+TITLE_LIMIT = 40
+
+
+def title_of(data):
+    return data.get("_title") or data.get("role")
+
+
+def valid_title(text):
+    if not text or not text.isprintable():
+        return None
+    title = " ".join(text.split())
+    if len(title) > TITLE_LIMIT or not any(c.isalnum() for c in title):
+        return None
+    return title
+
+
+def copy_title(data, existing):
+    base = re.sub(r"^Копия(?: \d+)? · ", "", title_of(data))
+    for number in range(1, len(existing) + 2):
+        prefix = "Копия" if number == 1 else f"Копия {number}"
+        title = short_title(f"{prefix} · {base}", TITLE_LIMIT)
+        if title not in existing:
+            return title
 
 
 def draft_stage(entry):
@@ -22,7 +45,7 @@ def home_screen(documents, drafts, latest):
     can_create = max(documents, drafts) < LIMIT
     if latest:
         key, entry = latest
-        role = entry["data"].get("role")
+        role = title_of(entry["data"])
         title = short_title(role, 32) if role else "Последний черновик"
         body = f"{title}\n{draft_stage(entry)}"
     elif documents:
@@ -54,11 +77,11 @@ def list_screen(entries, *, drafts=False):
     if entries:
         ui.text += (
             "\n\nВыбери черновик, чтобы продолжить\nзаполнение с сохранённого шага."
-            if drafts else "\n\nВыбери резюме, чтобы посмотреть,\nизменить или скачать его."
+            if drafts else "\n\nОткрой резюме, чтобы посмотреть его,\nвнести изменения или скачать файл."
         )
     if drafts:
         for key, entry, date in entries:
-            role = entry["data"].get("role") or f"Этап {entry['section'] + 1}"
+            role = title_of(entry["data"]) or f"Этап {entry['section'] + 1}"
             ui.button(f"📝 {short_title(role, 21)} · {date[:5]}", "draft", key)
     else:
         for key, role, name, date in entries:
@@ -76,7 +99,7 @@ def list_screen(entries, *, drafts=False):
 
 def draft_screen(key, entry, date):
     data = entry["data"]
-    title = data.get("role") or "Черновик резюме"
+    title = title_of(data) or "Черновик резюме"
     ui = Screen(
         f"📝 {title}\n\n{draft_stage(entry)}\n🎨 Шаблон «{TEMPLATES[template_id(data)].name}»"
         f"\n\nСохранено {date} мск",
@@ -89,15 +112,73 @@ def draft_screen(key, entry, date):
 
 
 def saved_screen(data, updated):
+    role = f"{data['role']}\n" if data.get("_title") else ""
     ui = Screen(
-        f"📄 {data['role']}\n\n{data['name']}\n"
+        f"📄 {title_of(data)}\n\n{role}{data['name']}\n"
         f"Шаблон «{TEMPLATES[template_id(data)].name}» · Обновлено {updated}",
         mode="menu",
     )
-    ui.button("📥 Скачать PDF и Word", "files")
+    ui.button("📥 Скачать резюме", "files")
     ui.options([("👁 Просмотр", ("saved_preview",)), ("🎨 Шаблон", ("templates",))])
-    ui.options([("✏️ Изменить", ("edit",)), ("📋 Анкета", ("details",))])
+    ui.options([("✏️ Изменить", ("edit",)), ("⚙️ Управление", ("manage",))])
     ui.button("⬅️ Мои резюме", "library")
+    return ui
+
+
+def manage_screen(key, data):
+    ui = Screen(
+        f"⚙️ Управление резюме\n\n{title_of(data)}\nКопию можно менять отдельно от оригинала.",
+        mode="menu",
+    )
+    ui.button("🏷 Переименовать", "rename")
+    ui.button("📑 Создать копию", "duplicate")
+    ui.options([("🗑 Удалить", ("delete",)), ("📋 Анкета", ("details",))])
+    ui.button("⬅️ К резюме", "show", key)
+    return ui
+
+
+def confirm_removal(title, *, draft_key=None):
+    # Keep the final destructive action off the row that opened the confirmation.
+    if draft_key:
+        body = "Черновик и его фото будут удалены. Готовые резюме сохранятся."
+        remove, cancel = ("discard_confirm", draft_key), ("draft", draft_key)
+    else:
+        body = (
+            "Анкета, черновик правок, фото и оба файла будут удалены из конструктора. "
+            "Уже отправленные файлы останутся в чате."
+        )
+        remove, cancel = ("remove",), ("manage",)
+    kind = "черновик" if draft_key else "резюме"
+    ui = Screen(f"Удалить {kind} «{title}»?\n\n{body}", mode="confirm")
+    ui.options([("🗑 Да, удалить", remove), ("↩️ Отмена", cancel)])
+    return ui
+
+
+def rename_screen(data, *, invalid=False):
+    prompt = (
+        f"Введи одну строку до {TITLE_LIMIT} символов.\nДобавь хотя бы одну букву или цифру."
+        if invalid else f"Пришли новое название до {TITLE_LIMIT} символов.\nНапример, «Стажировка в Яндексе»."
+    )
+    ui = Screen(
+        f"🏷 Переименовать резюме\n\nСейчас — «{title_of(data)}»\n{prompt}\n\n"
+        "Название видно только тебе в боте.\nВ файлах останется название должности.", mode="menu",
+    )
+    if data.get("_title"):
+        ui.button("↩️ Вернуть название по должности", "reset_title")
+    ui.button("⬅️ Отмена", "manage")
+    return ui
+
+
+def download_screen(key, data, *, created=False):
+    heading = "✅ Резюме готово" if created else "📥 Скачать резюме"
+    ui = Screen(
+        f"{heading}\n\n{title_of(data)} · {TEMPLATES[template_id(data)].name}\n\n"
+        "PDF удобно отправлять работодателю.\nВ Word можно отредактировать резюме.",
+        mode="ready" if created else "menu",
+    )
+    ui.options([("📕 PDF", ("download", "pdf")), ("📘 Word", ("download", "docx"))])
+    ui.button("📦 Оба формата", "download", "both")
+    ui.button("⬅️ К резюме", "show", key)
     return ui
 
 

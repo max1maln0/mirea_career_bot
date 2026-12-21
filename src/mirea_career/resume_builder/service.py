@@ -7,16 +7,23 @@ import time
 from ..consultations.validation import OPTIONS
 from ..limits import RequestLimit
 from .admin import settings_screen
-from .documents import first_page, render
+from .documents import pdf_page, render
 from .gallery import gallery, personal_preview
 from .layout import DEFAULT_COLOR
 from .library import (
     LIMIT,
+    confirm_removal,
+    copy_title,
+    download_screen,
     draft_screen,
     filename,
     home_screen,
     list_screen,
+    manage_screen,
+    rename_screen,
     saved_screen,
+    title_of,
+    valid_title,
 )
 from .storage import Store
 from .survey import (
@@ -52,7 +59,7 @@ def consent_screen(state, target, template=None):
         mode="consent",
     )
     ui.button("✅ Даю согласие", "consent", [target, POLICY["version"], template])
-    ui.button("⬅️ Не даю согласия", "library" if target in ("edit", "templates") else "home")
+    ui.button("⬅️ Не даю согласия", "library" if target in ("edit", "templates", "duplicate") else "home")
     return ui
 
 
@@ -62,6 +69,8 @@ class Builder:
         self.staff = staff
         self.generations = RequestLimit(3)
         self.previews = RequestLimit(6)
+        self.page_turns = RequestLimit(30)
+        self.downloads = RequestLimit(12)
 
     def wants_photo(self, owner):
         with self.database.snapshot() as db:
@@ -111,13 +120,13 @@ class Builder:
                         raise ValueError
                     event, *args = state["actions"][int(index)]
                     if event == "current":
-                        # The selected template is a status row. Keep this keyboard valid.
+                        # Template status and page counters leave this keyboard valid.
                         return
                     payload = args[0] if args else None
                 except (KeyError, ValueError, IndexError):
                     return Screen("Эта кнопка устарела. Открой последнее сообщение или /resume.", mode="stale")
             elif event in ("contact", "photo", "text", "invalid"):
-                if view != "ask" and not (view == "admin" and state.get("target")):
+                if view not in ("ask", "rename") and not (view == "admin" and state.get("target")):
                     return
             elif event not in ("open", "admin"):
                 return
@@ -166,7 +175,10 @@ class Builder:
             state["schema"] = 2
             was_preview = view in ("templates", "samples", "saved_preview")
             screen.close_preview = was_preview and screen.preview is None
-            screen.replace_menu = callback and view in ("home", "saved") and screen.preview is not None
+            screen.replace_menu = callback and (
+                (view in ("home", "saved") and screen.preview is not None)
+                or (event == "download" and screen.files is not None)
+            )
             if screen.preview is not None:
                 screen.refresh = callback and was_preview
             else:
@@ -197,7 +209,7 @@ class Builder:
             if version != POLICY["version"]:
                 return consent_screen(state, action, arg)
             consent = {"version": version, "acceptedAt": int(time.time())}
-        if action in ("open", "home", "library", "drafts", "new", "edit"):
+        if action in ("open", "home", "library", "drafts", "new", "edit", "duplicate"):
             state.pop("copy_consent", None)
             store.park(state)
         if action in ("open", "home"):
@@ -214,16 +226,14 @@ class Builder:
             if action == "discard_confirm":
                 store.take_draft(arg, discard=True)
                 return self.transition(store, state, "drafts", None, username)
-            if action == "discard":
-                ui = Screen("Удалить этот черновик вместе с фотографией? Готовые файлы сохранятся.")
-                ui.button("🗑 Да, удалить", "discard_confirm", arg)
-                ui.button("↩️ Отмена", "draft", arg)
-                return ui
             for key, entry, date in store.drafts():
                 if key == arg:
+                    if action == "discard":
+                        title = title_of(entry["data"]) or f"от {date}"
+                        return confirm_removal(title, draft_key=key)
                     return draft_screen(key, entry, date)
             return self.transition(store, state, "drafts", None, username)
-        if action in ("new", "edit"):
+        if action in ("new", "edit", "duplicate"):
             if action == "edit":
                 drafts = store.drafts()
                 for key, entry, _ in drafts:
@@ -232,7 +242,7 @@ class Builder:
                 full = len(drafts) >= LIMIT
             else:
                 full = store.draft_count() >= LIMIT
-            if full or (action == "new" and store.count() >= LIMIT):
+            if full or (action != "edit" and store.count() >= LIMIT):
                 state["view"] = "limit"
                 if full:
                     ui = Screen("Сохранено пять черновиков. Освободи место для нового.")
@@ -240,9 +250,12 @@ class Builder:
                 else:
                     ui = Screen("Сохранено пять резюме. Удали одно, чтобы создать новое.")
                     ui.button("📂 Мои резюме", "library")
-                ui.button("⬅️ Назад", "home")
+                if action == "duplicate":
+                    ui.button("⬅️ К резюме", "show", state["selected"])
+                else:
+                    ui.button("⬅️ Назад", "home")
                 return ui
-        if action in ("templates", "browse", "preview", "choose", "leave_gallery"):
+        if action in ("templates", "browse", "preview", "template_page", "choose", "leave_gallery"):
             saved = draft is None
             if action == "leave_gallery" and saved:
                 state["view"] = "saved"
@@ -251,7 +264,7 @@ class Builder:
                 if action == "choose":
                     draft["data"]["_template"] = arg
                 state["view"] = "review"
-                return review_screen(draft["data"], compact=True)
+                return review_screen(draft, compact=True)
             if saved:
                 data, photo = store.get(state["selected"])
                 previous = data.pop("_consent", {})
@@ -264,12 +277,17 @@ class Builder:
                 data = draft["data"]
             state["view"] = "templates"
             state["gallery_source"] = template_id(data)
-            key = template_id(data) if action == "templates" else arg
-            if action == "preview":
-                wait = self.previews.retry_after(store.owner)
+            page = 0
+            if action == "template_page":
+                key, page = arg
+            else:
+                key = template_id(data) if action == "templates" else arg
+            if action in ("preview", "template_page"):
+                limiter = self.previews if action == "preview" else self.page_turns
+                wait = limiter.retry_after(store.owner)
                 if wait:
                     return gallery(key, template_id(data), saved=saved, notice=f"Повтори предпросмотр через {wait} сек.")
-                return personal_preview(key, data, photo if saved else store.photo(), store.settings()[0], saved)
+                return personal_preview(key, data, photo if saved else store.photo(), store.settings()[0], saved, page)
             if action != "choose":
                 return gallery(key, template_id(data), saved=saved)
             state.pop("gallery_source", None)
@@ -280,12 +298,7 @@ class Builder:
                 ui.button("📝 Черновики", "drafts")
                 ui.button("⬅️ К резюме", "show", state["selected"])
                 return ui
-            draft = state["draft"] = start(store.settings()[0], data)
-            draft["consent"] = consent
-            state.pop("copy_consent", None)
-            store.set_photo(photo)
-            jump(draft, 9)
-            state["view"] = "review"
+            draft = begin_copy(store, state, data, photo, consent)
             draft["data"]["_template"] = key
             action = "generate" if complete(draft["data"]) else "review"
         if action == "new":
@@ -303,64 +316,23 @@ class Builder:
                 draft["consent"] = consent
             if not accepted(draft.get("consent", {})):
                 return consent_screen(state, "resume")
-        elif action == "edit":
+        elif action in ("edit", "duplicate"):
             data, photo = store.get(state["selected"])
             previous = data.pop("_consent", {})
             consent = consent or previous
             if not accepted(consent):
-                return consent_screen(state, "edit")
+                return consent_screen(state, action)
+            if action == "duplicate":
+                draft = begin_copy(store, state, data, photo, consent)
+                return review_screen(draft, compact=True)
             store.set_photo(photo)
             draft = state["draft"] = start(store.settings()[0], data, state["selected"])
             draft["consent"] = consent
-        elif action in ("show", "files", "delete", "remove", "details", "saved_preview"):
-            state.pop("copy_consent", None)
-            if action == "show":
-                state["selected"] = arg
-            key = state["selected"]
-            state["view"] = "saved"
-            if action == "remove":
-                store.remove(key)
-                for draft_id, entry, _ in store.drafts():
-                    if entry.get("original") == key:
-                        store.take_draft(draft_id, discard=True)
-                state.pop("selected")
-                ui = self.transition(store, state, "library", None, username)
-                ui.text = "Резюме удалено из конструктора.\n\n" + ui.text
-                return ui
-            if action == "delete":
-                ui = Screen(
-                    "Удалить анкету, её черновик правок, фото и оба файла? "
-                    "Сообщения и файлы, уже полученные в Telegram, останутся в чате."
-                )
-                ui.button("🗑 Удалить", "remove")
-                ui.button("↩️ Отмена", "show", key)
-                return ui
-            if action == "details":
-                state["view"] = "details"
-                data, photo = store.get(key)
-                ui = Screen(review_text(data), photo=photo)
-                ui.button("✏️ Редактировать резюме", "edit")
-                ui.button("🗑 Удалить резюме", "delete")
-                ui.button("⬅️ К резюме", "show", key)
-                return ui
-            data, updated = store.card(key)
-            if action == "files":
-                return ready(store.files(key), data)
-            if action == "saved_preview":
-                wait = self.previews.retry_after(store.owner)
-                if wait:
-                    return Screen(f"Повтори предпросмотр через {wait} сек.")
-                try:
-                    image, pages = first_page(store.saved_pdf(key))
-                except (OSError, RuntimeError, ValueError, IndexError):
-                    return Screen("Не удалось показать страницу. Скачай PDF из карточки резюме.")
-                state["view"] = "saved_preview"
-                label = f"Страница 1 из {pages}" if pages > 1 else "Нажми на изображение, чтобы увеличить."
-                ui = Screen(f"📄 {data['role']}\n{label}", preview=image)
-                ui.button("📥 Скачать PDF и Word", "files")
-                ui.button("⬅️ К резюме", "show", key)
-                return ui
-            return saved_screen(data, updated)
+        elif action in (
+            "show", "files", "delete", "remove", "details", "saved_preview", "saved_page",
+            "manage", "rename", "reset_title", "download",
+        ) or state.get("view") == "rename":
+            return self.saved_action(store, state, action, arg, username)
         elif action == "sections":
             state["view"] = "sections"
             ui = Screen("✏️ Редактирование резюме\n\nВыбери раздел, который хочешь изменить.", mode="menu")
@@ -402,7 +374,7 @@ class Builder:
             store.set_photo(None)
             state.clear()
             state.update(view="saved", selected=published)
-            return ready(files, answers)
+            return download_screen(published, answers, created=True)
         else:
             if action == "back" and draft["section"] == 0 and not draft["pos"] and not draft.get("editing"):
                 return self.transition(store, state, "home", None, username)
@@ -416,21 +388,120 @@ class Builder:
 
         if current(draft) == "review":
             state["view"] = "review"
-            return review_screen(draft["data"], store.photo())
+            return review_screen(draft, store.photo())
         state["view"] = "ask"
         return question(draft, store.settings()[0], username)
+
+    def saved_action(self, store, state, action, arg, username):
+        state.pop("copy_consent", None)
+        if action == "show":
+            state["selected"] = arg
+        key = state["selected"]
+        state["view"] = "saved"
+        if action == "remove":
+            store.remove(key)
+            for draft_id, entry, _ in store.drafts():
+                if entry.get("original") == key:
+                    store.take_draft(draft_id, discard=True)
+            state.pop("selected")
+            ui = self.transition(store, state, "library", None, username)
+            ui.text = "Резюме удалено из конструктора.\n\n" + ui.text
+            return ui
+        if action == "delete":
+            return confirm_removal(title_of(store.card(key)[0]))
+        if action == "details":
+            state["view"] = "details"
+            data, photo = store.get(key)
+            ui = Screen(review_text(data), photo=photo)
+            ui.button("✏️ Редактировать резюме", "edit")
+            ui.button("⬅️ К управлению", "manage")
+            return ui
+        if action in ("rename", "text", "invalid", "contact", "photo", "reset_title"):
+            title = valid_title(arg) if action == "text" else None
+            if title or action == "reset_title":
+                return saved_screen(*store.rename(key, title))
+            state["view"] = "rename"
+            return rename_screen(store.card(key)[0], invalid=action != "rename")
+
+        data, updated = store.card(key)
+        if action == "manage":
+            return manage_screen(key, data)
+        if action == "files":
+            return download_screen(key, data)
+        if action == "download":
+            ui = saved_screen(data, updated)
+            wait = self.downloads.retry_after(store.owner)
+            if wait:
+                ui.text += f"\n\nПовтори скачивание через {wait} сек."
+                return ui
+            ui.files = store.files(key, arg)
+            ui.filename = filename(data["name"])
+            return ui
+        if action in ("saved_preview", "saved_page"):
+            page = arg if action == "saved_page" else 0
+            limiter = self.previews if action == "saved_preview" else self.page_turns
+            wait = limiter.retry_after(store.owner)
+            if wait:
+                ui = saved_screen(data, updated)
+                ui.text += f"\n\nПовтори предпросмотр через {wait} сек."
+                return ui
+            try:
+                image, pages = pdf_page(store.files(key, "pdf")["pdf"], page)
+            except (OSError, RuntimeError, ValueError, IndexError):
+                ui = saved_screen(data, updated)
+                ui.text += "\n\nНе удалось показать страницу. Попробуй скачать PDF."
+                return ui
+            state["view"] = "saved_preview"
+            label = f"Страница {page + 1} из {pages}" if pages > 1 else "Нажми на изображение, чтобы увеличить."
+            ui = Screen(f"📄 {title_of(data)}\n{label}", preview=image)
+            ui.pages(page, pages, "saved_page")
+            ui.button("📥 Скачать резюме", "files")
+            ui.button("⬅️ К резюме", "show", key)
+            return ui
+        return saved_screen(data, updated)
+
+
+def begin_copy(store, state, data, photo, consent):
+    existing = {title for _, title, _, _ in store.library()}
+    existing.update(title_of(entry["data"]) for _, entry, _ in store.drafts())
+    data["_title"] = copy_title(data, existing)
+    draft = state["draft"] = start(store.settings()[0], data)
+    draft["consent"] = consent
+    draft["copy"] = True
+    state.pop("copy_consent", None)
+    store.set_photo(photo)
+    jump(draft, 9)
+    state["view"] = "review"
+    return draft
 
 
 def review_text(data):
     return summary(data) + "\n🎨 Шаблон · " + TEMPLATES[template_id(data)].name
 
 
-def review_screen(data, photo=None, *, compact=False):
+def review_screen(draft, photo=None, *, compact=False):
+    data = draft["data"]
     details = f"🎨 Шаблон · {TEMPLATES[template_id(data)].name}" if compact else review_text(data)
+    if data.get("_title"):
+        details = f"📄 {data['_title']}\n" + details
+    if draft.get("copy"):
+        details += "\n\nИзменения затронут только копию."
+        generate = "📑 Сохранить копию"
+    elif draft.get("original"):
+        details += "\n\nПосле сохранения новая версия заменит прежнюю."
+        generate = "💾 Сохранить изменения"
+    else:
+        generate = "📄 Сформировать резюме"
     ui = Screen("Этап 10 из 10 · Проверка\n\n" + details, photo=photo)
+    if compact and complete(data):
+        ui.button(generate, "generate")
+        ui.button("✏️ Редактировать раздел", "sections")
+        ui.options([("🎨 Шаблон", ("templates",)), ("📋 Анкета", ("review",))])
+        ui.button("💾 Сохранить и выйти", "exit")
+        return ui
     if complete(data):
-        ui.button("🎨 Изменить шаблон" if compact else "🎨 Выбрать шаблон", "templates")
-        ui.button("📄 Сформировать резюме", "generate")
+        ui.button("🎨 Выбрать шаблон", "templates")
+        ui.button(generate, "generate")
     elif not valid_education(data):
         ui.text += "\nПроверь уровень образования, курс и годы выпуска."
     else:
@@ -439,18 +510,4 @@ def review_screen(data, photo=None, *, compact=False):
         ui.button("📋 Посмотреть анкету", "review")
     ui.button("✏️ Редактировать раздел", "sections")
     ui.button("💾 Сохранить и выйти", "exit")
-    return ui
-
-
-def ready(files, data):
-    name = TEMPLATES[template_id(data)].name
-    ui = Screen(
-        f"Резюме готово · {name}\n\nОтправляй работодателю PDF, а для правок используй Word.",
-        files=files,
-        filename=filename(data["name"]),
-        mode="ready",
-    )
-    ui.options([("✏️ Изменить", ("edit",)), ("🎨 Шаблон", ("templates",))])
-    ui.button("📂 Мои резюме", "library")
-    ui.button("🏠 В главное меню", "exit")
     return ui

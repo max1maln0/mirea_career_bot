@@ -127,7 +127,8 @@ class Store:
         result = []
         for key, blob, date in rows:
             data = json.loads(self.read(f"{key}:data", blob))
-            result.append((str(key), data["role"], TEMPLATES[template_id(data)].name, date.strftime("%d.%m.%Y")))
+            title = data.get("_title") or data["role"]
+            result.append((str(key), title, TEMPLATES[template_id(data)].name, date.strftime("%d.%m.%Y")))
         return result
 
     def card(self, key):
@@ -139,13 +140,30 @@ class Store:
             raise ValueError("Резюме не найдено.")
         return json.loads(self.read(f"{key}:data", row[0])), row[1].strftime("%d.%m.%Y")
 
-    def saved_pdf(self, key):
-        row = self.db.execute(
-            "SELECT pdf FROM cv_documents WHERE owner=%s AND id=%s", (self.tag, key)
+    def rename(self, key, title):
+        """Only change private metadata. Keep any parked edit in sync under the owner lock."""
+        data, _ = self.card(key)
+        if title:
+            data["_title"] = title
+        else:
+            data.pop("_title", None)
+        updated = self.db.execute(
+            """UPDATE cv_documents SET answers=%s, updated_at=now() WHERE owner=%s AND id=%s
+               RETURNING updated_at AT TIME ZONE 'Europe/Moscow'""",
+            (self.seal(f"{key}:data", data), self.tag, key),
         ).fetchone()
-        if not row:
-            raise ValueError("Резюме не найдено.")
-        return self.read(f"{key}:pdf", row[0])
+        for draft_id, draft, _ in self.drafts():
+            if draft.get("original") != key:
+                continue
+            if title:
+                draft["data"]["_title"] = title
+            else:
+                draft["data"].pop("_title", None)
+            self.db.execute(
+                "UPDATE cv_drafts SET state=%s WHERE owner=%s AND id=%s",
+                (self.seal(f"draft:{draft_id}", draft), self.tag, draft_id),
+            )
+        return data, updated[0].strftime("%d.%m.%Y")
 
     def get(self, key):
         row = self.db.execute(
@@ -158,13 +176,17 @@ class Store:
             self.read(f"{key}:photo", row[1]) if row[1] else None,
         )
 
-    def files(self, key):
-        row = self.db.execute(
-            "SELECT pdf,docx FROM cv_documents WHERE owner=%s AND id=%s", (self.tag, key)
-        ).fetchone()
+    def files(self, key, kind):
+        # Never fetch or decrypt the second blob for a single-file download.
+        query, fields = {
+            "pdf": ("SELECT pdf FROM cv_documents WHERE owner=%s AND id=%s", ("pdf",)),
+            "docx": ("SELECT docx FROM cv_documents WHERE owner=%s AND id=%s", ("docx",)),
+            "both": ("SELECT pdf,docx FROM cv_documents WHERE owner=%s AND id=%s", ("pdf", "docx")),
+        }[kind]
+        row = self.db.execute(query, (self.tag, key)).fetchone()
         if not row:
             raise ValueError("Резюме не найдено.")
-        return self.read(f"{key}:pdf", row[0]), self.read(f"{key}:docx", row[1])
+        return {ext: self.read(f"{key}:{ext}", raw) for ext, raw in zip(fields, row, strict=True)}
 
     def publish(self, replace, answers, photo, pdf, docx):
         key = replace or str(uuid4())
