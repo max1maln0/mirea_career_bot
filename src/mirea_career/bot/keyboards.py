@@ -24,13 +24,13 @@ def main_keyboard(
         career_links(),
     ]
     if resume:
-        rows.append([InlineKeyboardButton(text="📝 Создать резюме", callback_data="cv:open")])
+        rows.insert(0, [InlineKeyboardButton(text="📄 Конструктор резюме", callback_data="cv:open")])
     if mini_app_url:
         rows.insert(
             0,
             [
                 InlineKeyboardButton(
-                    text="💼 Кабинет сотрудника" if staff else "🎓 Открыть кабинет",
+                    text="💼 Кабинет сотрудника" if staff else "🎓 Открыть личный кабинет",
                     web_app=WebAppInfo(url=urljoin(mini_app_url, "/staff") if staff else mini_app_url),
                 ),
             ],

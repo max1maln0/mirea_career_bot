@@ -13,7 +13,7 @@ def is_latest(message: Message) -> bool:
     return _latest.get((message.bot.id, message.chat.id)) == message.message_id
 
 
-async def replace_controls(message, sent=None, *, callback=False, stale=False, gallery=False):
+async def replace_controls(message, sent=None, *, callback=False, stale=False, gallery=False, replace_menu=False):
     chat_id = message.chat.id
     bot = message.bot
     key = bot.id, chat_id
@@ -30,7 +30,7 @@ async def replace_controls(message, sent=None, *, callback=False, stale=False, g
                 _latest.popitem(last=False)
     if not previous or previous == _latest.get(key):
         return
-    if gallery and callback and message.photo:
+    if callback and ((gallery and message.photo) or (replace_menu and message.has_protected_content)):
         try:
             await message.delete()
             return

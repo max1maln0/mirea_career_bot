@@ -19,6 +19,7 @@ from aiogram.types import (
     KeyboardButton,
     LinkPreviewOptions,
     Message,
+    MessageEntity,
     ReplyKeyboardMarkup,
     ReplyKeyboardRemove,
     WebAppInfo,
@@ -75,7 +76,7 @@ def button_style(action, label):
         return "danger"
     if action in ("generate", "done", "keep", "continue", "files") or label.startswith("✅"):
         return "success"
-    if action in ("new", "review", "share", "entry", "edit", "section") or label == "➡️ Дальше":
+    if action in ("new", "review", "share", "entry") or label == "➡️ Дальше":
         return "primary"
     return None
 
@@ -88,7 +89,8 @@ def keyboard(ui, settings, staff):
         for label, action in row:
             buttons.append(
                 InlineKeyboardButton(
-                    text=label, callback_data=f"cv:{ui.token}:{index}", style=button_style(action[0], label)
+                    text=label, callback_data=f"cv:{ui.token}:{index}",
+                    style=None if ui.mode == "menu" and len(row) > 1 else button_style(action[0], label),
                 )
             )
             index += 1
@@ -125,10 +127,14 @@ async def deliver(message, ui, settings):
     markup = keyboard(ui, settings, message.chat.id in settings.staff_ids)
     if ui.preview:
         return await deliver_preview(message, ui, markup)
+    entities = None
+    if ui.mode in ("menu", "ready", "consent", "question"):
+        title = ui.text.partition("\n")[0]
+        entities = [MessageEntity(type="bold", offset=0, length=len(title.encode("utf-16-le")) // 2)]
     if ui.refresh and message.has_protected_content and message.from_user and message.from_user.is_bot:
         try:
             return await message.edit_text(
-                ui.text, reply_markup=markup, link_preview_options=LinkPreviewOptions(is_disabled=True)
+                ui.text, entities=entities, reply_markup=markup, link_preview_options=LinkPreviewOptions(is_disabled=True)
             )
         except TelegramBadRequest:
             logging.getLogger(__name__).debug("Keyboard could not be updated in place")
@@ -149,7 +155,7 @@ async def deliver(message, ui, settings):
         except TelegramAPIError as exc:
             logging.getLogger(__name__).warning("Resume delivery failed (%s)", type(exc).__name__)
             return await message.answer(
-                "Файлы сохранены. Повтори отправку через «Мои резюме» → «Получить PDF и DOCX».",
+                "Файлы сохранены. Повтори отправку через «Мои резюме» → «Скачать PDF и Word».",
                 reply_markup=markup,
                 protect_content=True,
             )
@@ -158,6 +164,7 @@ async def deliver(message, ui, settings):
     for index, part in enumerate(parts):
         request = message.answer(
             part,
+            entities=entities if index == 0 else None,
             protect_content=True,
             reply_markup=markup if index == len(parts) - 1 else None,
             link_preview_options=LinkPreviewOptions(is_disabled=True),
@@ -262,7 +269,7 @@ async def dispatch(message, builder, settings, event, payload=None, username=Non
                 ui = await process(message, builder, event, payload, username)
             if not ui:
                 return
-            if gallery_tap and ui.mode == "stale" and is_latest(message):
+            if event == "callback" and ui.mode == "stale" and is_latest(message):
                 # A second tap can arrive after this same card has already changed.
                 return
             if ui.remove_keyboard:
@@ -282,6 +289,7 @@ async def dispatch(message, builder, settings, event, payload=None, username=Non
             await replace_controls(
                 message, sent if ui.rows else None, callback=event == "callback",
                 stale=ui.mode == "stale", gallery=ui.close_preview or (ui.refresh and ui.preview is not None),
+                replace_menu=ui.replace_menu,
             )
     except Exception as exc:  # noqa: BLE001 - scrub Telegram errors at the handler boundary
         logging.getLogger(__name__).error("Resume request failed (%s)", type(exc).__name__)

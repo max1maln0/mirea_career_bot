@@ -65,7 +65,7 @@ class Store:
         if draft := state.pop("draft", None):
             key = draft.setdefault("id", str(uuid4()))
             image = for_storage(self.photo())
-            if not draft["data"] and not image:
+            if not (draft["data"].keys() - {"_template"}) and not image:
                 return
             self.db.execute(
                 "INSERT INTO cv_drafts(owner,id,state,photo) VALUES (%s,%s,%s,%s)",
@@ -78,9 +78,22 @@ class Store:
             )
             self.set_photo(None)
 
+    def overview(self):
+        """Only open the latest draft. The home screen needs no document contents."""
+        row = self.db.execute(
+            """SELECT id, state, count(*) OVER () FROM cv_drafts
+               WHERE owner=%s ORDER BY updated_at DESC, id LIMIT 1""", (self.tag,)
+        ).fetchone()
+        if not row:
+            return self.count(), 0, None
+        key, blob, count = row
+        draft = json.loads(self.read(f"draft:{key}", blob))
+        return self.count(), count, (str(key), draft)
+
     def drafts(self):
         rows = self.db.execute(
-            "SELECT id,state,updated_at FROM cv_drafts WHERE owner=%s ORDER BY updated_at DESC",
+            """SELECT id,state,updated_at AT TIME ZONE 'Europe/Moscow'
+               FROM cv_drafts WHERE owner=%s ORDER BY updated_at DESC, id""",
             (self.tag,),
         )
         return [
@@ -93,7 +106,7 @@ class Store:
             "DELETE FROM cv_drafts WHERE owner=%s AND id=%s RETURNING state,photo", (self.tag, key)
         ).fetchone()
         if not row:
-            raise ValueError("Черновик уже изменился. Открой «Мои резюме» заново.")
+            raise ValueError("Черновик уже изменился. Открой «Черновики» заново.")
         if not discard:
             self.set_photo(self.read(f"draft:{key}:photo", row[1]) if row[1] else None)
             return json.loads(self.read(f"draft:{key}", row[0]))
@@ -102,10 +115,13 @@ class Store:
         query = "SELECT count(*) FROM cv_documents WHERE owner=%s"
         return self.db.execute(query, (self.tag,)).fetchone()[0]
 
+    def draft_count(self):
+        return self.db.execute("SELECT count(*) FROM cv_drafts WHERE owner=%s", (self.tag,)).fetchone()[0]
+
     def library(self):
         rows = self.db.execute(
-            """SELECT id, answers, updated_at FROM cv_documents
-            WHERE owner=%s ORDER BY updated_at DESC""",
+            """SELECT id, answers, updated_at AT TIME ZONE 'Europe/Moscow' FROM cv_documents
+            WHERE owner=%s ORDER BY updated_at DESC, id""",
             (self.tag,),
         )
         result = []
@@ -113,6 +129,23 @@ class Store:
             data = json.loads(self.read(f"{key}:data", blob))
             result.append((str(key), data["role"], TEMPLATES[template_id(data)].name, date.strftime("%d.%m.%Y")))
         return result
+
+    def card(self, key):
+        row = self.db.execute(
+            """SELECT answers, updated_at AT TIME ZONE 'Europe/Moscow'
+               FROM cv_documents WHERE owner=%s AND id=%s""", (self.tag, key)
+        ).fetchone()
+        if not row:
+            raise ValueError("Резюме не найдено.")
+        return json.loads(self.read(f"{key}:data", row[0])), row[1].strftime("%d.%m.%Y")
+
+    def saved_pdf(self, key):
+        row = self.db.execute(
+            "SELECT pdf FROM cv_documents WHERE owner=%s AND id=%s", (self.tag, key)
+        ).fetchone()
+        if not row:
+            raise ValueError("Резюме не найдено.")
+        return self.read(f"{key}:pdf", row[0])
 
     def get(self, key):
         row = self.db.execute(

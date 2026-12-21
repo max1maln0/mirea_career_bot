@@ -37,12 +37,17 @@ def gallery(key, selected, *, saved, personal=None, notice=""):
         caption += "\n\n" + notice
     ui = Screen(f"{title}\n{caption}", preview=image, sample_key=None if personal else key)
     before, after = keys[index - 1], keys[(index + 1) % len(keys)]
+    browse = "samples" if selected is None else "browse"
     ui.rows.append(
         [
-            ("‹ " + TEMPLATES[before].name, ("browse", before)),
-            (TEMPLATES[after].name + " ›", ("browse", after)),
+            ("‹ " + TEMPLATES[before].name, (browse, before)),
+            (TEMPLATES[after].name + " ›", (browse, after)),
         ]
     )
+    if selected is None:
+        ui.button("➕ Начать с этим шаблоном", "new", key)
+        ui.button("⬅️ К конструктору", "home")
+        return ui
     if personal:
         ui.button("🖼 К образцу", "browse", key)
     else:
