@@ -90,7 +90,7 @@ def keyboard(ui, settings, staff):
             buttons.append(
                 InlineKeyboardButton(
                     text=label, callback_data=f"cv:{ui.token}:{index}",
-                    style=None if ui.mode == "menu" and len(row) > 1 else button_style(action[0], label),
+                    style=None if ui.mode == "menu" else button_style(action[0], label),
                 )
             )
             index += 1
@@ -98,6 +98,8 @@ def keyboard(ui, settings, staff):
     if ui.mode == "consent":
         rows.insert(0, [InlineKeyboardButton(text="📄 Положение РТУ МИРЭА", url=POLICY["url"])])
     if ui.mode == "ready" and settings.mini_app_url and not staff:
+        # Share the first row between formats when the consultation shortcut is present.
+        rows[:2] = [rows[0] + rows[1]]
         rows.insert(
             -1,
             [

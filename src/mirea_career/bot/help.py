@@ -7,7 +7,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 from mirea_career.consultations.validation import OPTIONS
 
 from .keyboards import SHOW_HELP, SHOW_MAIN, career_links
-from .texts import CONTACTS
+from .texts import CONTACTS, EMAIL
 
 RESUME_TOPICS = {
     "create": (
@@ -89,7 +89,12 @@ def help_screen(topic: str, url: str | None, *, staff: bool, resume: bool) -> tu
         if resume:
             rows.append([button("🗑 Как удалить резюме?", "delete")])
     else:
-        text = "❓ <b>Помощь</b>\n\nВыбери тему, чтобы посмотреть ответ."
+        text = (
+            "❓ <b>Помощь</b>\n\n"
+            "Выбери тему, чтобы открыть инструкцию.\n"
+            "Если останутся вопросы, напиши нам.\n"
+            f"✉️ {EMAIL}"
+        )
         if resume:
             rows.append([button("📄 Резюме", "create"), button("📂 Мои файлы", "files")])
         rows.append([
@@ -98,7 +103,7 @@ def help_screen(topic: str, url: str | None, *, staff: bool, resume: bool) -> tu
         ])
         rows.append([button("🔐 Мои данные", "privacy")])
         if resume:
-            rows[-1].append(button("🗑 Как удалить?", "delete"))
+            rows[-1].append(button("🗑 Удаление", "delete"))
         rows.append([InlineKeyboardButton(text="⬅️ В главное меню", callback_data=SHOW_MAIN)])
         return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
