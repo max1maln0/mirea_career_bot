@@ -17,6 +17,7 @@ from .library import (
     download_screen,
     draft_screen,
     filename,
+    full_section,
     home_screen,
     list_screen,
     manage_screen,
@@ -83,7 +84,17 @@ class Builder:
                 return None  # Ask for consent before downloading a legacy session's first photo.
             return True
 
-    def handle(self, owner, event, payload=None, username=None):
+    def remember_preview(self, owner, token, bot_id, keyboard_id, preview_id):
+        """Only attach Telegram's response to the session that requested it."""
+        tag = self.database.privacy.token("cv", owner)
+        with self.database.edit_record("cv", tag.hex()) as db:
+            store = Store(db, owner, self.database)
+            state = store.load()
+            if token and state.get("token") == token:
+                state["preview_card"] = [bot_id, keyboard_id, preview_id]
+                store.save(state)
+
+    def handle(self, owner, event, payload=None, username=None, *, recover=None):
         if event == "admin" and owner not in self.staff:
             return
         tag = self.database.privacy.token("cv", owner)
@@ -102,6 +113,9 @@ class Builder:
                 db.execute("SELECT pg_advisory_xact_lock(hashtext('cv'), hashtext(%s))", (tag.hex(),))
             store = Store(db, owner, self.database)
             state = store.load()
+            card = state.pop("preview_card", None)
+            if card and recover:
+                recover(card)
             if state and not state.get("schema"):
                 if state.get("draft"):
                     upgrade(state["draft"])
@@ -183,6 +197,8 @@ class Builder:
             )
             if screen.preview is not None:
                 screen.refresh = callback and was_preview
+                if screen.refresh and card and card[1] == card[2]:
+                    state["preview_card"] = card
             else:
                 screen.refresh = (
                     callback and not was_preview and not screen.remove_keyboard
@@ -199,11 +215,15 @@ class Builder:
         draft = state.get("draft")
         state.pop("target", None)
         if action == "samples":
+            # The same session cannot create a draft while paging through the examples.
+            if state.get("view") != "samples" or "gallery_full" not in state:
+                state["gallery_full"] = full_section(store.count(), store.draft_count())
             state["view"] = "samples"
-            return gallery(arg, None, saved=False)
+            return gallery(arg, None, saved=False, full=state["gallery_full"])
         if action == "browse" and state.get("gallery_source"):
-            return gallery(arg, state["gallery_source"], saved=draft is None)
+            return gallery(arg, state["gallery_source"], saved=draft is None, full=state.get("gallery_full"))
         state.pop("gallery_source", None)
+        state.pop("gallery_full", None)
         consent = None
         if action == "consent":
             action, version, *options = arg
@@ -221,8 +241,8 @@ class Builder:
         if action in ("library", "drafts"):
             state["view"] = action
             if action == "drafts":
-                return list_screen(store.drafts(), drafts=True)
-            return list_screen(store.library())
+                return list_screen(store.drafts(), drafts=True, other_count=store.count())
+            return list_screen(store.library(), other_count=store.draft_count())
         if action in ("draft", "discard", "discard_confirm"):
             state["view"] = "draft"
             if action == "discard_confirm":
@@ -279,6 +299,9 @@ class Builder:
                 data = draft["data"]
             state["view"] = "templates"
             state["gallery_source"] = template_id(data)
+            full = full_section(store.count(), store.draft_count()) if saved else None
+            if full:
+                state["gallery_full"] = full
             page = 0
             if action == "template_page":
                 key, page = arg
@@ -288,12 +311,12 @@ class Builder:
                 limiter = self.previews if action == "preview" else self.page_turns
                 wait = limiter.retry_after(store.owner)
                 if wait:
-                    return gallery(key, template_id(data), saved=saved, notice=f"Повтори предпросмотр через {wait} сек.")
-                return personal_preview(key, data, photo if saved else store.photo(), store.settings()[0], saved, page)
+                    return gallery(key, template_id(data), saved=saved, full=full, notice=f"Повтори предпросмотр через {wait} сек.")
+                return personal_preview(key, data, photo if saved else store.photo(), store.settings()[0], saved, page, full)
             if action != "choose":
-                return gallery(key, template_id(data), saved=saved)
+                return gallery(key, template_id(data), saved=saved, full=full)
             state.pop("gallery_source", None)
-            if store.count() >= LIMIT or store.draft_count() >= LIMIT:
+            if full:
                 state["view"] = "saved"
                 ui = Screen("Для копии нужно место и в готовых резюме, и в черновиках. Лимит — пять каждого вида.")
                 ui.button("📂 Мои резюме", "library")
@@ -427,7 +450,7 @@ class Builder:
 
         data, updated = store.card(key)
         if action == "manage":
-            return manage_screen(key, data)
+            return manage_screen(key, data, full_section(store.count(), store.draft_count()))
         if action == "files":
             return download_screen(key, data)
         if action == "download":

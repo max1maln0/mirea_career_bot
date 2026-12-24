@@ -79,6 +79,13 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
         {item.proposal && <p className="text-attention">Ждём ответа студента · {intervalLabel(item.proposal)} · {formatLabels[item.proposal.format]}</p>}
         {item.needsNewDates && <p className="text-sm text-attention"><strong>Ожидаем новые даты.</strong> Выбранное время закрыто. Можно предложить свой вариант.</p>}
       </section>
+      {item.meeting && !activeMeeting && !item.outcome && (item.rescheduleOptions || item.proposal) && (
+        <details className={panel}>
+          <summary className="cursor-pointer font-semibold text-brand">Указать итог прошедшей встречи</summary>
+          <p className="text-sm text-muted">Если встреча прошла в прежнее время, сохраните итог. Запрос на перенос закроется. Чтобы согласовать новую дату, оставьте итог пустым.</p>
+          <ResultForm item={item} close={close} />
+        </details>
+      )}
       {isPastMeeting(item) ? <ResultForm item={item} close={close} /> : archive && item.status !== "cancelled" ? <section className={panel}><h2 className="font-semibold">Предложенное время</h2>{options.map((slot) => <p key={slot.date + slot.from}>{intervalLabel(slot)}</p>)}</section> : item.status === "cancelled" ? (
         <section className={panel}>
           <h2 className="font-semibold">{item.cancellationReason ? "Причина отмены" : "Заявка отменена"}</h2>

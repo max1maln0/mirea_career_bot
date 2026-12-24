@@ -60,11 +60,29 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
   const [showOffice, setShowOffice] = useState(false);
   const [customTopic, setCustomTopic] = useState(false);
   const { createRequest, busy, profile, consultations, closures } = useStudentConsultations();
-  const [prefill] = useState(() => ({
+  const [personalEdited, setPersonalEdited] = useState(false);
+  const [prefill, setPrefill] = useState(() => ({
+    profile: profile.data,
+    revision: 0,
     data: profile.data ?? consultations[0],
     source: profile.data ? "профиля" : consultations[0] ? "последней заявки" : "",
   }));
   const [review, setReview] = useState<NewConsultation>();
+
+  // The form stays mounted behind other tabs. Ignore notification-only changes.
+  const profileChanged = !!profile.data && (Object.keys(profile.data) as (keyof StudentData)[])
+    .some(field => profile.data?.[field] !== prefill.profile?.[field]);
+  const confirmProfile = profileChanged && (personalEdited || !!review);
+
+  function applyProfileData() {
+    if (!profile.data) return;
+    setPrefill({ profile: profile.data, data: profile.data, source: "профиля", revision: prefill.revision + 1 });
+    setPersonalEdited(false);
+    setReview(undefined);
+    setErrors(old => ({ topic: old.topic, format: old.format, comment: old.comment, intervals: old.intervals, resume: old.resume }));
+  }
+
+  if (profileChanged && !confirmProfile) applyProfileData();
 
   function field(name: keyof NewConsultation) {
     return {
@@ -97,7 +115,7 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    if (busy || readingResume || form.querySelector("dialog[open]")) return;
+    if (busy || confirmProfile || readingResume || form.querySelector("dialog[open]")) return;
     const data = review ?? readRequest(form, intervals);
     const next = validateRequest(data, closures);
     if (errors.resume) next.resume = errors.resume;
@@ -149,7 +167,16 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
         </p>}
       </header>
 
-      <form method="post" noValidate onSubmit={submit} className="space-y-5"
+      {confirmProfile && (
+        <aside role="alert" className="space-y-3 rounded-2xl bg-brand-soft p-4 text-sm">
+          <p>Личные данные в профиле изменились. Обновить их в заявке? Тема, даты и резюме сохранятся.</p>
+          <div className="flex flex-wrap gap-3 font-semibold text-brand-deep">
+            <button type="button" className="min-h-11" onClick={applyProfileData}>Обновить из профиля</button>
+            <button type="button" className="min-h-11" onClick={() => setPrefill({ ...prefill, profile: profile.data, source: "" })}>Оставить как есть</button>
+          </div>
+        </aside>
+      )}
+      <form hidden={confirmProfile} method="post" noValidate onSubmit={submit} className="space-y-5"
         onBlur={(e) => !e.relatedTarget && updateField(e.currentTarget, e.target.getAttribute("name") ?? "", true)}
         onChange={(e) => updateField(e.currentTarget, e.target.getAttribute("name") ?? "")}>
         <fieldset hidden={!!review} disabled={!!review} className="min-w-0 space-y-5">
@@ -194,12 +221,17 @@ export function RequestForm({ onSubmitted }: { onSubmitted: () => void }) {
             </Section>
           </div>
 
-          <StudentFields defaults={prefill.data} source={prefill.source} errors={errors}
-            clearDirectionError={() => setErrors(old => ({ ...old, direction: undefined }))}/>
+          <div onChange={() => setPersonalEdited(true)}>
+            <StudentFields key={prefill.revision} defaults={prefill.data} source={prefill.source} errors={errors}
+              clearDirectionError={() => {
+                setPersonalEdited(true);
+                setErrors(old => ({ ...old, direction: undefined }));
+              }}/>
+          </div>
 
           <div className="space-y-1 text-sm leading-relaxed">
             <div className="flex items-start gap-3 px-1 py-2">
-              <input type="checkbox" {...field("consent")} required aria-labelledby="consent-label"
+              <input key={prefill.revision} type="checkbox" {...field("consent")} required aria-labelledby="consent-label"
                 className="mt-0.5 size-5 shrink-0 cursor-pointer accent-brand" />
               <span id="consent-label">
                 <label htmlFor="consent" className="cursor-pointer">Даю согласие на </label>

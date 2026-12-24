@@ -1,7 +1,6 @@
 """Short Telegram menus for the constructor, drafts and finished documents."""
 
 import re
-from textwrap import fill
 
 from .questions import SECTIONS
 from .survey import Screen
@@ -43,8 +42,8 @@ def short_title(title, limit):
 
 
 def menu_line(value):
-    """Keep long custom labels from stretching the Telegram menu on desktop."""
-    return fill(value, width=38, break_long_words=False, break_on_hyphens=False)
+    """Keep labels within their paragraph and let Telegram wrap them to fit."""
+    return " ".join(value.split())
 
 
 def home_screen(documents, drafts, latest):
@@ -52,12 +51,12 @@ def home_screen(documents, drafts, latest):
     if latest:
         key, entry = latest
         role = title_of(entry["data"])
-        title = short_title(role, 32) if role else "Последний черновик"
-        body = f"{title}\n{draft_stage(entry)}"
+        title = f"Черновик «{menu_line(role)}»" if role else "Последний черновик"
+        body = f"{title} · {draft_stage(entry)}"
     elif documents:
-        body = "Открой готовое резюме, чтобы изменить\nего или скачать в PDF и Word."
+        body = "Открой готовое резюме, чтобы изменить его или скачать в PDF и Word."
     else:
-        body = "Ответы сохраняются автоматически.\nРезюме можно скачать в PDF и Word."
+        body = "Ответы сохраняются автоматически. Резюме можно скачать в PDF и Word."
     counts = f"Резюме — {documents} из {LIMIT}  ·  Черновики — {drafts} из {LIMIT}"
     ui = Screen(f"📄 Конструктор резюме\n\n{body}\n{counts}", mode="menu")
     if not can_create:
@@ -82,13 +81,27 @@ def home_screen(documents, drafts, latest):
     return ui
 
 
-def list_screen(entries, *, drafts=False):
+def full_section(documents, drafts):
+    if drafts >= LIMIT:
+        return "drafts"
+    if documents >= LIMIT:
+        return "library"
+
+
+def capacity_button(ui, section):
+    if section == "drafts":
+        ui.button(f"📝 Черновики · {LIMIT} из {LIMIT}", "drafts")
+    else:
+        ui.button(f"📂 Мои резюме · {LIMIT} из {LIMIT}", "library")
+
+
+def list_screen(entries, *, drafts=False, other_count=0):
     title = "📝 Черновики" if drafts else "📂 Мои резюме"
     ui = Screen(f"{title} · {len(entries)} из {LIMIT}", mode="menu")
     if entries:
         ui.text += (
-            "\n\nВыбери черновик, чтобы продолжить\nзаполнение с сохранённого шага."
-            if drafts else "\n\nОткрой резюме, чтобы посмотреть его,\nвнести изменения или скачать файл."
+            "\n\nВыбери черновик, чтобы продолжить заполнение с сохранённого шага."
+            if drafts else "\n\nОткрой резюме, чтобы посмотреть его, внести изменения или скачать файл."
         )
     if drafts:
         for key, entry, date in entries:
@@ -99,11 +112,14 @@ def list_screen(entries, *, drafts=False):
             ui.button(f"📄 {short_title(role, 18)} · {name} · {date[:5]}", "show", key)
     if not entries:
         ui.text += (
-            "\n\nЗдесь появятся начатые анкеты.\nОтветы сохраняются автоматически."
-            if drafts else "\n\nЗдесь появятся готовые резюме.\nИх можно будет скачать в PDF и Word."
+            "\n\nЗдесь появятся начатые анкеты. Ответы сохраняются автоматически."
+            if drafts else "\n\nЗдесь появятся готовые резюме. Их можно будет скачать в PDF и Word."
         )
     if len(entries) < LIMIT:
-        ui.button("➕ Создать резюме", "new")
+        if other_count < LIMIT:
+            ui.button("➕ Создать резюме", "new")
+        else:
+            capacity_button(ui, "library" if drafts else "drafts")
     ui.button("⬅️ К конструктору", "home")
     return ui
 
@@ -112,8 +128,8 @@ def draft_screen(key, entry, date):
     data = entry["data"]
     title = title_of(data) or "Черновик резюме"
     ui = Screen(
-        f"📝 {menu_line(title)}\n\n{draft_stage(entry)}\n🎨 Шаблон «{TEMPLATES[template_id(data)].name}»"
-        f"\nСохранено {date} мск",
+        f"📝 {menu_line(title)}\n\n{draft_stage(entry)}\n"
+        f"🎨 Шаблон «{TEMPLATES[template_id(data)].name}» · Сохранено {date} мск",
         mode="menu",
     )
     ui.button("▶️ Продолжить заполнение", "continue", key)
@@ -127,7 +143,7 @@ def saved_screen(data, updated):
     ui = Screen(
         f"📄 {menu_line(title_of(data))}\n\n{role}{menu_line(data['name'])}\n"
         f"Шаблон «{TEMPLATES[template_id(data)].name}» · Обновлено {updated}\n"
-        "Можно скачать в PDF и Word.",
+        "Можно скачать резюме в PDF, Word или сразу в обоих форматах.",
         mode="menu",
     )
     ui.button("📥 Скачать резюме", "files")
@@ -137,14 +153,18 @@ def saved_screen(data, updated):
     return ui
 
 
-def manage_screen(key, data):
+def manage_screen(key, data, full=None):
     ui = Screen(
         f"⚙️ Управление резюме\n\n{menu_line(title_of(data))}\n"
-        "Создай копию, чтобы изменить резюме\nи сохранить исходную версию.",
+        + ("Для копии нужно свободное место в резюме и черновиках." if full else
+           "Создай копию, чтобы изменить резюме и сохранить исходную версию."),
         mode="menu",
     )
     ui.button("🏷 Переименовать", "rename")
-    ui.button("📑 Создать копию", "duplicate")
+    if full:
+        capacity_button(ui, full)
+    else:
+        ui.button("📑 Создать копию", "duplicate")
     ui.options([("🗑 Удалить", ("delete",)), ("📋 Анкета", ("details",))])
     ui.button("⬅️ К резюме", "show", key)
     return ui
@@ -169,12 +189,12 @@ def confirm_removal(title, *, draft_key=None):
 
 def rename_screen(data, *, invalid=False):
     prompt = (
-        f"Введи одну строку до {TITLE_LIMIT} символов.\nДобавь хотя бы одну букву или цифру."
-        if invalid else f"Пришли новое название до {TITLE_LIMIT} символов.\nНапример, «Стажировка в Яндексе»."
+        f"Введи одну строку до {TITLE_LIMIT} символов. Добавь хотя бы одну букву или цифру."
+        if invalid else f"Пришли новое название до {TITLE_LIMIT} символов. Например, «Стажировка в Яндексе»."
     )
     ui = Screen(
         f"🏷 Переименовать резюме\n\nСейчас — «{title_of(data)}»\n{prompt}\n\n"
-        "Название видно только тебе в боте.\nВ файлах останется название должности.", mode="menu",
+        "Название видно только тебе в боте. В файлах останется название должности.", mode="menu",
     )
     if data.get("_title"):
         ui.button("↩️ Вернуть название по должности", "reset_title")
@@ -186,7 +206,7 @@ def download_screen(key, data, *, created=False):
     heading = "✅ Резюме готово" if created else "📥 Скачать резюме"
     ui = Screen(
         f"{heading}\n\n{menu_line(title_of(data) + ' · ' + TEMPLATES[template_id(data)].name)}\n"
-        "PDF удобно отправлять работодателю.\nВ Word можно отредактировать резюме.",
+        "PDF удобно отправлять работодателю. В Word можно отредактировать резюме.",
         mode="ready" if created else "menu",
     )
     ui.button("📕 Скачать PDF", "download", "pdf")

@@ -29,7 +29,13 @@ from mirea_career.bot.private import acknowledge, own_button, own_chat
 from mirea_career.config import Settings
 from mirea_career.limits import RequestLimit
 
-from .controls import is_latest, replace_controls
+from .controls import (
+    delete_bot_message,
+    handle_with_controls,
+    is_latest,
+    remember_preview,
+    replace_controls,
+)
 from .photos import MAX_BYTES, as_png, portrait
 from .service import POLICY, Builder
 from .survey import Screen
@@ -112,6 +118,18 @@ def keyboard(ui, settings, staff):
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 
+async def send_portrait(message: Message, ui: Screen) -> int | None:
+    if not ui.photo:
+        return None
+    try:
+        png = await asyncio.to_thread(as_png, ui.photo)
+        portrait = await message.answer_photo(BufferedInputFile(png, filename="photo.png"), protect_content=True)
+        return portrait.message_id
+    except (TelegramAPIError, OSError, ValueError):
+        ui.text = "Предпросмотр фото недоступен. Ты можешь заменить его в личных данных.\n\n" + ui.text
+        return None
+
+
 async def deliver(message, ui, settings):
     if ui.mode == "share":
         await message.answer(
@@ -140,12 +158,6 @@ async def deliver(message, ui, settings):
             )
         except TelegramBadRequest:
             logging.getLogger(__name__).debug("Keyboard could not be updated in place")
-    if ui.photo:
-        try:
-            png = await asyncio.to_thread(as_png, ui.photo)
-            await message.answer_photo(BufferedInputFile(png, filename="photo.png"), protect_content=True)
-        except (TelegramAPIError, OSError, ValueError):
-            ui.text = "Предпросмотр фото недоступен. Ты можешь заменить его в личных данных.\n\n" + ui.text
     if ui.files:
         documents = [
             BufferedInputFile(raw, filename=f"{ui.filename}.{ext}") for ext, raw in ui.files.items()
@@ -224,7 +236,7 @@ async def process(message, builder, event, payload, username):
             return
         if allowed is None:
             # An old active survey needs consent before accepting another answer.
-            return await asyncio.to_thread(builder.handle, owner, "invalid", "Отправь фото ещё раз.")
+            return await handle_with_controls(message, builder, "invalid", "Отправь фото ещё раз.")
         picture = message.photo[-1] if message.photo else message.document
         try:
             if (
@@ -247,7 +259,7 @@ async def process(message, builder, event, payload, username):
                 "invalid",
                 "Пришли JPG, PNG или WebP до 5 МБ и 12 Мп, не меньше 80 × 80.",
             )
-    return await asyncio.to_thread(builder.handle, owner, event, payload, username)
+    return await handle_with_controls(message, builder, event, payload, username)
 
 
 async def dispatch(message, builder, settings, event, payload=None, username=None, *, from_menu=False):
@@ -288,7 +300,16 @@ async def dispatch(message, builder, settings, event, payload=None, username=Non
             if from_menu:
                 # Only a tap on the inline menu can edit a greeting, never a user's /resume.
                 ui.refresh = True
-            sent = await deliver(message, ui, settings)
+            portrait_id = await send_portrait(message, ui)
+            sent = None
+            try:
+                sent = await deliver(message, ui, settings)
+                if portrait_id or ui.preview:
+                    await remember_preview(message, sent, builder, ui.token, portrait_id)
+            finally:
+                # Don't leave a separate portrait if the following text card failed.
+                if portrait_id and sent is None:
+                    await delete_bot_message(message, portrait_id)
         finally:
             active.pop(owner, None)
         # A new tap can be handled as soon as the new keyboard is visible.
@@ -296,7 +317,7 @@ async def dispatch(message, builder, settings, event, payload=None, username=Non
             await replace_controls(
                 message, sent if ui.rows else None, callback=event == "callback" or from_menu,
                 stale=ui.mode == "stale", gallery=ui.close_preview or (ui.refresh and ui.preview is not None),
-                replace_menu=ui.replace_menu or from_menu,
+                replace_menu=ui.replace_menu or from_menu, portrait_id=portrait_id,
             )
     except Exception as exc:  # noqa: BLE001 - scrub Telegram errors at the handler boundary
         logging.getLogger(__name__).error("Resume request failed (%s)", type(exc).__name__)
