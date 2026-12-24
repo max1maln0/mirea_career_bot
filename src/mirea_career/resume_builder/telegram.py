@@ -25,7 +25,7 @@ from aiogram.types import (
     WebAppInfo,
 )
 
-from mirea_career.bot.handlers.start import start
+from mirea_career.bot.handlers.start import main_menu
 from mirea_career.config import Settings
 from mirea_career.limits import RequestLimit
 
@@ -248,7 +248,7 @@ async def process(message, builder, event, payload, username):
     return await asyncio.to_thread(builder.handle, owner, event, payload, username)
 
 
-async def dispatch(message, builder, settings, event, payload=None, username=None):
+async def dispatch(message, builder, settings, event, payload=None, username=None, *, from_menu=False):
     if not builder:
         if event in ("open", "callback"):
             await message.answer("Конструктор пока не настроен.")
@@ -257,7 +257,7 @@ async def dispatch(message, builder, settings, event, payload=None, username=Non
     gallery_tap = event == "callback" and bool(message.photo)
     try:
         if owner in active:
-            if gallery_tap:
+            if gallery_tap or from_menu:
                 # Extra chat messages would move the arrows under the user's finger.
                 return
             if not active[owner]:
@@ -279,18 +279,22 @@ async def dispatch(message, builder, settings, event, payload=None, username=Non
                     reply_markup=ReplyKeyboardRemove(), protect_content=True,
                 )
             if ui.mode == "exit":
-                await replace_controls(message, callback=True)
-                await start(message, settings, builder)
+                # The builder already saved the draft and closed the session.
+                sent = await main_menu(message, settings, resume=True, edit=not ui.remove_keyboard)
+                await replace_controls(message, sent, callback=True, replace_menu=True)
                 return
+            if from_menu:
+                # Only a tap on the inline menu can edit a greeting, never a user's /resume.
+                ui.refresh = True
             sent = await deliver(message, ui, settings)
         finally:
             active.pop(owner, None)
         # A new tap can be handled as soon as the new keyboard is visible.
         if ui.token or ui.mode == "stale":
             await replace_controls(
-                message, sent if ui.rows else None, callback=event == "callback",
+                message, sent if ui.rows else None, callback=event == "callback" or from_menu,
                 stale=ui.mode == "stale", gallery=ui.close_preview or (ui.refresh and ui.preview is not None),
-                replace_menu=ui.replace_menu,
+                replace_menu=ui.replace_menu or from_menu,
             )
     except Exception as exc:  # noqa: BLE001 - scrub Telegram errors at the handler boundary
         logging.getLogger(__name__).error("Resume request failed (%s)", type(exc).__name__)
@@ -322,7 +326,8 @@ async def resume_callback(callback: CallbackQuery, settings: Settings, builder: 
     # Do not delay the media edit by a full Telegram round trip.
     await asyncio.gather(
         acknowledge(callback),
-        dispatch(callback.message, builder, settings, event, callback.data[3:], callback.from_user.username),
+        dispatch(callback.message, builder, settings, event, callback.data[3:], callback.from_user.username,
+                 from_menu=event == "open"),
     )
 
 

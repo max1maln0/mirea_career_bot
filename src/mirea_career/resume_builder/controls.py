@@ -30,7 +30,13 @@ async def replace_controls(message, sent=None, *, callback=False, stale=False, g
                 _latest.popitem(last=False)
     if not previous or previous == _latest.get(key):
         return
-    if callback and ((gallery and message.photo) or (replace_menu and message.has_protected_content)):
+    # Older greetings were shareable. Only retire our own menu after a successful replacement.
+    old_menu = replace_menu and isinstance(sent, Message) and message.from_user and message.from_user.id == bot.id
+    if old_menu and not message.has_protected_content:
+        old_menu = message.reply_markup and any(
+            button.callback_data == "cv:open" for row in message.reply_markup.inline_keyboard for button in row
+        )
+    if callback and ((gallery and message.photo) or old_menu):
         try:
             await message.delete()
             return
