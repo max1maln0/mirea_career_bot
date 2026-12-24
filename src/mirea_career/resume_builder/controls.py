@@ -1,5 +1,7 @@
 """Best-effort removal of superseded keyboards. The database token remains authoritative."""
 
+import asyncio
+import logging
 from collections import OrderedDict
 from typing import NamedTuple
 
@@ -14,6 +16,38 @@ class _Card(NamedTuple):
 
 # Only bot-sent message IDs, never images, file IDs or résumé data.
 _latest: OrderedDict[tuple[int, int], _Card] = OrderedDict()
+
+
+async def handle_with_controls(message, builder, event, *args):
+    # Recover the bot's own message IDs on the existing session read. A cold
+    # /start must not fetch a second session or lock an empty account.
+    key = message.bot.id, message.chat.id
+    recovered = []
+    result = await asyncio.to_thread(builder.handle, key[1], event, *args, recover=recovered.append)
+    if recovered and key not in _latest:
+        bot_id, keyboard, preview = recovered[0]
+        if bot_id == key[0]:
+            _track(key, _Card(keyboard, preview))
+    return result
+
+
+def _track(key, card):
+    _latest[key] = card
+    if len(_latest) > 4096:
+        _latest.popitem(last=False)
+
+
+async def remember_preview(message, sent, builder, token, portrait_id):
+    if not isinstance(sent, Message) or not token:
+        return
+    preview = sent.message_id if sent.photo else portrait_id
+    key = message.bot.id, message.chat.id
+    if not preview or _latest.get(key) == _Card(sent.message_id, preview):
+        return
+    try:
+        await asyncio.to_thread(builder.remember_preview, key[1], token, key[0], sent.message_id, preview)
+    except Exception as exc:  # noqa: BLE001 - delivery succeeded, keep the in-memory fallback
+        logging.getLogger(__name__).warning("Could not persist preview IDs (%s)", type(exc).__name__)
 
 
 def is_latest(message: Message) -> bool:
@@ -49,9 +83,7 @@ async def replace_controls(
         if isinstance(sent, Message):
             # Gallery cards carry their own buttons. Review portraits precede a text card.
             current = _Card(sent.message_id, sent.message_id if sent.photo else portrait_id)
-            _latest[key] = current
-            if len(_latest) > 4096:
-                _latest.popitem(last=False)
+            _track(key, current)
         if card and card.preview and (not current or card.preview != current.preview):
             retired_preview = card.preview
             if retired_preview != previous:

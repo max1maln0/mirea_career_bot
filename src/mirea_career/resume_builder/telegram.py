@@ -29,7 +29,13 @@ from mirea_career.bot.private import acknowledge, own_button, own_chat
 from mirea_career.config import Settings
 from mirea_career.limits import RequestLimit
 
-from .controls import delete_bot_message, is_latest, replace_controls
+from .controls import (
+    delete_bot_message,
+    handle_with_controls,
+    is_latest,
+    remember_preview,
+    replace_controls,
+)
 from .photos import MAX_BYTES, as_png, portrait
 from .service import POLICY, Builder
 from .survey import Screen
@@ -230,7 +236,7 @@ async def process(message, builder, event, payload, username):
             return
         if allowed is None:
             # An old active survey needs consent before accepting another answer.
-            return await asyncio.to_thread(builder.handle, owner, "invalid", "Отправь фото ещё раз.")
+            return await handle_with_controls(message, builder, "invalid", "Отправь фото ещё раз.")
         picture = message.photo[-1] if message.photo else message.document
         try:
             if (
@@ -253,7 +259,7 @@ async def process(message, builder, event, payload, username):
                 "invalid",
                 "Пришли JPG, PNG или WebP до 5 МБ и 12 Мп, не меньше 80 × 80.",
             )
-    return await asyncio.to_thread(builder.handle, owner, event, payload, username)
+    return await handle_with_controls(message, builder, event, payload, username)
 
 
 async def dispatch(message, builder, settings, event, payload=None, username=None, *, from_menu=False):
@@ -298,6 +304,8 @@ async def dispatch(message, builder, settings, event, payload=None, username=Non
             sent = None
             try:
                 sent = await deliver(message, ui, settings)
+                if portrait_id or ui.preview:
+                    await remember_preview(message, sent, builder, ui.token, portrait_id)
             finally:
                 # Don't leave a separate portrait if the following text card failed.
                 if portrait_id and sent is None:

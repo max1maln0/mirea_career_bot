@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .documents import preview
 from .layout import DEFAULT_COLOR
+from .library import capacity_button
 from .survey import Screen
 from .templates import TEMPLATES, template_id
 
@@ -17,7 +18,7 @@ def example(key):
     return Path(__file__).with_name("samples").joinpath(key + ".jpg").read_bytes()
 
 
-def gallery(key, selected, *, saved, personal=None, notice="", page_index=0):
+def gallery(key, selected, *, saved, personal=None, notice="", page_index=0, full=None):
     keys = list(TEMPLATES)
     index = keys.index(key)
     theme = TEMPLATES[key]
@@ -45,7 +46,10 @@ def gallery(key, selected, *, saved, personal=None, notice="", page_index=0):
         ]
     )
     if selected is None:
-        ui.button("➕ Начать с этим шаблоном", "new", key)
+        if full:
+            capacity_button(ui, full)
+        else:
+            ui.button("➕ Начать с этим шаблоном", "new", key)
         ui.button("⬅️ К конструктору", "home")
         return ui
     if personal:
@@ -55,13 +59,15 @@ def gallery(key, selected, *, saved, personal=None, notice="", page_index=0):
         ui.button("👁 С моими данными", "preview", key)
     if current:
         ui.button("✅ Уже выбран", "current")
+    elif saved and full:
+        capacity_button(ui, full)
     else:
         ui.button("📄 Создать копию" if saved else "🎨 Выбрать шаблон", "choose", key)
     ui.button("⬅️ К резюме" if saved else "⬅️ К проверке", "leave_gallery")
     return ui
 
 
-def personal_preview(key, data, photo, config, saved, page_index=0):
+def personal_preview(key, data, photo, config, saved, page_index=0, full=None):
     try:
         result = preview(
             {**data, "_template": key}, photo, config.get("color", DEFAULT_COLOR), config.get("headings"),
@@ -70,6 +76,6 @@ def personal_preview(key, data, photo, config, saved, page_index=0):
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, IndexError) as exc:
         logging.getLogger(__name__).error("Resume preview failed (%s)", type(exc).__name__)
         return gallery(
-            key, template_id(data), saved=saved, notice="Не удалось показать твоё резюме. Попробуй ещё раз."
+            key, template_id(data), saved=saved, full=full, notice="Не удалось показать твоё резюме. Попробуй ещё раз."
         )
-    return gallery(key, template_id(data), saved=saved, personal=result, page_index=page_index)
+    return gallery(key, template_id(data), saved=saved, full=full, personal=result, page_index=page_index)

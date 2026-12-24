@@ -81,7 +81,21 @@ def home_screen(documents, drafts, latest):
     return ui
 
 
-def list_screen(entries, *, drafts=False):
+def full_section(documents, drafts):
+    if drafts >= LIMIT:
+        return "drafts"
+    if documents >= LIMIT:
+        return "library"
+
+
+def capacity_button(ui, section):
+    if section == "drafts":
+        ui.button(f"📝 Черновики · {LIMIT} из {LIMIT}", "drafts")
+    else:
+        ui.button(f"📂 Мои резюме · {LIMIT} из {LIMIT}", "library")
+
+
+def list_screen(entries, *, drafts=False, other_count=0):
     title = "📝 Черновики" if drafts else "📂 Мои резюме"
     ui = Screen(f"{title} · {len(entries)} из {LIMIT}", mode="menu")
     if entries:
@@ -102,7 +116,10 @@ def list_screen(entries, *, drafts=False):
             if drafts else "\n\nЗдесь появятся готовые резюме. Их можно будет скачать в PDF и Word."
         )
     if len(entries) < LIMIT:
-        ui.button("➕ Создать резюме", "new")
+        if other_count < LIMIT:
+            ui.button("➕ Создать резюме", "new")
+        else:
+            capacity_button(ui, "library" if drafts else "drafts")
     ui.button("⬅️ К конструктору", "home")
     return ui
 
@@ -136,14 +153,18 @@ def saved_screen(data, updated):
     return ui
 
 
-def manage_screen(key, data):
+def manage_screen(key, data, full=None):
     ui = Screen(
         f"⚙️ Управление резюме\n\n{menu_line(title_of(data))}\n"
-        "Создай копию, чтобы изменить резюме и сохранить исходную версию.",
+        + ("Для копии нужно свободное место в резюме и черновиках." if full else
+           "Создай копию, чтобы изменить резюме и сохранить исходную версию."),
         mode="menu",
     )
     ui.button("🏷 Переименовать", "rename")
-    ui.button("📑 Создать копию", "duplicate")
+    if full:
+        capacity_button(ui, full)
+    else:
+        ui.button("📑 Создать копию", "duplicate")
     ui.options([("🗑 Удалить", ("delete",)), ("📋 Анкета", ("details",))])
     ui.button("⬅️ К резюме", "show", key)
     return ui

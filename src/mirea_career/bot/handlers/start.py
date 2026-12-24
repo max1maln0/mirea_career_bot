@@ -1,5 +1,3 @@
-import asyncio
-
 from aiogram import F, Router
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramBadRequest
@@ -21,7 +19,11 @@ from mirea_career.bot.keyboards import (
 from mirea_career.bot.private import acknowledge, own_button, own_chat
 from mirea_career.bot.texts import ABOUT, greeting
 from mirea_career.config import Settings
-from mirea_career.resume_builder.controls import is_latest, replace_controls
+from mirea_career.resume_builder.controls import (
+    handle_with_controls,
+    is_latest,
+    replace_controls,
+)
 
 router = Router(name="start")
 router.message.filter(own_chat)
@@ -31,7 +33,7 @@ router.callback_query.filter(own_button)
 async def pause_resume(message: Message, builder) -> None:
     if not builder:
         return
-    if await asyncio.to_thread(builder.handle, message.chat.id, "pause"):
+    if await handle_with_controls(message, builder, "pause"):
         await message.answer("Черновик сохранён.", reply_markup=ReplyKeyboardRemove())
     if not is_latest(message):
         await replace_controls(message)
