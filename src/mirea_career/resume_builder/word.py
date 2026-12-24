@@ -11,7 +11,7 @@ from docx.oxml.ns import qn
 from docx.shared import Mm, Pt, RGBColor
 from reportlab.lib.pagesizes import A4
 
-from .layout import banner_height, fit, icon_png, icon_size, rows
+from .layout import banner_height, fit, icon_png, icon_size, keep_with_next, rows
 from .templates import DEFAULT
 
 
@@ -114,7 +114,8 @@ def word_column(cell, lines, zone, design, width, compact=False):
             gap -= 2
         fmt.space_before, fmt.space_after = Pt(gap), Pt(0)
         fmt.line_spacing = 1.0 if line.style == "name" else 1.06 if compact else 1.12
-        fmt.keep_with_next = line.style in ("name", "section", "title")
+        fmt.keep_with_next = keep_with_next(lines, index)
+        fmt.keep_together = line.style in ("title", "name", "section", "meta")
         fmt.widow_control = True
         run = p.add_run(line.text)
         run.bold = face.endswith("-Bold")
@@ -161,9 +162,11 @@ def word(design):
         cell = table.rows[-1].cells[i]
         cell_style(cell, design.sidebar if i == side else "FFFFFF", 44, margin)
         width = cell.width.pt - margin * 2
-        # Leave space for the last heading and its contents on very dense résumés.
+        # The table's vertical padding and inline portrait also consume page height.
         height = sum(r.leading + r.gap for r in rows(lines, zone, design, width))
-        word_column(cell, lines, zone, design, width, compact=height + banner > A4[1])
+        if zone == "side" and design.photo:
+            height += 25 if design.atlantic else design.portrait + 19
+        word_column(cell, lines, zone, design, width, compact=height + banner + 88 > A4[1])
     tail = doc.add_paragraph()
     tail.paragraph_format.space_before = tail.paragraph_format.space_after = Pt(0)
     tail.paragraph_format.line_spacing = Pt(1)

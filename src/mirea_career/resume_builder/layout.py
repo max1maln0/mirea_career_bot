@@ -168,6 +168,11 @@ def columns(data, headings, template=DEFAULT):
     order = HEADINGS[:4] if template == DEFAULT else ("Контакты", "Навыки", "Языки", "Условия работы")
     left = [line for key in order for line in sections.get(key, [])]
     right = [line for key in HEADINGS[4:] for line in sections.get(key, [])]
+    if not right and "Контакты" in sections and template in (DEFAULT, "atlantic"):
+        # A minimal application may have only a name, role and contact details.
+        # Give the main column real content without inventing sections.
+        right = sections["Контакты"]
+        left = [line for key in order[1:] for line in sections.get(key, [])]
     if template == DEFAULT:
         left = identity + left
     elif template == "north":
@@ -175,7 +180,7 @@ def columns(data, headings, template=DEFAULT):
     return left, right, identity if template == "atlantic" else []
 
 
-def wrap(text, font, size, width):
+def wrap(text, font, size, width, *, name=False):
     for paragraph in text.splitlines():
         rest = paragraph.strip()
         while rest:
@@ -187,6 +192,8 @@ def wrap(text, font, size, width):
                 end += 1
             if end < len(rest):
                 boundary = rest.rfind(" ", 0, end + 1)
+                if name and boundary < 1:
+                    boundary = rest.rfind("-", 0, end) + 1
                 end = boundary if boundary > 0 else max(1, end)
             yield rest[:end]
             rest = rest[end:].lstrip()
@@ -274,10 +281,20 @@ def icon_png(line, design):
 def fit(line, zone, design, width):
     size, font, gap, color = typography(line, zone, design)
     if line.style in ("role", "name"):
-        parts = line.text.split() if line.style == "name" and not design.atlantic else [line.text]
-        longest = max(pdfmetrics.stringWidth(s, font, size) for s in parts)
-        floor = 17 if line.style == "name" else 9.2 if zone == "side" else 12
-        size = max(floor, min(size, size * width / max(1, longest)))
+        longest = pdfmetrics.stringWidth(line.text, font, size)
+        if line.style == "name":
+            floor = 11 if zone == "side" else 15 if design.atlantic else 17
+            # Keep short Atlantic headers on one line. Elsewhere size the name
+            # for the longest word, splitting double surnames at the hyphen.
+            if not design.atlantic:
+                parts = line.text.split()
+                if any(pdfmetrics.stringWidth(s, font, floor) > width - 1 for s in parts):
+                    parts = line.text.replace("-", "- ").split()
+                longest = max(pdfmetrics.stringWidth(s, font, size) for s in parts)
+        else:
+            floor = 9.2 if zone == "side" else 12
+        # Leave space for rounding when measuring individual glyphs during wrapping.
+        size = max(floor, min(size, size * (width - 1) / max(1, longest)))
     return size, font, gap, color
 
 
@@ -295,15 +312,24 @@ class Row:
     keep: bool
 
 
+def keep_with_next(lines, index):
+    following = lines[index + 1].style if index + 1 < len(lines) else None
+    return lines[index].style in ("section", "name") or (
+        lines[index].style in ("title", "meta") and following in ("meta", "text", "bullet", "link")
+    )
+
+
 def rows(lines, zone, design, width):
     for index, line in enumerate(lines):
         size, font, gap, color = fit(line, zone, design, width)
         if zone == "side" and index and lines[index - 1].style == "section":
             gap = 8
         indent = icon_size(line) + 6 if line.icon else 12 if line.style == "bullet" else 0
-        pieces = list(wrap(line.text, font, size, width - indent))
+        pieces = list(wrap(line.text, font, size, width - indent, name=line.style == "name"))
+        bind_next = keep_with_next(lines, index)
         for i, piece in enumerate(pieces):
-            keep = line.style in ("section", "title", "name") or (i == 0 and len(pieces) > 1)
+            # Keep headings with their content and avoid single lines across a page break.
+            keep = bind_next or (len(pieces) > 1 and i in (0, len(pieces) - 2))
             leading = size * (1.13 if line.style == "name" else 1.33)
             if line.icon and not i:
                 leading = max(leading, icon_size(line))
