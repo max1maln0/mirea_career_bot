@@ -128,9 +128,13 @@ def notice(item, channel):
             return None
         body = "🔗 Добавьте ссылку на встречу\n" + when(slot) + "\n\nСтудент пока не получил ссылку."
     elif event == "outcome":
-        if not slot or active or item.get("outcome") or proposal or item.get("rescheduleOptions"):
+        if not slot or active or item.get("outcome"):
             return None
-        body = "📝 Укажите итог консультации\n" + when(slot) + "\n\nОтметьте в заявке, состоялась ли встреча."
+        body = "📝 Укажите итог консультации\n" + when(slot)
+        if proposal or item.get("rescheduleOptions"):
+            body += "\n\nПеренос не согласован. Если встреча состоялась, сохраните итог. Иначе можно согласовать новое время."
+        else:
+            body += "\n\nОтметьте в заявке, состоялась ли встреча."
     elif event == "expired":
         if not offered or proposal or item.get("outcome"):
             return None

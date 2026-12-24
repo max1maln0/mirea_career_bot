@@ -30,6 +30,8 @@ export function ConsultationDetail({ id }: { id: string }) {
   const [mode, setMode] = useState<"view" | "change" | "cancel">(() =>
     item?.needsNewDates && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("edit") === "dates"
       ? "change" : "view");
+  const revision = item && item.version + ":" + item.status;
+  const [openedRevision, setOpenedRevision] = useState(revision);
   const [times, setTimes] = useState<Availability[]>([]);
   const [error, setError] = useState<string>();
   const proposal = item?.status === "needs_reply" ? item.proposal : undefined;
@@ -37,6 +39,14 @@ export function ConsultationDetail({ id }: { id: string }) {
   const ended = meeting && meetingEnded(meeting);
   const link = !ended && meeting?.format === "online" ? meetingLink(meeting.location) : undefined;
   const canChange = item && item.status !== "cancelled" && !isPastMeeting(item);
+
+  // A background refresh must never attach an in-progress action to a newer booking.
+  if (revision !== openedRevision) {
+    setOpenedRevision(revision);
+    setTimes([]);
+    setError(mode === "view" || busy ? undefined : "Заявка обновилась. Проверь изменения перед повторным действием.");
+    setMode("view");
+  }
 
   function startChange() {
     if (!item) return;
@@ -76,6 +86,7 @@ export function ConsultationDetail({ id }: { id: string }) {
             <h1 className="text-[clamp(2rem,9vw,2.75rem)] leading-tight font-bold tracking-[-0.045em]">{item.topic}</h1>
           </header>
 
+          {mode === "view" && error && <p role="alert" className="rounded-xl bg-brand-soft p-3 text-sm text-brand-deep">{error}</p>}
           {item.hasResume && <ResumeDownload id={item.id}/>}
           {proposal && (
             <section className={panel} aria-label="Предложение консультанта">
@@ -155,7 +166,6 @@ export function ConsultationDetail({ id }: { id: string }) {
                 <p className="font-semibold">Варианты из заявки <span className="font-normal text-muted">· МСК</span></p>
                 <TimeOptions times={item.intervals} closures={item.status === "in_review" ? closures : undefined} />
               </div>
-              {mode === "view" && error && <p role="alert" className="text-sm text-red-800">{error}</p>}
               {canChange && !item.needsNewDates && mode === "view" && (
                 <button disabled={busy} type="button" className={secondary} onClick={startChange}>
                   {meeting ? "Запросить перенос" : proposal ? "Предложить другое время" : "Изменить удобное время"}

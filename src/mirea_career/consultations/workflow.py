@@ -40,18 +40,22 @@ def transition(item: dict, change: Change, user: int, staff: bool, others: Itera
     if item["version"] != change.version or item["status"] == "cancelled":
         raise Problem(409, "Заявка изменилась. Проверьте актуальные данные.")
     meeting = item.get("meeting")
-    ended = (item["status"] == "scheduled" and meeting and not item.get("rescheduleOptions")
-             and meeting["date"] + meeting["to"] <= datetime.now(MOSCOW).strftime("%Y-%m-%d%H:%M"))
+    # A pending move does not cancel the original appointment. Keep both options
+    # available to staff until they either reschedule or record the original result.
+    ended = meeting and meeting["date"] + meeting["to"] <= datetime.now(MOSCOW).strftime("%Y-%m-%d%H:%M")
+    pending_move = item.get("proposal") or item.get("rescheduleOptions")
     if item.get("outcome") and action != "result":
         raise Problem(409, "Итог консультации уже сохранён.")
-    if ended and action != "result" and not (staff and action == "cancel"):
+    if ended and not pending_move and action != "result" and not (staff and action == "cancel"):
         raise Problem(409, "Время встречи прошло.")
     if change.note is not None and not ended:
         raise Problem(409, "Встреча ещё не завершена.")
     if action == "result":
         if not ended:
             raise Problem(409, "Указать итог можно только после окончания назначенной встречи.")
-        item.update(outcome=change.outcome, _note=change.note or "")
+        for key in ("proposal", "_proposal", "rescheduleOptions"):
+            item.pop(key, None)
+        item.update(status="scheduled", outcome=change.outcome, _note=change.note or "")
     elif action == "link":
         meeting = item.get("meeting")
         if not meeting or meeting["format"] != "online":

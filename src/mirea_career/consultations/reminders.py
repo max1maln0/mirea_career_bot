@@ -135,17 +135,14 @@ def notify_change(db, privacy, before, item, action, by_staff, channels, consult
 
     if action == "link":
         return
+    if consultant and slot and action in ("offer", "times") and timestamp(slot, "to") > time.time():
+        # A pending move keeps the original result reminder, even after earlier offers.
+        enqueue(db, item, "outcome", timestamp(slot, "to"))
     if action == "offer":
         # A newer offer, reply, cancellation or change of dates clears both timers above.
         expires = timestamp(item["proposal"], "from")
         if consultant:
             enqueue(db, item, "staff:expired", expires)
-            if slot:
-                # If the offer outlives the original meeting, the expiry notice
-                # prompts for the result instead, even after an offline restart.
-                db.execute("DELETE FROM link_outbox WHERE request_id=%s AND channel='outcome'", (key,))
-                if expires < timestamp(slot, "to") and not item.get("rescheduleOptions"):
-                    enqueue(db, item, "outcome", timestamp(slot, "to"))
         schedule_offer(db, item, profile)
     if action in ("accept", "confirm"):
         schedule(db, item, profile)
