@@ -6,7 +6,11 @@ from dataclasses import dataclass
 from urllib.parse import urljoin
 from uuid import UUID, uuid4
 
-from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
+from aiogram.exceptions import (
+    TelegramBadRequest,
+    TelegramForbiddenError,
+    TelegramRetryAfter,
+)
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
 from ..urls import checked_https
@@ -138,7 +142,10 @@ async def retire_one(database, bot, base):
         markup = None
         if base:
             markup = InlineKeyboardMarkup(inline_keyboard=[[request_button(base, request_id, data["staff"])]])
-        args = dict(chat_id=data["recipient"], message_id=data["message"], reply_markup=markup, request_timeout=12)
+        args = {
+            "chat_id": data["recipient"], "message_id": data["message"],
+            "reply_markup": markup, "request_timeout": 12,
+        }
         if expired and kind == "meeting":
             # Keep the original date in chat history. Only the join action expires.
             if data["linked"]:
@@ -159,7 +166,7 @@ async def retire_one(database, bot, base):
                 await bot.edit_message_reply_markup(**args)
     except (TelegramBadRequest, TelegramForbiddenError):
         log.info("Notice no longer editable")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - retry one card without exposing its contents
         log.warning("Notice update failed (%s)", type(exc).__name__)
         if attempt < 8:
             delay = min(600, 5 * 2 ** attempt)

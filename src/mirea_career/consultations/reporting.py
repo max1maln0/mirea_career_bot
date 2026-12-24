@@ -40,10 +40,11 @@ class Filters(Model):
 
     @model_validator(mode="after")
     def validate_filters(self) -> Self:
-        if self.start or self.end:
-            if (not self.start or not self.end or self.undated or
-                    date.fromisoformat(self.start) > date.fromisoformat(self.end)):
-                raise ValueError("invalid range")
+        if (self.start or self.end) and (
+            not self.start or not self.end or self.undated
+            or date.fromisoformat(self.start) > date.fromisoformat(self.end)
+        ):
+            raise ValueError("invalid range")
         if self.start and self.start < "1900-01-01":
             raise ValueError("invalid year")
         if set(self.status) - STATES.keys() or set(self.format) - FORMATS.keys():

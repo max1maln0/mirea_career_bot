@@ -58,9 +58,9 @@ def for_consultant(channel):
 
 def join_url(item, channel):
     slot = item.get("meeting")
-    if slot and (channel.startswith("telegram") or channel == "reminder"):
-        if slot["format"] == "online" and slot.get("location"):
-            return meeting_link(slot)
+    if (slot and (channel.startswith("telegram") or channel == "reminder")
+            and slot["format"] == "online" and slot.get("location")):
+        return meeting_link(slot)
 
 
 def notice(item, channel):

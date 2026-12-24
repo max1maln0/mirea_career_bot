@@ -1,10 +1,15 @@
 import asyncio
 
 from aiogram import F, Router
-from aiogram.enums import ChatType, ParseMode
+from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandStart
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, ReplyKeyboardRemove
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardMarkup,
+    Message,
+    ReplyKeyboardRemove,
+)
 
 from mirea_career.bot.help import help_screen
 from mirea_career.bot.keyboards import (
@@ -13,11 +18,14 @@ from mirea_career.bot.keyboards import (
     about_keyboard,
     main_keyboard,
 )
+from mirea_career.bot.private import acknowledge, own_button, own_chat
 from mirea_career.bot.texts import ABOUT, greeting
 from mirea_career.config import Settings
 from mirea_career.resume_builder.controls import is_latest, replace_controls
 
 router = Router(name="start")
+router.message.filter(own_chat)
+router.callback_query.filter(own_button)
 
 
 async def pause_resume(message: Message, builder) -> None:
@@ -50,14 +58,14 @@ async def main_menu(message: Message, settings: Settings, *, resume: bool, edit:
     return await send_menu(message, text, markup, resume=resume, edit=edit)
 
 
-@router.message(Command("menu"), F.chat.type == ChatType.PRIVATE)
-@router.message(CommandStart(), F.chat.type == ChatType.PRIVATE)
+@router.message(Command("menu"))
+@router.message(CommandStart())
 async def start(message: Message, settings: Settings, builder=None) -> Message:
     await pause_resume(message, builder)
     return await main_menu(message, settings, resume=builder is not None)
 
 
-@router.message(Command("help"), F.chat.type == ChatType.PRIVATE)
+@router.message(Command("help"))
 async def help_command(message: Message, settings: Settings, builder=None) -> Message:
     await pause_resume(message, builder)
     screen = help_screen(
@@ -68,14 +76,8 @@ async def help_command(message: Message, settings: Settings, builder=None) -> Me
 
 @router.callback_query(F.data.startswith("help:"))
 async def show_help(callback: CallbackQuery, settings: Settings, builder=None) -> None:
-    await callback.answer()
+    await acknowledge(callback)
     message = callback.message
-    if (
-        not isinstance(message, Message)
-        or message.chat.type != ChatType.PRIVATE
-        or message.chat.id != callback.from_user.id
-    ):
-        return
     # The menu already paused the builder. Browsing help never needs a database connection.
     screen = help_screen(
         callback.data.removeprefix("help:"), settings.mini_app_url,
@@ -86,19 +88,13 @@ async def show_help(callback: CallbackQuery, settings: Settings, builder=None) -
 
 @router.callback_query(F.data == SHOW_ABOUT)
 async def show_about(callback: CallbackQuery, builder=None) -> None:
-    await callback.answer()
-    if isinstance(callback.message, Message):
-        await pause_resume(callback.message, builder)
-        await callback.message.edit_text(
-            ABOUT,
-            reply_markup=about_keyboard(),
-            parse_mode=ParseMode.HTML,
-        )
+    await acknowledge(callback)
+    await pause_resume(callback.message, builder)
+    await send_menu(callback.message, ABOUT, about_keyboard(), resume=builder is not None, edit=True)
 
 
 @router.callback_query(F.data == SHOW_MAIN)
 async def show_main(callback: CallbackQuery, settings: Settings, builder=None) -> None:
-    await callback.answer()
-    if isinstance(callback.message, Message):
-        await pause_resume(callback.message, builder)
-        await main_menu(callback.message, settings, resume=builder is not None, edit=True)
+    await acknowledge(callback)
+    await pause_resume(callback.message, builder)
+    await main_menu(callback.message, settings, resume=builder is not None, edit=True)

@@ -6,7 +6,6 @@ from io import BytesIO
 from urllib.parse import urljoin
 
 from aiogram import F, Router
-from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramRetryAfter
 from aiogram.filters import Command
 from aiogram.types import (
@@ -26,6 +25,7 @@ from aiogram.types import (
 )
 
 from mirea_career.bot.handlers.start import main_menu
+from mirea_career.bot.private import acknowledge, own_button, own_chat
 from mirea_career.config import Settings
 from mirea_career.limits import RequestLimit
 
@@ -35,11 +35,11 @@ from .service import POLICY, Builder
 from .survey import Screen
 
 router = Router(name="resume_builder")
-router.message.filter(F.chat.type == ChatType.PRIVATE)
-router.callback_query.filter(F.message.chat.type == ChatType.PRIVATE)
+router.message.filter(own_chat)
+router.callback_query.filter(own_button)
 workers = asyncio.Semaphore(3)
 # Slow Telegram downloads must not occupy the slots for buttons and text.
-# Bound simultaneous image decodes separately for the 512 MiB bot container.
+# The photo decoder has its own memory guard. Allow two network downloads.
 photo_workers = asyncio.Semaphore(2)
 uploads = RequestLimit(5)
 # The event loop reserves each owner before waiting for a shared worker.
@@ -310,18 +310,8 @@ async def open_resume(message: Message, settings: Settings, builder: Builder | N
     await dispatch(message, builder, settings, event, username=message.from_user.username)
 
 
-async def acknowledge(callback: CallbackQuery):
-    try:
-        await callback.answer()
-    except TelegramAPIError:
-        logging.getLogger(__name__).debug("Could not acknowledge resume callback")
-
-
 @router.callback_query(F.data.startswith("cv:"))
 async def resume_callback(callback: CallbackQuery, settings: Settings, builder: Builder | None):
-    if not isinstance(callback.message, Message) or callback.message.chat.id != callback.from_user.id:
-        await acknowledge(callback)
-        return
     event = "open" if callback.data == "cv:open" else "callback"
     # Do not delay the media edit by a full Telegram round trip.
     await asyncio.gather(
@@ -333,8 +323,6 @@ async def resume_callback(callback: CallbackQuery, settings: Settings, builder: 
 
 @router.message()
 async def resume_answer(message: Message, settings: Settings, builder: Builder | None):
-    if not message.from_user or message.from_user.id != message.chat.id:
-        return
     if message.contact:
         if message.contact.user_id == message.from_user.id:
             event, payload = "contact", message.contact.phone_number
@@ -344,6 +332,8 @@ async def resume_answer(message: Message, settings: Settings, builder: Builder |
         event, payload = "upload", None
     elif message.text and not message.text.startswith("/"):
         event, payload = "text", message.text
+    elif message.text:
+        return  # Unrelated slash commands are not answers to the current question.
     else:
         event, payload = "invalid", "Ответь текстом или воспользуйся кнопками под вопросом."
     await dispatch(message, builder, settings, event, payload, message.from_user.username)

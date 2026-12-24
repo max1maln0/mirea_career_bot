@@ -47,17 +47,21 @@ def clear_updates(db, key):
     db.execute("DELETE FROM link_outbox WHERE request_id=%s AND (channel='update' OR channel LIKE 'update:%%')", (key,))
 
 
-def check_dates(database, job, key, *, initialise, consultant):
+def check_dates(database, job, *, consultant):
     """Recheck under the same lock as bookings and schedule edits before expiring any options."""
     with database.calendar_write() as db:
         row = db.execute("""
             SELECT c.id, c.owner, c.payload FROM consultations c
-            JOIN link_outbox q ON c.id=q.request_id WHERE q.id=%s AND c.id=%s
-        """, (job, key)).fetchone()
+            JOIN link_outbox q ON c.id=q.request_id
+            WHERE q.id=%s AND q.leased_until=%s AND q.leased_until>%s
+            FOR UPDATE OF q
+        """, (job.id, job.lease, int(time.time()))).fetchone()
         if not row:
             return
         item = database.privacy.item(*row)
-        db.execute("DELETE FROM link_outbox WHERE id=%s", (job,))
+        key = job.request_id
+        initialise = job.channel == "watch:init"
+        db.execute("DELETE FROM link_outbox WHERE id=%s", (job.id,))
         due = deadline(db, item)
         if due is None:
             return

@@ -90,9 +90,10 @@ def digest(database, now):
                 if since and since <= cutoff.timestamp():
                     overdue += 1
                 for slot in item.get("rescheduleOptions") or item["intervals"]:
-                    if any(slot["date"] + end > moment for _, end in free_parts(slot, calendar.get(slot["date"], []))):
-                        if earliest is None or slot["date"] < earliest["date"]:
-                            earliest = slot
+                    if (earliest is None or slot["date"] < earliest["date"]) and any(
+                        slot["date"] + end > moment for _, end in free_parts(slot, calendar.get(slot["date"], []))
+                    ):
+                        earliest = slot
         if not overdue:
             db.execute("UPDATE notice_digest SET completed=%s WHERE id=1", (now.date(),))
             return

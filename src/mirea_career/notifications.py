@@ -6,25 +6,33 @@ import smtplib
 import ssl
 import time
 from dataclasses import dataclass, field
-from email.message import EmailMessage
 from datetime import datetime
+from email.message import EmailMessage
 
-from aiogram import Bot
 from aiogram.exceptions import (
     TelegramBadRequest,
     TelegramForbiddenError,
     TelegramRetryAfter,
 )
 from aiogram.types import InlineKeyboardMarkup, LinkPreviewOptions
-from psycopg import Error as DatabaseError
 
+from .consultations.delivery import claim, cleanup_counts, current, finish
 from .consultations.models import MOSCOW
-from .consultations.notice_cards import cabinet_button, keyboard, reference, remember, retire_one
-from .consultations.notices import InvalidMeetingLink, for_consultant, notice, telegram_text
-from .consultations.reminders import check_dates, enqueue
+from .consultations.notice_cards import (
+    cabinet_button,
+    keyboard,
+    reference,
+    retire_one,
+)
+from .consultations.notices import (
+    InvalidMeetingLink,
+    for_consultant,
+    notice,
+    telegram_text,
+)
+from .consultations.reminders import check_dates
 from .consultations.review import digest, finish_digest
 from .consultations.validation import valid_email
-from .resume_builder.encryption import EncryptedDataError
 
 log = logging.getLogger(__name__)
 
@@ -66,50 +74,6 @@ class Mail:
             client.send_message(message)
 
 
-def claim(database, staff_enabled=True):
-    with database.pool.connection() as db:
-        now = int(time.time())
-        row = db.execute("""
-            SELECT q.id, q.channel, q.attempts, c.id, c.owner, c.payload,
-                   EXISTS (SELECT 1 FROM link_outbox r WHERE r.request_id=c.id AND r.channel='reminder'
-                           AND r.attempts=0 AND r.due>%s),
-                   EXISTS (SELECT 1 FROM link_outbox r WHERE r.request_id=c.id AND r.channel='watch'
-                           AND r.due<=%s)
-            FROM link_outbox q
-            JOIN consultations c ON c.id=q.request_id
-            WHERE q.due <= %s AND (%s OR NOT (
-                starts_with(q.channel, 'staff:') OR starts_with(q.channel, 'delivery:')
-                OR q.channel IN ('staff_reminder', 'missing_link', 'outcome')
-            ))
-            ORDER BY q.due, (q.channel='watch') DESC, q.id LIMIT 1 FOR UPDATE OF q SKIP LOCKED
-        """, (now, now, now, staff_enabled)).fetchone()
-        if row:
-            db.execute("UPDATE link_outbox SET due=%s WHERE id=%s", (now + 120, row[0]))
-    if row:
-        # Keep the lease on a damaged message so it cannot block other recipients.
-        item = database.privacy.item(*row[3:6])
-        item["_reminderPending"] = row[6]
-        item["_datesElapsed"] = row[7]
-        return (*row[:3], item)
-
-
-def finish(database, key, delay, followups=(), card=None):
-    # Serialize follow-ups with a link replacement or cancellation. A superseded
-    # job cannot create an alert for the new appointment.
-    with (database.calendar_write() if followups or card else database.pool.connection()) as db:
-        if delay:
-            row = db.execute("UPDATE link_outbox SET due=%s, attempts=attempts+1 WHERE id=%s RETURNING request_id",
-                             (int(time.time()) + delay, key)).fetchone()
-        else:
-            row = db.execute("DELETE FROM link_outbox WHERE id=%s RETURNING request_id", (key,)).fetchone()
-        if card:
-            # A cancellation during send must also retire the just-delivered card.
-            remember(db, database.privacy, card, superseded=not row)
-        if row:
-            for channel in followups:
-                enqueue(db, {"id": row[0]}, channel)
-
-
 async def send_digest(database, bot, consultant, base):
     now = datetime.now(MOSCOW)
     text = await asyncio.to_thread(digest, database, now)
@@ -124,21 +88,25 @@ async def send_digest(database, bot, consultant, base):
                                reply_markup=markup, request_timeout=12)
     except (TelegramBadRequest, TelegramForbiddenError):
         log.warning("Consultant digest rejected")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - retry without logging Telegram response bodies
         delay = max(300, exc.retry_after) if isinstance(exc, TelegramRetryAfter) else 300
         log.warning("Consultant digest delayed (%s)", type(exc).__name__)
     await asyncio.to_thread(finish_digest, database, now, delay)
 
 
-async def deliver_one(database, bot, mail, consultant=None, base=None):
-    row = await asyncio.to_thread(claim, database, bool(consultant))
-    if not row:
+async def deliver_one(database, bot, mail, consultant=None, base=None, *, email=False):
+    job = await asyncio.to_thread(claim, database, bool(consultant), email=email)
+    if not job:
         return False
-    key, channel, attempts, item = row
+    channel = job.channel
     if channel in ("watch", "watch:init"):
-        await asyncio.to_thread(check_dates, database, key, item["id"],
-                                initialise=channel == "watch:init", consultant=consultant)
+        await asyncio.to_thread(check_dates, database, job, consultant=consultant)
         return True
+    item = await asyncio.to_thread(current, database, job)
+    if not item:
+        return True
+    attempts = job.attempts
+    outcome = "failed"
     transport = channel.partition(":")[0]
     card = None
     delay = 0
@@ -158,6 +126,9 @@ async def deliver_one(database, bot, mail, consultant=None, base=None):
                 sent = await bot.send_message(recipient, telegram_text(text), parse_mode="HTML", reply_markup=markup,
                                               link_preview_options=LinkPreviewOptions(is_disabled=True), request_timeout=12)
                 card = reference(item, channel, recipient, sent.message_id)
+            outcome = "sent"
+        else:
+            outcome = "skipped"
     except InvalidMeetingLink:
         log.warning("Stored meeting link rejected (%s)", channel)
         followups.append("delivery:invalid")
@@ -168,7 +139,7 @@ async def deliver_one(database, bot, mail, consultant=None, base=None):
         log.warning("Notification rejected (%s, %s)", channel, type(exc).__name__)
         if sends_link:
             followups.append("delivery:" + transport)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - transport failures are retried without logging payloads
         # Allow roughly an hour for a temporary outage. Superseded jobs are removed
         # by notify_change and time-sensitive messages are checked on each attempt.
         if sends_link and attempts == 2:
@@ -178,40 +149,33 @@ async def deliver_one(database, bot, mail, consultant=None, base=None):
             if isinstance(exc, TelegramRetryAfter):
                 delay = max(delay, exc.retry_after)
         log.warning("Notification delivery failed (%s, %s)", channel, type(exc).__name__)
-    await asyncio.to_thread(finish, database, key, delay, followups, card)
+    await asyncio.to_thread(finish, database, job, "retry" if delay else outcome, delay, followups, card)
     return True
 
 
-def enable_notifications(app, store, token, app_url: str | None = None):
+def enable_notifications(workers, store, app_url: str | None = None):
     mail = Mail.load()
     store.channels = ("telegram", "email") if mail else ("telegram",)
+    next_digest = next_cleanup = 0
 
-    async def worker():
-        async with Bot(token=token) as bot:
-            next_digest = 0
-            while True:
-                try:
-                    if store.consultant and time.monotonic() >= next_digest:
-                        next_digest = time.monotonic() + 60
-                        await send_digest(store.database, bot, store.consultant, app_url)
-                    delivered = await deliver_one(store.database, bot, mail, store.consultant, app_url)
-                    retired = await retire_one(store.database, bot, app_url)
-                    if delivered or retired:
-                        continue
-                except EncryptedDataError:
-                    log.error("Cannot decrypt notification record")
-                except DatabaseError:
-                    log.warning("Notification queue unavailable")
-                except Exception as exc:
-                    log.error("Notification worker error (%s)", type(exc).__name__)
-                await asyncio.sleep(3)
+    async def telegram(bot):
+        return await deliver_one(store.database, bot, None, store.consultant, app_url)
 
-    async def lifecycle(_app):
-        task = asyncio.create_task(worker())
-        try:
-            yield
-        finally:
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
+    async def email(bot):
+        return await deliver_one(store.database, bot, mail, store.consultant, app_url, email=True)
 
-    app.cleanup_ctx.append(lifecycle)
+    async def maintenance(bot):
+        nonlocal next_digest, next_cleanup
+        now = time.monotonic()
+        if now >= next_cleanup:
+            await asyncio.to_thread(cleanup_counts, store.database)
+            next_cleanup = now + 3600
+        if store.consultant and now >= next_digest:
+            next_digest = now + 60
+            await send_digest(store.database, bot, store.consultant, app_url)
+        return await retire_one(store.database, bot, app_url)
+
+    workers.add("telegram", telegram)
+    workers.add("notice-cards", maintenance)
+    if mail:
+        workers.add("smtp", email, max_idle=120)

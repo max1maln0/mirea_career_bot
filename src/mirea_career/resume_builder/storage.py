@@ -81,14 +81,18 @@ class Store:
     def overview(self):
         """Only open the latest draft. The home screen needs no document contents."""
         row = self.db.execute(
-            """SELECT id, state, count(*) OVER () FROM cv_drafts
-               WHERE owner=%s ORDER BY updated_at DESC, id LIMIT 1""", (self.tag,)
+            """SELECT docs.total, draft.id, draft.state, draft.total
+               FROM (SELECT count(*) AS total FROM cv_documents WHERE owner=%s) docs
+               LEFT JOIN (
+                   SELECT id, state, count(*) OVER () AS total FROM cv_drafts
+                   WHERE owner=%s ORDER BY updated_at DESC, id LIMIT 1
+               ) draft ON true""", (self.tag, self.tag)
         ).fetchone()
-        if not row:
-            return self.count(), 0, None
-        key, blob, count = row
+        documents, key, blob, count = row
+        if key is None:
+            return documents, 0, None
         draft = json.loads(self.read(f"draft:{key}", blob))
-        return self.count(), count, (str(key), draft)
+        return documents, count, (str(key), draft)
 
     def drafts(self):
         rows = self.db.execute(

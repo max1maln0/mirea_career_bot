@@ -1,23 +1,33 @@
 """Only encrypted WebP is persisted for new portraits. Telegram and Office receive PNG."""
 
 from io import BytesIO
+from threading import Lock
 
 from PIL import Image, ImageDraw, ImageOps
 
 MAX_BYTES = 5_000_000
 SIZE = 400
+_decode_lock = Lock()
 
 
 def portrait(raw: bytes) -> bytes:
     try:
         if len(raw) > MAX_BYTES:
             raise ValueError
-        with Image.open(BytesIO(raw), formats=("JPEG", "PNG", "WEBP")) as im:
+        # Also covers legacy conversions and survives cancellation of the
+        # calling coroutine. Telegram downloads can still run concurrently.
+        with _decode_lock, Image.open(BytesIO(raw), formats=("JPEG", "PNG", "WEBP")) as im:
             if im.width * im.height > 12_000_000 or min(im.size) < 80 or getattr(im, "is_animated", False):
                 raise ValueError
-            crop = ImageOps.fit(
-                ImageOps.exif_transpose(im).convert("RGB"), (SIZE, SIZE), method=Image.Resampling.LANCZOS
-            )
+            # Validate original dimensions first. Let libjpeg scale on decode,
+            # keeping at least 2x the output size for the final Lanczos pass.
+            if im.format == "JPEG":
+                im.draft("RGB", (SIZE * 2, SIZE * 2))
+            # A centred square commutes with EXIF flips and right-angle rotations.
+            # Rotate only the small crop, never a second full-resolution image.
+            source = im if im.mode == "RGB" else im.convert("RGB")
+            crop = ImageOps.fit(source, (SIZE, SIZE), method=Image.Resampling.LANCZOS)
+            ImageOps.exif_transpose(crop, in_place=True)
             mask = Image.new("L", (SIZE * 3, SIZE * 3))
             ImageDraw.Draw(mask).ellipse((0, 0, mask.width - 1, mask.height - 1), fill=255)
             crop.putalpha(mask.resize(crop.size, Image.Resampling.LANCZOS))

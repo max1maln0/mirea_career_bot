@@ -26,10 +26,11 @@ def check_object(obj, depth=0):
             raise ValueError("unsafe action")
         # Permit a document's initial page/zoom, never an action on opening.
         initial = obj.get("/OpenAction")
-        if initial is not None and not isinstance(initial, pikepdf.Array):
-            if (not isinstance(initial, pikepdf.Dictionary) or initial.get("/S") != pikepdf.Name.GoTo
-                    or "/Next" in initial):
-                raise ValueError("automatic action")
+        if initial is not None and not isinstance(initial, pikepdf.Array) and (
+            not isinstance(initial, pikepdf.Dictionary) or initial.get("/S") != pikepdf.Name.GoTo
+            or "/Next" in initial
+        ):
+            raise ValueError("automatic action")
         if obj.get("/S") == pikepdf.Name.URI:
             uri = obj.get("/URI")
             if not isinstance(uri, pikepdf.String):

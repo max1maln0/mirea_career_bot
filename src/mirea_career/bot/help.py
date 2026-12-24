@@ -9,7 +9,6 @@ from mirea_career.consultations.validation import OPTIONS
 from .keyboards import SHOW_HELP, SHOW_MAIN, career_links
 from .texts import CONTACTS
 
-
 RESUME_TOPICS = {
     "create": (
         "📄 <b>Как создать резюме?</b>\n\n"

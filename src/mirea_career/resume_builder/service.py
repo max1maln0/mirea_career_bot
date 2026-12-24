@@ -84,6 +84,8 @@ class Builder:
             return True
 
     def handle(self, owner, event, payload=None, username=None):
+        if event == "admin" and owner not in self.staff:
+            return
         tag = self.database.privacy.token("cv", owner)
         with self.database.pool.connection() as db:
             if event == "pause":
