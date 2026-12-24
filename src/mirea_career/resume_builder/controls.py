@@ -1,34 +1,64 @@
 """Best-effort removal of superseded keyboards. The database token remains authoritative."""
 
 from collections import OrderedDict
+from typing import NamedTuple
 
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import Message
 
-# Remember only IDs, never messages, text, file IDs or callback payloads.
-_latest: OrderedDict[tuple[int, int], int] = OrderedDict()
+
+class _Card(NamedTuple):
+    keyboard: int
+    preview: int | None
+
+
+# Only bot-sent message IDs, never images, file IDs or résumé data.
+_latest: OrderedDict[tuple[int, int], _Card] = OrderedDict()
 
 
 def is_latest(message: Message) -> bool:
-    return _latest.get((message.bot.id, message.chat.id)) == message.message_id
+    card = _latest.get((message.bot.id, message.chat.id))
+    return card is not None and card.keyboard == message.message_id
 
 
-async def replace_controls(message, sent=None, *, callback=False, stale=False, gallery=False, replace_menu=False):
+async def delete_bot_message(message: Message, message_id: int) -> bool:
+    try:
+        await message.bot.delete_message(chat_id=message.chat.id, message_id=message_id)
+        return True
+    except TelegramAPIError:
+        # Telegram may have expired or already removed the message.
+        return False
+
+
+async def replace_controls(
+    message, sent=None, *, callback=False, stale=False, gallery=False, replace_menu=False, portrait_id=None,
+):
     chat_id = message.chat.id
     bot = message.bot
     key = bot.id, chat_id
-    previous = message.message_id if callback else _latest.get(key)
+    card = _latest.get(key)
+    previous = message.message_id if callback else (card.keyboard if card else None)
+    retired_preview = None
     if stale:
         # A late tap may refer to a previous revision of the very same message.
-        if key not in _latest or previous == _latest[key]:
+        if not card or previous == card.keyboard:
             return
     else:
         _latest.pop(key, None)
+        current = None
         if isinstance(sent, Message):
-            _latest[key] = sent.message_id
+            # Gallery cards carry their own buttons. Review portraits precede a text card.
+            current = _Card(sent.message_id, sent.message_id if sent.photo else portrait_id)
+            _latest[key] = current
             if len(_latest) > 4096:
                 _latest.popitem(last=False)
-    if not previous or previous == _latest.get(key):
+        if card and card.preview and (not current or card.preview != current.preview):
+            retired_preview = card.preview
+            if retired_preview != previous:
+                await delete_bot_message(message, retired_preview)
+        if current and previous == current.keyboard:
+            return
+    if not previous:
         return
     # Older greetings were shareable. Only retire our own menu after a successful replacement.
     old_menu = replace_menu and isinstance(sent, Message) and message.from_user and message.from_user.id == bot.id
@@ -36,12 +66,9 @@ async def replace_controls(message, sent=None, *, callback=False, stale=False, g
         old_menu = message.reply_markup and any(
             button.callback_data == "cv:open" for row in message.reply_markup.inline_keyboard for button in row
         )
-    if callback and ((gallery and message.photo) or old_menu):
-        try:
-            await message.delete()
-            return
-        except TelegramAPIError:
-            pass
+    retire_message = previous == retired_preview or (callback and ((gallery and message.photo) or old_menu))
+    if retire_message and await delete_bot_message(message, previous):
+        return
     try:
         await bot.edit_message_reply_markup(chat_id=chat_id, message_id=previous, reply_markup=None)
     except TelegramAPIError:
