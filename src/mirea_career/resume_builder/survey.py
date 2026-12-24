@@ -21,7 +21,11 @@ class Screen:
     text: str
     rows: list = field(default_factory=list)
     photo: bytes | None = None
-    files: tuple | None = None
+    preview: bytes | None = None
+    sample_key: str | None = None
+    close_preview: bool = False
+    replace_menu: bool = False
+    files: dict[str, bytes] | None = None
     filename: str = ""
     mode: str = "send"
     token: str = ""
@@ -35,6 +39,18 @@ class Screen:
     def options(self, items, columns=2):
         for i in range(0, len(items), columns):
             self.rows.append(items[i : i + columns])
+
+    def pages(self, index, count, action, template=None):
+        if count <= 1:
+            return
+
+        def target(offset):
+            page = (index + offset) % count
+            return (action, [template, page] if template else page)
+
+        self.rows.append([
+            ("‹", target(-1)), (f"{index + 1} / {count}", ("current",)), ("›", target(1)),
+        ])
 
 
 def show(value):
@@ -222,16 +238,12 @@ def question(d, config, username):
             "Хакатон": "Кубок ИРИП",
             "Курс": "Основы анализа данных в Яндекс Практикуме",
         }.get(fields(d).get("kind"), "Студенческая весна")
-    parts = []
-    if d.get("last_section") != i:
-        parts.append(f"Этап {i + 1} из 10 · {SECTIONS[i]}")
-        d["last_section"] = i
-    parts.append(prompt)
+    parts = [f"Этап {i + 1} из {len(SECTIONS)} · {SECTIONS[i]}", prompt]
     if hint:
         parts.append(hint)
     if example:
         parts.append("Например: " + example)
-    screen = Screen("\n\n".join(parts))
+    screen = Screen("\n\n".join(parts), mode="question")
     if key == "phone":
         screen.button("📱 Отправить мой номер", "share")
     if key in GROUPS:
@@ -288,7 +300,8 @@ def question(d, config, username):
             screen.button("🗑 Удалить запись", "remove_entry")
     if d.get("editing") and "group" not in d and complete(data):
         screen.button("🔎 К проверке", "review")
-    screen.rows.append([("⬅️ Назад", ("back",)), ("🏠 В главное меню", ("exit",))])
+    exit_label = "💾 Сохранить и выйти" if data.keys() - {"_template"} else "🏠 В главное меню"
+    screen.rows.append([("⬅️ Назад", ("back",)), (exit_label, ("exit",))])
     return screen
 
 

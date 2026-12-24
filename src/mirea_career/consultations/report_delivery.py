@@ -3,7 +3,6 @@ import asyncio
 import logging
 from uuid import uuid4
 
-from aiogram import Bot
 from aiogram.exceptions import (
     TelegramAPIError,
     TelegramBadRequest,
@@ -116,7 +115,7 @@ class Reports:
             outcome = {409: "stale", 413: "too_large"}.get(exc.status, "failed")
         except (EncryptedDataError, ValidationError, TelegramBadRequest, TelegramForbiddenError) as exc:
             log.warning("Report delivery rejected (%s)", type(exc).__name__)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - record a failed or retryable job without exposing its contents
             log.warning("Report delivery interrupted (%s)", type(exc).__name__)
             if attempt < MAX_ATTEMPTS:
                 delay = min(600, 10 * 2 ** (attempt - 1))
@@ -133,24 +132,3 @@ class Reports:
             except (TelegramAPIError, TimeoutError):
                 log.warning("Report status notice unavailable")
         return True
-
-    def enable(self, app, token):
-        async def worker():
-            async with Bot(token=token) as bot:
-                while True:
-                    try:
-                        if await self.deliver(bot):
-                            continue
-                    except Exception as exc:
-                        log.warning("Report queue unavailable (%s)", type(exc).__name__)
-                    await asyncio.sleep(3)
-
-        async def lifecycle(_app):
-            task = asyncio.create_task(worker())
-            try:
-                yield
-            finally:
-                task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
-
-        app.cleanup_ctx.append(lifecycle)

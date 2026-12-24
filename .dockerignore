@@ -1,10 +1,16 @@
 **
 !requirements.lock
+# COPY needs the directory itself. Allow only the runtime files below it.
+!src/mirea_career
+src/mirea_career/**
 !src/mirea_career/resume_builder/fonts/*
+!src/mirea_career/resume_builder/samples/*.jpg
 !src/mirea_career/**/*.py
 !src/mirea_career/**/*.json
 !src/mirea_career/migrations/*.sql
 !tools/import_sqlite.py
+!miniapp
+miniapp/**
 !miniapp/package.json
 !miniapp/package-lock.json
 !miniapp/tsconfig.json

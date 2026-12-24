@@ -1,5 +1,4 @@
 import asyncio
-import logging
 
 from aiogram import Bot, Dispatcher
 
@@ -8,6 +7,7 @@ from mirea_career.config import Settings
 from mirea_career.database import Database
 from mirea_career.resume_builder.service import Builder
 from mirea_career.resume_builder.telegram import router as resume_router
+from mirea_career.runtime_logs import configure_logging
 
 
 async def run_bot(settings: Settings) -> None:
@@ -25,7 +25,7 @@ def main() -> None:
     except ValueError as error:
         raise SystemExit(str(error)) from None
 
-    logging.basicConfig(level=logging.INFO)
+    configure_logging()
     asyncio.run(run_bot(settings))
 
 

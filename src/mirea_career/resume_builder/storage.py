@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from ..database import Database
 from .photos import for_storage
+from .templates import TEMPLATES, template_id
 
 
 class Store:
@@ -64,7 +65,7 @@ class Store:
         if draft := state.pop("draft", None):
             key = draft.setdefault("id", str(uuid4()))
             image = for_storage(self.photo())
-            if not draft["data"] and not image:
+            if not (draft["data"].keys() - {"_template"}) and not image:
                 return
             self.db.execute(
                 "INSERT INTO cv_drafts(owner,id,state,photo) VALUES (%s,%s,%s,%s)",
@@ -77,9 +78,26 @@ class Store:
             )
             self.set_photo(None)
 
+    def overview(self):
+        """Only open the latest draft. The home screen needs no document contents."""
+        row = self.db.execute(
+            """SELECT docs.total, draft.id, draft.state, draft.total
+               FROM (SELECT count(*) AS total FROM cv_documents WHERE owner=%s) docs
+               LEFT JOIN (
+                   SELECT id, state, count(*) OVER () AS total FROM cv_drafts
+                   WHERE owner=%s ORDER BY updated_at DESC, id LIMIT 1
+               ) draft ON true""", (self.tag, self.tag)
+        ).fetchone()
+        documents, key, blob, count = row
+        if key is None:
+            return documents, 0, None
+        draft = json.loads(self.read(f"draft:{key}", blob))
+        return documents, count, (str(key), draft)
+
     def drafts(self):
         rows = self.db.execute(
-            "SELECT id,state,updated_at FROM cv_drafts WHERE owner=%s ORDER BY updated_at DESC",
+            """SELECT id,state,updated_at AT TIME ZONE 'Europe/Moscow'
+               FROM cv_drafts WHERE owner=%s ORDER BY updated_at DESC, id""",
             (self.tag,),
         )
         return [
@@ -92,7 +110,7 @@ class Store:
             "DELETE FROM cv_drafts WHERE owner=%s AND id=%s RETURNING state,photo", (self.tag, key)
         ).fetchone()
         if not row:
-            raise ValueError("Черновик уже изменился. Открой «Мои резюме» заново.")
+            raise ValueError("Черновик уже изменился. Открой «Черновики» заново.")
         if not discard:
             self.set_photo(self.read(f"draft:{key}:photo", row[1]) if row[1] else None)
             return json.loads(self.read(f"draft:{key}", row[0]))
@@ -101,16 +119,55 @@ class Store:
         query = "SELECT count(*) FROM cv_documents WHERE owner=%s"
         return self.db.execute(query, (self.tag,)).fetchone()[0]
 
+    def draft_count(self):
+        return self.db.execute("SELECT count(*) FROM cv_drafts WHERE owner=%s", (self.tag,)).fetchone()[0]
+
     def library(self):
         rows = self.db.execute(
-            """SELECT id, answers, updated_at FROM cv_documents
-            WHERE owner=%s ORDER BY updated_at DESC""",
+            """SELECT id, answers, updated_at AT TIME ZONE 'Europe/Moscow' FROM cv_documents
+            WHERE owner=%s ORDER BY updated_at DESC, id""",
             (self.tag,),
         )
-        return [
-            (str(key), json.loads(self.read(f"{key}:data", blob))["role"], date.strftime("%d.%m.%Y"))
-            for key, blob, date in rows
-        ]
+        result = []
+        for key, blob, date in rows:
+            data = json.loads(self.read(f"{key}:data", blob))
+            title = data.get("_title") or data["role"]
+            result.append((str(key), title, TEMPLATES[template_id(data)].name, date.strftime("%d.%m.%Y")))
+        return result
+
+    def card(self, key):
+        row = self.db.execute(
+            """SELECT answers, updated_at AT TIME ZONE 'Europe/Moscow'
+               FROM cv_documents WHERE owner=%s AND id=%s""", (self.tag, key)
+        ).fetchone()
+        if not row:
+            raise ValueError("Резюме не найдено.")
+        return json.loads(self.read(f"{key}:data", row[0])), row[1].strftime("%d.%m.%Y")
+
+    def rename(self, key, title):
+        """Only change private metadata. Keep any parked edit in sync under the owner lock."""
+        data, _ = self.card(key)
+        if title:
+            data["_title"] = title
+        else:
+            data.pop("_title", None)
+        updated = self.db.execute(
+            """UPDATE cv_documents SET answers=%s, updated_at=now() WHERE owner=%s AND id=%s
+               RETURNING updated_at AT TIME ZONE 'Europe/Moscow'""",
+            (self.seal(f"{key}:data", data), self.tag, key),
+        ).fetchone()
+        for draft_id, draft, _ in self.drafts():
+            if draft.get("original") != key:
+                continue
+            if title:
+                draft["data"]["_title"] = title
+            else:
+                draft["data"].pop("_title", None)
+            self.db.execute(
+                "UPDATE cv_drafts SET state=%s WHERE owner=%s AND id=%s",
+                (self.seal(f"draft:{draft_id}", draft), self.tag, draft_id),
+            )
+        return data, updated[0].strftime("%d.%m.%Y")
 
     def get(self, key):
         row = self.db.execute(
@@ -123,13 +180,17 @@ class Store:
             self.read(f"{key}:photo", row[1]) if row[1] else None,
         )
 
-    def files(self, key):
-        row = self.db.execute(
-            "SELECT pdf,docx FROM cv_documents WHERE owner=%s AND id=%s", (self.tag, key)
-        ).fetchone()
+    def files(self, key, kind):
+        # Never fetch or decrypt the second blob for a single-file download.
+        query, fields = {
+            "pdf": ("SELECT pdf FROM cv_documents WHERE owner=%s AND id=%s", ("pdf",)),
+            "docx": ("SELECT docx FROM cv_documents WHERE owner=%s AND id=%s", ("docx",)),
+            "both": ("SELECT pdf,docx FROM cv_documents WHERE owner=%s AND id=%s", ("pdf", "docx")),
+        }[kind]
+        row = self.db.execute(query, (self.tag, key)).fetchone()
         if not row:
             raise ValueError("Резюме не найдено.")
-        return self.read(f"{key}:pdf", row[0]), self.read(f"{key}:docx", row[1])
+        return {ext: self.read(f"{key}:{ext}", raw) for ext, raw in zip(fields, row, strict=True)}
 
     def publish(self, replace, answers, photo, pdf, docx):
         key = replace or str(uuid4())

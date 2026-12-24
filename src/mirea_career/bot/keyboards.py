@@ -4,6 +4,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
 SHOW_ABOUT = "menu:about"
 SHOW_MAIN = "menu:main"
+SHOW_HELP = "help:home"
 
 
 def career_links() -> list[InlineKeyboardButton]:
@@ -19,22 +20,18 @@ def career_links() -> list[InlineKeyboardButton]:
 def main_keyboard(
     mini_app_url: str | None, *, staff: bool = False, resume: bool = True
 ) -> InlineKeyboardMarkup:
-    rows = [
-        [InlineKeyboardButton(text="ℹ️ О нас", callback_data=SHOW_ABOUT)],
-        career_links(),
-    ]
-    if resume:
-        rows.append([InlineKeyboardButton(text="📝 Создать резюме", callback_data="cv:open")])
+    rows = []
     if mini_app_url:
-        rows.insert(
-            0,
-            [
-                InlineKeyboardButton(
-                    text="💼 Кабинет сотрудника" if staff else "🎓 Открыть кабинет",
-                    web_app=WebAppInfo(url=urljoin(mini_app_url, "/staff") if staff else mini_app_url),
-                ),
-            ],
-        )
+        rows.append([InlineKeyboardButton(
+            text="💼 Кабинет сотрудника" if staff else "🎓 Открыть личный кабинет",
+            web_app=WebAppInfo(url=urljoin(mini_app_url, "/staff") if staff else mini_app_url),
+        )])
+    if resume:
+        rows.append([InlineKeyboardButton(text="📄 Конструктор резюме", callback_data="cv:open")])
+    about = InlineKeyboardButton(text="ℹ️ О нас", callback_data=SHOW_ABOUT)
+    help_button = InlineKeyboardButton(text="❓ Помощь", callback_data=SHOW_HELP)
+    rows.extend([[about, help_button]] if mini_app_url and resume else [[about], [help_button]])
+    rows.append(career_links())
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 

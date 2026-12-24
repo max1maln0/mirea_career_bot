@@ -22,6 +22,7 @@ from mirea_career.events import Events
 from mirea_career.limits import RequestLimit
 from mirea_career.notifications import enable_notifications
 from mirea_career.resume_builder.encryption import EncryptedDataError
+from mirea_career.workers import DeliveryWorkers
 
 from .auth import authenticate
 
@@ -75,6 +76,7 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
     events = Events(store.database)
     cabinet = Cabinet(store.database)
     reports = Reports(store.database, staff_ids)
+    workers = DeliveryWorkers()
     exports = RequestLimit(5)
     uploads = RequestLimit(12)
     parsing = asyncio.Semaphore(2)
@@ -83,8 +85,8 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
 
     async def health(_request: web.Request):
         try:
-            ready = await asyncio.to_thread(store.ready)
-        except DatabaseError:
+            ready = workers.healthy() and await asyncio.to_thread(store.ready)
+        except (DatabaseError, TimeoutError):
             ready = False
         return web.Response(status=204 if ready else 503)
 
@@ -259,8 +261,9 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
         if consultant is not None and consultant not in staff_ids:
             raise ValueError("Консультанту нужен доступ к кабинету.")
         store.consultant = consultant if consultant is not None else (next(iter(staff_ids)) if len(staff_ids) == 1 else None)
-        enable_notifications(app, store, token, app_url)
-        reports.enable(app, token)
+        enable_notifications(workers, store, app_url)
+        workers.add("reports", reports.deliver, max_idle=600)
+        workers.enable(app, token)
     app.router.add_get("/health", health)
     app.router.add_post("/resume", handle)
     app.router.add_get("/resume", handle, allow_head=False)

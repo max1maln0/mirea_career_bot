@@ -2,7 +2,7 @@
 
 import re
 
-from .documents import DEFAULT_COLOR, HEADINGS
+from .layout import DEFAULT_COLOR, HEADINGS
 from .questions import FIELDS, GUIDE, OPTIONAL, clean
 from .survey import Screen
 
@@ -84,7 +84,7 @@ def settings_screen(store, state, action, arg):
             )
         elif category == "color":
             ui = Screen(
-                "Активный шаблон PDF и DOCX · цвет левой колонки #"
+                "Шаблон «Профиль» · цвет левой колонки #"
                 + config.get("color", DEFAULT_COLOR)
                 + "\nВведи тёмный цвет в HEX, например #203451. Изменения применятся при следующей генерации."
             )
@@ -102,7 +102,7 @@ def settings_screen(store, state, action, arg):
             )
     else:
         ui = Screen(f"Конструктор резюме · настройки\nНачато анкет · {started}\nЗавершено · {completed}")
-        ui.button("🎨 Оформление PDF и DOCX", "configure", ["color", ""])
+        ui.button("🎨 Цвет шаблона «Профиль»", "configure", ["color", ""])
         ui.button("🔤 Заголовки PDF и DOCX", "headings")
         for label, key in (
             ("💬 Вопросы", "questions"),

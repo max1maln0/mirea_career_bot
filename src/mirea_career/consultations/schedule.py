@@ -11,6 +11,7 @@ from pydantic import Field, model_validator
 from .errors import Problem
 from .models import MOSCOW, Clock, Model
 from .reminders import clear_updates, enqueue, preferences
+from .review import free_parts, watch_dates
 from .validation import bookable
 from .workflow import current_item
 
@@ -64,24 +65,6 @@ def upcoming(db):
                 "SELECT day::text, version, periods FROM closures WHERE day >= %s ORDER BY day", (today,))}
 
 
-def free_parts(slot, periods):
-    """A consultant can confirm a shorter meeting within a student's window."""
-    if periods is None:
-        return []
-    start, end = slot["from"], slot["to"]
-    parts = []
-    for pause in periods:
-        if pause["from"] >= end:
-            break
-        if pause["from"] > start:
-            parts.append((start, pause["from"]))
-        start = max(start, pause["to"])
-        if start >= end:
-            return parts
-    parts.append((start, end))
-    return parts
-
-
 def review_requests(db, privacy, edit, periods, moment, telegram):
     """Recalculate under the write lock, even on confirmation. Return counts only."""
     day = edit.date
@@ -93,6 +76,7 @@ def review_requests(db, privacy, edit, periods, moment, telegram):
     affected = []
     lost = []
     restored = []
+    recheck = []
     for raw in privacy.on_day(db, day):
         if raw.get("outcome") is not None:
             continue
@@ -101,6 +85,8 @@ def review_requests(db, privacy, edit, periods, moment, telegram):
         if not any(slot["date"] == day for slot in (raw.get("rescheduleOptions") or raw["intervals"])):
             continue
         item = current_item(raw, now)
+        if telegram and item["_owner"] > 0:
+            recheck.append(item)
         if item.get("proposal") or (item["status"] != "in_review" and not item.get("rescheduleOptions")):
             continue
         choices = item.get("rescheduleOptions") or item["intervals"]
@@ -130,7 +116,9 @@ def review_requests(db, privacy, edit, periods, moment, telegram):
                     "notifications": sum(send for _, send in lost), "confirmation": confirmation}
     for item in restored:
         item.pop("needsNewDates")
-        db.execute("DELETE FROM link_outbox WHERE request_id=%s AND channel='update:closed'", (item["id"],))
+        db.execute("UPDATE notice_cards SET due=0 WHERE request_id=%s AND kind='dates'", (item["id"],))
+        db.execute("DELETE FROM link_outbox WHERE request_id=%s AND channel IN ('update:closed','update:elapsed','staff:elapsed')",
+                   (item["id"],))
     for item, send in lost:
         item["needsNewDates"] = True
         clear_updates(db, item["id"])
@@ -139,6 +127,8 @@ def review_requests(db, privacy, edit, periods, moment, telegram):
     for item in restored + [record for record, _ in lost]:
         item["version"] += 1
         privacy.update(db, item)
+    for item in recheck:
+        watch_dates(db, item, calendar)
 
 
 def update_schedule(database, edit: ScheduleEdit, telegram=False):

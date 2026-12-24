@@ -1,8 +1,8 @@
 """Schedule notices in the same transaction as the consultation change."""
 import time
-from datetime import datetime
 
-from .models import MOSCOW
+from .review import deadline, timestamp, watch_dates
+from .workflow import current_item
 
 
 def preferences(db, privacy, user):
@@ -18,16 +18,23 @@ def enqueue(db, item, channel, due=0):
                (item["id"], channel, due))
 
 
-def timestamp(slot, field):
-    return int(datetime.fromisoformat(slot["date"] + "T" + slot[field]).replace(tzinfo=MOSCOW).timestamp())
+def schedule_offer(db, item, profile):
+    if not item.get("proposal") or not profile["updates"]:
+        return
+    expires = timestamp(item["proposal"], "from")
+    now = time.time()
+    if expires > now:
+        enqueue(db, item, "update:expired", expires)
+    if profile["reminders"] and expires - now >= 30 * 3600:
+        enqueue(db, item, "update:respond", expires - 24 * 3600)
 
 
 def schedule(db, item, profile):
     db.execute("DELETE FROM link_outbox WHERE request_id=%s AND channel='reminder'", (item["id"],))
-    if item["_owner"] > 0 and profile["updates"] and item.get("proposal"):
-        expires = timestamp(item["proposal"], "from")
-        if expires > time.time():
-            enqueue(db, item, "update:expired", expires)
+    if not profile["reminders"]:
+        db.execute("DELETE FROM link_outbox WHERE request_id=%s AND channel='update:respond'", (item["id"],))
+    if item["_owner"] > 0:
+        schedule_offer(db, item, profile)
     slot = item.get("meeting")
     if item["_owner"] <= 0 or not profile["reminders"] or not slot or item.get("outcome"):
         return
@@ -40,6 +47,43 @@ def clear_updates(db, key):
     db.execute("DELETE FROM link_outbox WHERE request_id=%s AND (channel='update' OR channel LIKE 'update:%%')", (key,))
 
 
+def check_dates(database, job, *, consultant):
+    """Recheck under the same lock as bookings and schedule edits before expiring any options."""
+    with database.calendar_write() as db:
+        row = db.execute("""
+            SELECT c.id, c.owner, c.payload FROM consultations c
+            JOIN link_outbox q ON c.id=q.request_id
+            WHERE q.id=%s AND q.leased_until=%s AND q.leased_until>%s
+            FOR UPDATE OF q
+        """, (job.id, job.lease, int(time.time()))).fetchone()
+        if not row:
+            return
+        item = database.privacy.item(*row)
+        key = job.request_id
+        initialise = job.channel == "watch:init"
+        db.execute("DELETE FROM link_outbox WHERE id=%s", (job.id,))
+        due = deadline(db, item)
+        if due is None:
+            return
+        if due > time.time():
+            enqueue(db, item, "watch", due)
+            if initialise:
+                schedule_offer(db, item, preferences(db, database.privacy, item["_owner"]))
+            return
+        if initialise:
+            return
+        item = current_item(item)
+        item["version"] += 1
+        item["needsNewDates"] = True
+        database.privacy.update(db, item)
+        clear_updates(db, key)
+        db.execute("DELETE FROM link_outbox WHERE request_id=%s AND starts_with(channel,'staff:')", (key,))
+        if preferences(db, database.privacy, item["_owner"])["updates"]:
+            enqueue(db, item, "update:elapsed")
+        if consultant:
+            enqueue(db, item, "staff:elapsed")
+
+
 def notify_change(db, privacy, before, item, action, by_staff, channels, consultant):
     if item["_owner"] <= 0 or "telegram" not in channels:
         return
@@ -49,6 +93,16 @@ def notify_change(db, privacy, before, item, action, by_staff, channels, consult
         return
     key = item["id"]
     profile = preferences(db, privacy, item["_owner"])
+    if action != "link":
+        if action == "times":
+            item["_waitingSince"] = int(time.time())
+        elif action == "offer":
+            item["_waitingSince"] = timestamp(item["proposal"], "from")
+        if action not in ("cancel", "result"):
+            watch_dates(db, item)
+        db.execute("UPDATE notice_cards SET due=0 WHERE request_id=%s AND kind IN ('proposal','dates')", (key,))
+    if before.get("meeting") != item.get("meeting") or action == "result":
+        db.execute("UPDATE notice_cards SET due=0 WHERE request_id=%s AND kind='meeting'", (key,))
     if action in ("cancel", "result"):
         db.execute("DELETE FROM link_outbox WHERE request_id=%s", (key,))
         if action == "result":
@@ -70,8 +124,10 @@ def notify_change(db, privacy, before, item, action, by_staff, channels, consult
         if slot and slot["format"] == "online":
             if slot.get("location"):
                 for channel in channels:
-                    if previous:
-                        channel += ":link" if action == "link" else ":move"
+                    if action == "link":
+                        channel += ":replace" if previous.get("location") else ":link"
+                    elif previous:
+                        channel += ":move"
                     enqueue(db, item, channel)
                 db.execute("DELETE FROM link_outbox WHERE request_id=%s AND channel IN ('update:confirm','update:accept','update:move','update')", (key,))
             elif consultant:
@@ -90,8 +146,7 @@ def notify_change(db, privacy, before, item, action, by_staff, channels, consult
                 db.execute("DELETE FROM link_outbox WHERE request_id=%s AND channel='outcome'", (key,))
                 if expires < timestamp(slot, "to") and not item.get("rescheduleOptions"):
                     enqueue(db, item, "outcome", timestamp(slot, "to"))
-        if profile["updates"]:
-            enqueue(db, item, "update:expired", expires)
+        schedule_offer(db, item, profile)
     if action in ("accept", "confirm"):
         schedule(db, item, profile)
         if consultant:

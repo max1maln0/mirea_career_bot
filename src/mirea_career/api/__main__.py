@@ -3,13 +3,15 @@ import argparse
 from aiohttp import web
 
 from mirea_career.config import Settings
-from mirea_career.database import Database
 from mirea_career.consultations.repository import ConsultationRepository
+from mirea_career.database import Database
+from mirea_career.runtime_logs import configure_logging
 
 from .server import app_for
 
 
 def main():
+    configure_logging()
     parser = argparse.ArgumentParser()
     parser.add_argument("--container", action="store_true", help="Listen on the private Compose network")
     args = parser.parse_args()
