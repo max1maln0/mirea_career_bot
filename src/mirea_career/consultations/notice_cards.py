@@ -1,0 +1,169 @@
+"""Telegram actions and best-effort retirement of superseded consultation cards."""
+import asyncio
+import logging
+import time
+from dataclasses import dataclass
+from urllib.parse import urljoin
+from uuid import UUID, uuid4
+
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+
+from ..urls import checked_https
+from .notices import for_consultant, join_url
+from .review import timestamp
+
+log = logging.getLogger(__name__)
+
+LABELS = {
+    "staff:create": "📋 Рассмотреть заявку",
+    "staff:times": "📅 Посмотреть варианты",
+    "staff:reschedule": "📅 Рассмотреть перенос",
+    "update:create": "📋 Посмотреть заявку",
+    "update:offer": "📅 Рассмотреть предложение",
+    "update:respond": "📅 Ответить консультанту",
+    "update:closed": "📅 Выбрать новые даты",
+    "update:elapsed": "📅 Выбрать новые даты",
+    "missing_link": "🔗 Добавить ссылку",
+    "delivery:invalid": "🔗 Заменить ссылку",
+    "outcome": "📝 Указать результат",
+}
+
+
+def cabinet_button(base, path, text):
+    return InlineKeyboardButton(text=text, web_app=WebAppInfo(url=checked_https(urljoin(base, path))))
+
+
+def request_button(base, key, staff, label="📋 Открыть заявку", *, dates=False):
+    route = "/staff/requests/" if staff else "/consultations/"
+    key = key if isinstance(key, UUID) else UUID(key)
+    return cabinet_button(base, route + str(key) + ("?edit=dates" if dates else ""), label)
+
+
+def keyboard(base, item, channel):
+    rows = []
+    link = join_url(item, channel)
+    if link:
+        rows.append([InlineKeyboardButton(text="💻 Подключиться к встрече", url=link)])
+    if base:
+        staff = for_consultant(channel)
+        if channel in ("update:cancel", "update:withdraw"):
+            rows.append([cabinet_button(base, "/request", "📅 Записаться повторно")])
+        label = "📋 Открыть консультацию" if item.get("meeting") and not staff else "📋 Открыть заявку"
+        rows.append([request_button(base, item["id"], staff, LABELS.get(channel, label),
+                                    dates=channel in ("update:closed", "update:elapsed"))])
+    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+
+
+@dataclass(frozen=True, repr=False)
+class Card:
+    request_id: str
+    kind: str
+    channel: str
+    data: dict
+    original: dict | None
+
+
+def reference(item, channel, recipient, message_id) -> Card | None:
+    if channel in ("update:offer", "update:respond"):
+        kind, until = "proposal", timestamp(item["proposal"], "from")
+    elif channel in ("update:closed", "update:elapsed"):
+        kind, until = "dates", int(time.time()) + 30 * 86400
+    elif item.get("meeting") and (
+        channel.startswith(("telegram", "delivery:"))
+        or channel in ("update:confirm", "update:accept", "update:move", "reminder",
+                       "staff_reminder", "staff:accept", "staff:move", "missing_link", "link_pending")
+    ):
+        kind, until = "meeting", timestamp(item["meeting"], "to")
+    else:
+        return
+    data = {"recipient": recipient, "message": message_id, "until": until,
+            "staff": for_consultant(channel), "linked": bool(join_url(item, channel))}
+    return Card(item["id"], kind, channel, data, item.get(kind))
+
+
+def remember(db, privacy, card: Card, superseded: bool):
+    """Only store the encrypted reference. The original slot never goes into notice_cards."""
+    if not superseded and card.kind == "meeting":
+        # A link can change while Telegram is accepting the reminder.
+        row = db.execute("SELECT id, owner, payload FROM consultations WHERE id=%s", (card.request_id,)).fetchone()
+        superseded = not row or privacy.item(*row).get("meeting") != card.original
+        # A late confirmation already includes the appointment. Do not send an
+        # overdue reminder immediately afterwards when the server comes back.
+        if not superseded and (card.channel.startswith("telegram") or card.channel in (
+            "update:confirm", "update:accept", "update:move", "staff:accept", "staff:move",
+        )):
+            reminder = "staff_reminder" if card.data["staff"] else "reminder"
+            db.execute("DELETE FROM link_outbox WHERE request_id=%s AND channel=%s AND due<=%s",
+                       (card.request_id, reminder, int(time.time())))
+    if not superseded and card.kind == "proposal":
+        # Do not follow a delayed offer with a second prompt a few minutes later.
+        db.execute("""DELETE FROM link_outbox WHERE request_id=%s AND channel='update:respond'
+                      AND due<=%s""", (card.request_id, int(time.time()) + 6 * 3600))
+    key = uuid4()
+    payload = privacy.pack(f"notice:{key}:{card.request_id}:{card.kind}", card.data)
+    db.execute("INSERT INTO notice_cards (id, request_id, kind, payload, due) VALUES (%s,%s,%s,%s,%s)",
+               (key, card.request_id, card.kind, payload, 0 if superseded else card.data["until"]))
+
+
+def claim_card(database):
+    now = int(time.time())
+    with database.pool.connection() as db:
+        return db.execute("""
+            UPDATE notice_cards SET due=%s, attempts=attempts+1
+            WHERE id=(SELECT id FROM notice_cards WHERE due<=%s ORDER BY due, id
+                      LIMIT 1 FOR UPDATE SKIP LOCKED)
+            RETURNING id, request_id, kind, payload, attempts
+        """, (now + 120, now)).fetchone()
+
+
+def finish_card(database, key, attempt, delay):
+    with database.pool.connection() as db:
+        if delay:
+            db.execute("UPDATE notice_cards SET due=%s WHERE id=%s AND attempts=%s",
+                       (int(time.time()) + delay, key, attempt))
+        else:
+            db.execute("DELETE FROM notice_cards WHERE id=%s AND attempts=%s", (key, attempt))
+
+
+async def retire_one(database, bot, base):
+    job = await asyncio.to_thread(claim_card, database)
+    if not job:
+        return False
+    key, request_id, kind, payload, attempt = job
+    delay = 0
+    try:
+        data = database.privacy.unpack(f"notice:{key}:{request_id}:{kind}", payload)
+        expired = data["until"] <= time.time()
+        markup = None
+        if base:
+            markup = InlineKeyboardMarkup(inline_keyboard=[[request_button(base, request_id, data["staff"])]])
+        args = dict(chat_id=data["recipient"], message_id=data["message"], reply_markup=markup, request_timeout=12)
+        if expired and kind == "meeting":
+            # Keep the original date in chat history. Only the join action expires.
+            if data["linked"]:
+                await bot.edit_message_reply_markup(**args)
+        elif not (expired and kind == "dates"):
+            if kind == "proposal":
+                text = "ℹ️ Предложение больше не актуально."
+            elif kind == "dates":
+                text = "ℹ️ Варианты времени обновлены."
+            elif data["linked"]:
+                text = "ℹ️ Ссылка больше не актуальна."
+            else:
+                text = "ℹ️ Данные встречи изменились."
+            try:
+                await bot.edit_message_text(text + "\nТекущий статус — в заявке.", **args)
+            except TelegramBadRequest:
+                # The text might no longer be editable. Try removing the obsolete action.
+                await bot.edit_message_reply_markup(**args)
+    except (TelegramBadRequest, TelegramForbiddenError):
+        log.info("Notice no longer editable")
+    except Exception as exc:
+        log.warning("Notice update failed (%s)", type(exc).__name__)
+        if attempt < 8:
+            delay = min(600, 5 * 2 ** attempt)
+            if isinstance(exc, TelegramRetryAfter):
+                delay = max(delay, exc.retry_after)
+    await asyncio.to_thread(finish_card, database, key, attempt, delay)
+    return True
