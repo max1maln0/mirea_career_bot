@@ -1,11 +1,14 @@
 import hashlib
 import json
 import time
+from collections import OrderedDict
+from threading import Lock
 
 from ..database import Database
 from .errors import Problem
 from .models import Change, Request
 from .reminders import notify_change, preferences
+from .review import timestamp
 from .schedule import check_open, upcoming
 from .validation import OPTIONS
 from .views import cancelled_slot, public, summary
@@ -18,6 +21,9 @@ class ConsultationRepository:
         self.privacy = database.privacy
         self.channels: tuple[str, ...] = ()
         self.consultant: int | None = None
+        # Short-lived validation hints only. Never cache decrypted profiles or requests.
+        self._revisions: OrderedDict[bytes, tuple[str, int | None]] = OrderedDict()
+        self._revision_lock = Lock()
 
     def ready(self) -> bool:
         with self.database.pool.connection(timeout=1) as db:
@@ -33,24 +39,41 @@ class ConsultationRepository:
             return [serialize(self.privacy.item(*row)) for row in rows]
 
     def student_inbox(self, user: int, known: str | None):
-        # A schedule update can change both closures and pending requests.
+        owner = self.privacy.owner(user)
         with self.database.snapshot() as db:
+            # xmin changes on every UPDATE, including background jobs. Read the
+            # metadata and any required payloads in the same repeatable-read snapshot.
+            versions = db.execute(
+                "SELECT id::text, xmin::text FROM consultations WHERE owner=%s ORDER BY seq DESC", (owner,),
+            ).fetchall()
+            profile_version = db.execute(
+                "SELECT xmin::text FROM student_profiles WHERE owner=%s", (owner,),
+            ).fetchone()
+            closures = upcoming(db)
+            state = (self.channels, versions, profile_version, [(d, v["version"]) for d, v in closures.items()])
+            fingerprint = hashlib.sha256(owner + json.dumps(state).encode()).digest()
+            if known:
+                with self._revision_lock:
+                    hint = self._revisions.get(fingerprint)
+                    if hint and hint[0] == known and (hint[1] is None or time.time() < hint[1]):
+                        self._revisions.move_to_end(fingerprint)
+                        return {"unchanged": True}
             rows = db.execute(
-                "SELECT id, owner, payload FROM consultations WHERE owner=%s ORDER BY seq DESC",
-                (self.privacy.owner(user),),
+                "SELECT id, owner, payload FROM consultations WHERE owner=%s ORDER BY seq DESC", (owner,),
             ).fetchall()
             profile = preferences(db, self.privacy, user)
-            closures = upcoming(db)
 
         items = [public(self.privacy.item(*raw)) for raw in rows]
-        # A proposal can expire without a write. Include its effective status.
-        state = (user, self.channels, profile["version"],
-                 [(day, entry["version"]) for day, entry in closures.items()],
-                 [(item["id"], item["version"], item["status"]) for item in items])
-        student_revision = hashlib.sha256(json.dumps(state).encode()).hexdigest()
-        if student_revision == known:
+        # An unanswered offer expires without a database write.
+        expires = min((timestamp(i["proposal"], "from") for i in items if i.get("proposal")), default=None)
+        revision = hashlib.sha256(fingerprint + str(expires).encode()).hexdigest()
+        with self._revision_lock:
+            self._revisions[fingerprint] = (revision, expires)
+            if len(self._revisions) > 4096:
+                self._revisions.popitem(last=False)
+        if known == revision:
             return {"unchanged": True}
-        return {"items": items, "profile": profile, "closures": closures, "studentRevision": student_revision}
+        return {"items": items, "profile": profile, "closures": closures, "studentRevision": revision}
 
     def staff_inbox(self, known: str | None):
         with self.database.snapshot() as db:
