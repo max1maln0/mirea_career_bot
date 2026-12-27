@@ -75,8 +75,8 @@ def reference(item, channel, recipient, message_id) -> Card | None:
         kind, until = "dates", int(time.time()) + 30 * 86400
     elif item.get("meeting") and (
         channel.startswith(("telegram", "delivery:"))
-        or channel in ("update:confirm", "update:accept", "update:move", "reminder",
-                       "staff_reminder", "staff:accept", "staff:move", "missing_link", "link_pending")
+        or channel in ("update:confirm", "update:accept", "update:move", "update:kept", "reminder",
+                       "staff_reminder", "staff:accept", "staff:move", "staff:kept", "missing_link", "link_pending")
     ):
         kind, until = "meeting", timestamp(item["meeting"], "to")
     else:
@@ -95,7 +95,7 @@ def remember(db, privacy, card: Card, superseded: bool):
         # A late confirmation already includes the appointment. Do not send an
         # overdue reminder immediately afterwards when the server comes back.
         if not superseded and (card.channel.startswith("telegram") or card.channel in (
-            "update:confirm", "update:accept", "update:move", "staff:accept", "staff:move",
+            "update:confirm", "update:accept", "update:move", "update:kept", "staff:accept", "staff:move", "staff:kept",
         )):
             reminder = "staff_reminder" if card.data["staff"] else "reminder"
             db.execute("DELETE FROM link_outbox WHERE request_id=%s AND channel=%s AND due<=%s",

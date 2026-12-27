@@ -17,7 +17,8 @@ from .workflow import current_item
 FORMATS = {"online": "Онлайн", "in_person": "Очно", "any": "Любой"}
 STATES = {
     "in_review": "На рассмотрении", "needs_reply": "Ожидается ответ студента",
-    "move": "Запрошен перенос", "scheduled": "Назначена", "pending": "Итог не указан",
+    "move": "Запрошен перенос", "needs_dates": "Ждём новые даты",
+    "scheduled": "Назначена", "pending": "Итог не указан",
     "conducted": "Проведена", "no_show": "Неявка", "cancelled": "Отменена",
 }
 WAITING = ("in_review", "needs_reply", "move")
@@ -120,6 +121,9 @@ def make_row(item, basis, now):
     status = item["status"]
     if item.get("outcome"):
         status = item["outcome"]
+    elif item.get("needsNewDates") and status in ("in_review", "scheduled"):
+        # Waiting for the student's dates takes precedence over a pending move.
+        status = "needs_dates"
     elif item.get("rescheduleOptions") and not item.get("proposal"):
         status = "move"
     elif status == "scheduled" and meeting["date"] + meeting["to"] <= now:

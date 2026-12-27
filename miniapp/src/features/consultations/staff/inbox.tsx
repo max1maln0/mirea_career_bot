@@ -183,8 +183,8 @@ function Inbox({ archive, id }: { archive: boolean; id?: string }) {
                       item.meeting.date + item.meeting.to > now.date + now.time && (
                         <span className="block text-sm font-semibold text-attention">Нужна ссылка на встречу</span>
                       )}
-                    {item.rescheduleOptions && !item.proposal && <span className="block text-sm font-semibold text-attention">Запрошен перенос</span>}
-                    {item.needsNewDates ? <span className="block text-sm font-semibold text-attention">Ожидаем новые даты</span>
+                    {item.rescheduleOptions && !item.proposal && !item.needsNewDates && <span className="block text-sm font-semibold text-attention">Запрошен перенос</span>}
+                    {item.needsNewDates ? <span className="block text-sm font-semibold text-attention">Ждём новые даты</span>
                       : next ? <span className="mt-2 flex items-center gap-1.5 text-[13px] font-medium text-brand">
                       <Clock3 size={14} className="shrink-0"/>{intervalLabel(next)}</span>
                       : item.status !== "cancelled" && <span className="block text-sm text-attention">Нужно предложить новое время</span>}

@@ -50,8 +50,9 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
   const canConfirm = (!item.meeting || !!item.rescheduleOptions) &&
     (item.format === "any" || item.format === format) &&
     options.some((slot) => slot.date === time.date && slot.from <= time.from && slot.to >= time.to);
-  const unchanged = !canConfirm && item.meeting?.date === time.date && item.meeting.from === time.from &&
+  const sameSlot = item.meeting?.date === time.date && item.meeting.from === time.from &&
     item.meeting.to === time.to && item.meeting.format === format;
+  const unchanged = !canConfirm && sameSlot;
 
   return (
     <main className="space-y-4 wrap-anywhere">
@@ -77,7 +78,7 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
             <p className="text-sm text-muted">{item.meeting.location}</p>}
         </div>}
         {item.proposal && <p className="text-attention">Ждём ответа студента · {intervalLabel(item.proposal)} · {formatLabels[item.proposal.format]}</p>}
-        {item.needsNewDates && <p className="text-sm text-attention"><strong>Ожидаем новые даты.</strong> Выбранное время закрыто. Можно предложить свой вариант.</p>}
+        {item.needsNewDates && <p className="text-sm text-attention"><strong>Ждём новые даты.</strong> Варианты студента недоступны. Можно предложить своё время.</p>}
       </section>
       {item.meeting && !activeMeeting && !item.outcome && (item.rescheduleOptions || item.proposal) && (
         <details className={panel}>
@@ -179,7 +180,9 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
             {!canConfirm && <p className="text-sm text-muted">{unchanged
               ? "Встреча уже назначена на это время. Измените время или формат."
               : "Сначала студенту нужно подтвердить новые условия."}</p>}
-            <button disabled={busy || !!timeIssue || !!reserved || unchanged} className={button + " disabled:opacity-50"}>{canConfirm ? "Назначить встречу" : "Предложить вариант"}</button>
+            <button disabled={busy || !!timeIssue || !!reserved || unchanged} className={button + " disabled:opacity-50"}>
+              {!canConfirm ? "Предложить вариант" : sameSlot ? "Оставить прежнее время" : "Назначить встречу"}
+            </button>
           </form>}
           {cancel ? (
             <section className={panel}>

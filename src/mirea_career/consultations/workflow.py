@@ -17,6 +17,13 @@ def current_item(item: dict, now: str | None = None) -> dict:
     return result
 
 
+def same_slot(first: dict | None, second: dict | None) -> bool:
+    """A changed connection link alone does not move a consultation."""
+    return first is not None and second is not None and all(
+        first[key] == second[key] for key in ("date", "from", "to", "format")
+    )
+
+
 def check_availability(others: Iterable[dict], slot: dict) -> None:
     """All administrators manage the same consultant's calendar."""
     for other in others:
@@ -94,7 +101,7 @@ def transition(item: dict, change: Change, user: int, staff: bool, others: Itera
         else:
             slot = change.appointment.model_dump(by_alias=True)
             consultant = user
-            if meeting and all(meeting[key] == slot[key] for key in ("date", "from", "to", "format")):
+            if same_slot(meeting, slot):
                 if action == "offer":
                     raise Problem(409, "Встреча уже назначена на это время. Измените время или формат.")
                 if not slot.get("location"):

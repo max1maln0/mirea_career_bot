@@ -2,7 +2,7 @@
 import time
 
 from .review import deadline, timestamp, watch_dates
-from .workflow import current_item
+from .workflow import current_item, same_slot
 
 
 def preferences(db, privacy, user):
@@ -87,6 +87,9 @@ def check_dates(database, job, *, consultant):
 def notify_change(db, privacy, before, item, action, by_staff, channels, consultant):
     if item["_owner"] <= 0 or "telegram" not in channels:
         return
+    if action == "result" and before.get("outcome"):
+        # A note or outcome correction must not drop or duplicate a queued closure.
+        return
     if action in ("offer", "times") and all(
         item.get(field) == before.get(field) for field in ("status", "proposal", "intervals", "rescheduleOptions")
     ):
@@ -106,6 +109,8 @@ def notify_change(db, privacy, before, item, action, by_staff, channels, consult
     if action in ("cancel", "result"):
         db.execute("DELETE FROM link_outbox WHERE request_id=%s", (key,))
         if action == "result":
+            if profile["updates"] and (before.get("rescheduleOptions") or current_item(before).get("proposal")):
+                enqueue(db, item, "update:move_closed")
             return
     if action != "link":
         clear_updates(db, key)
@@ -113,6 +118,7 @@ def notify_change(db, privacy, before, item, action, by_staff, channels, consult
 
     slot = item.get("meeting")
     previous = before.get("meeting")
+    kept = same_slot(previous, slot)
     if slot != previous:
         db.execute("""
             DELETE FROM link_outbox WHERE request_id=%s AND (
@@ -124,12 +130,13 @@ def notify_change(db, privacy, before, item, action, by_staff, channels, consult
         if slot and slot["format"] == "online":
             if slot.get("location"):
                 for channel in channels:
-                    if action == "link":
+                    if action == "link" or kept:
                         channel += ":replace" if previous.get("location") else ":link"
                     elif previous:
                         channel += ":move"
                     enqueue(db, item, channel)
-                db.execute("DELETE FROM link_outbox WHERE request_id=%s AND channel IN ('update:confirm','update:accept','update:move','update')", (key,))
+                db.execute("""DELETE FROM link_outbox WHERE request_id=%s AND channel IN
+                              ('update:confirm','update:accept','update:move','update:kept','update')""", (key,))
             elif consultant:
                 enqueue(db, item, "missing_link", timestamp(slot, "from") - 900)
 
@@ -159,7 +166,7 @@ def notify_change(db, privacy, before, item, action, by_staff, channels, consult
     elif action == "cancel" and not by_staff:
         event = "withdraw"
     elif action in ("accept", "confirm") and previous:
-        event = "move"
+        event = "kept" if kept else "move"
     if consultant and not by_staff:
         enqueue(db, item, "staff:" + event)
     # A confirmed link already contains the appointment and serves as confirmation.

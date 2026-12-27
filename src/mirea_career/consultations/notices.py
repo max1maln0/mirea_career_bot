@@ -173,12 +173,20 @@ def notice(item, channel):
         heading = "🗓 Консультант предложил время" if event == "offer" else "⏳ Подтверди время консультации"
         body = (heading + "\n" + describe(proposal) +
                 "\n\nПодтверди встречу до её начала или предложи другие даты." + previous)
-    elif event in ("confirm", "accept", "move"):
+    elif event == "move_closed":
+        if (not slot or not item.get("outcome") or item["status"] != "scheduled"
+                or proposal or item.get("rescheduleOptions") or slot["date"] + slot["to"] > now):
+            return None
+        body = ("📋 Запрос на перенос закрыт\n" + when(slot) +
+                "\n\nКонсультант указал итог встречи. Новое время не назначено. Подробности — в заявке.")
+    elif event in ("confirm", "accept", "move", "kept"):
         if not active:
             return None
         heading = "Студент подтвердил встречу" if staff else "Консультация назначена"
         if event == "move":
             heading = "Студент подтвердил перенос" if staff else "Консультация перенесена"
+        elif event == "kept":
+            heading = "Время встречи осталось прежним"
         body = f"✅ {heading}\n" + describe(slot)
         if slot["format"] == "online" and not slot.get("location"):
             body += waiting
