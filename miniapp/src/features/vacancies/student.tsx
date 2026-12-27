@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, ArrowUpRight, ChevronDown, MapPin, Monitor, RefreshCw, SlidersHorizontal, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, ChevronDown, Mail, MapPin, Monitor, RefreshCw, SlidersHorizontal, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { CampusArt } from "@/components/campus-art";
 import { SearchField } from "@/components/search-field";
@@ -48,6 +48,10 @@ function VacancyCard({ item }: { item: PublishedVacancy }) {
         Откликнуться<ArrowUpRight size={17}/>
       </a>
     </div>
+    {expanded && <StudentLink href={"/letters?vacancy=" + encodeURIComponent(item.id)}
+      className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-soft px-3 text-sm font-semibold text-brand-deep">
+      <Mail size={17} aria-hidden="true"/> Составить письмо
+    </StudentLink>}
   </article>;
 }
 
@@ -101,8 +105,11 @@ export function StudentVacancies() {
   const found = items?.filter(item => (mode === "all" || mode === item.mode) && matches(item, query));
   const visible = found?.filter(item => kind === "all" || kind === item.kind);
   return <main className="space-y-4">
-    <header className="flex items-center justify-between">
+    <header className="flex flex-wrap items-center gap-1">
       <h1 className="text-3xl font-bold tracking-tight">Вакансии</h1>
+      <StudentLink href="/letters" className="ml-auto flex min-h-11 items-center gap-1.5 px-1 text-sm font-semibold text-brand">
+        <Mail size={17} aria-hidden="true"/>Письма
+      </StudentLink>
       <button aria-label="Обновить вакансии" disabled={loading} onClick={reload}
         className="grid size-11 place-items-center rounded-full text-brand">
         <RefreshCw size={19} className={loading ? "motion-safe:animate-spin" : ""}/>

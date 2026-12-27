@@ -19,6 +19,7 @@ from mirea_career.consultations.resume import MAX_BODY, decode_resume
 from mirea_career.consultations.schedule import ScheduleEdit, update_schedule
 from mirea_career.consultations.validation import MESSAGES
 from mirea_career.events import Events
+from mirea_career.letters.service import Letters
 from mirea_career.limits import RequestLimit
 from mirea_career.notifications import enable_notifications
 from mirea_career.resume_builder.encryption import EncryptedDataError
@@ -75,6 +76,7 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
 
     events = Events(store.database)
     cabinet = Cabinet(store.database)
+    letters = Letters(store.database)
     reports = Reports(store.database, staff_ids)
     workers = DeliveryWorkers()
     exports = RequestLimit(5)
@@ -111,6 +113,15 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
             key = keys[0] if keys else None
             if len(keys) > 1 or (key is not None and str(UUID(key)) != key):
                 raise Problem(400, "Некорректный номер заявки.")
+            if req.path == "/letters":
+                if staff or key:
+                    raise Problem(403, "Письма доступны только владельцу студенческого кабинета.")
+                body = None
+                if req.method == "POST":
+                    body = await read_json(req)
+                    if not isinstance(body, dict):
+                        raise Problem(400, "Проверь данные письма.")
+                return web.json_response(await letters.handle(user, body))
             if req.path == "/resume":
                 if req.method == "GET":
                     if not key:
@@ -263,8 +274,11 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
         store.consultant = consultant if consultant is not None else (next(iter(staff_ids)) if len(staff_ids) == 1 else None)
         enable_notifications(workers, store, app_url)
         workers.add("reports", reports.deliver, max_idle=600)
+        workers.add("letter_cleanup", letters.cleanup, max_idle=600)
         workers.enable(app, token)
     app.router.add_get("/health", health)
+    app.router.add_get("/letters", handle, allow_head=False)
+    app.router.add_post("/letters", handle)
     app.router.add_post("/resume", handle)
     app.router.add_get("/resume", handle, allow_head=False)
     app.router.add_post("/profile", handle)

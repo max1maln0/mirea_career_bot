@@ -1,0 +1,429 @@
+"""The private letter wizard. Only the encrypted session holds button arguments and drafts."""
+
+from dataclasses import dataclass, field
+
+from mirea_career.consultations.errors import Problem
+
+STYLES = {"business": "Деловой", "natural": "Естественный", "short": "Краткий"}
+QUESTIONS = {
+    "title": ("Должность", "Как называется вакансия? Например, «Стажёр-аналитик».", 2, 140),
+    "company": ("Компания", "Как называется компания? Если не знаешь, пропусти этот шаг.", 0, 140),
+    "description": ("Описание вакансии", "Пришли задачи и требования из вакансии. Достаточно ключевых пунктов.", 3, 6000),
+    "education": ("Образование", "Где и на кого ты учишься или учился? Укажи направление и курс или год выпуска.", 2, 300),
+    "skills": ("Навыки", "Что ты умеешь? Перечисли несколько навыков, например SQL, анализ данных, Excel.", 2, 500),
+    "experience": ("Опыт", "Расскажи о работе, стажировке или учебном проекте. Что ты сделал и что получилось?", 2, 1200),
+    "motivation": ("Мотивация", "Что тебя заинтересовало в этой вакансии? Одного предложения достаточно.", 0, 400),
+    "text": ("Правка письма", "Скопируй письмо из предыдущего сообщения и пришли исправленный текст целиком.", 10, 1800),
+}
+FACTS = ("education", "skills", "experience", "motivation")
+PAGE = 5
+HOME = ("⬅️ К письмам", "home")
+BACK = ("⬅️ Назад", "review")
+COPY_HINT = "Чтобы скопировать письмо целиком, зажми его текст или щёлкни правой кнопкой и выбери «Копировать»."
+VACANCY_HINT = (
+    "✍️ Своя вакансия\n\n"
+    "Пришли только должность, и я спрошу остальное по шагам. "
+    "Можно сразу одним сообщением, каждое поле с новой строки.\n\n"
+    "1. Должность\n2. Компания или «—», если она неизвестна\n3. Задачи и требования\n\n"
+    "Пример\nСтажёр-аналитик\nСтудия данных\nПисать запросы на SQL, собирать отчёты в Excel.\n\n"
+    "Должность и компания — до 140 знаков каждая. Описание — до 6000 знаков, можно в несколько строк."
+)
+
+
+@dataclass
+class Card:
+    text: str
+    rows: list = field(default_factory=list)
+    policy: bool = False
+    copyable: bool = False
+    editor: str = ""
+
+    def row(self, *buttons):
+        self.rows.append(buttons)
+
+
+def short(text, limit=58):
+    value = " ".join(text.split())
+    return value if len(value) <= limit else value[:limit - 1].rstrip() + "…"
+
+
+def position(data):
+    return " · ".join(filter(None, (data["title"], data.get("company"))))
+
+
+def field_value(name, text):
+    label, _, lower, upper = QUESTIONS[name]
+    text = text.strip()
+    if name == "company" and text in ("—", "–", "-"):
+        return ""
+    if name in ("title", "company") and "\n" in text:
+        raise Problem(422, f"Поле «{label}» должно занимать одну строку.")
+    if not text or not lower <= len(text) <= upper or any(
+        not c.isprintable() and c not in "\n\t\u00a0\u202f\u200d" for c in text
+    ):
+        raise Problem(422, f"Проверь поле «{label}». Пришли текст от {max(1, lower)} до {upper} знаков.")
+    return text
+
+
+def parse_vacancy(text):
+    parts = text.split("\n", 2)
+    if len(parts) < 3 or not parts[2].strip():
+        raise Problem(422, "Пришли должность, компанию или «—» и описание с отдельных строк. "
+                           "Для пошагового ввода отправь только должность.")
+    title = field_value("title", parts[0])
+    company = field_value("company", parts[1]) if parts[1].strip() else ""
+    return title, company, field_value("description", parts[2])
+
+
+def listing(title, items, page, action, select):
+    page = min(page, max(0, (len(items) - 1) // PAGE))
+    card = Card(title)
+    for item in items[page * PAGE:(page + 1) * PAGE]:
+        label = short(position(item), 43)
+        date = item.get("updated") or item.get("date")
+        card.row((f"{label} · {date}" if date else label, select, item["id"]))
+    arrows = []
+    if page:
+        arrows.append(("← Назад", action, page - 1))
+    if (page + 1) * PAGE < len(items):
+        arrows.append(("Ещё →", action, page + 1))
+    if arrows:
+        card.row(*arrows)
+    return card
+
+
+class LetterDialog:
+    def __init__(self, letters, user, state):
+        self.letters = letters
+        self.user = user
+        self.state = state
+        self.draft = state.setdefault("draft", {})
+
+    async def call(self, action, **values):
+        return await self.letters.handle(self.user, {"action": action, **values})
+
+    async def home(self):
+        data = await self.letters.handle(self.user)
+        self.state["cloud"] = data["cloud"]
+        card = Card(
+            "✉️ Сопроводительное письмо\n\n"
+            "Выбери вакансию и готовое резюме или ответь на несколько вопросов. "
+            "Проверь письмо перед отправкой. Работодателю бот ничего не отправит.\n\n"
+            "Черновик доступен час после последнего действия. Сохранённые письма останутся в разделе «Мои письма»."
+        )
+        if self.state.get("changed") or self.draft:
+            card.row(("▶️ Продолжить", "continue"))
+        card.row(("✍️ Новое письмо", "new"))
+        card.row((f"📂 Мои письма · {len(data['letters'])}", "library"))
+        card.row(("⬅️ В главное меню", "exit"))
+        return card
+
+    def sources(self):
+        card = Card("💼 Вакансия\n\nДля какой вакансии готовим письмо?")
+        if self.state.get("reviewed") and not self.draft.get("vacancyId"):
+            card.text += "\n\nСейчас — " + position(self.draft)
+            card.row(("Должность", "fact", "title"), ("Компания", "fact", "company"))
+            card.row(("✏️ Изменить описание", "fact", "description"))
+        card.row(("🎓 Вакансии Центра карьеры", "jobs"))
+        card.row(("✍️ Ввести вручную", "manual"))
+        card.row(BACK if self.state.get("reviewed") else HOME)
+        return card
+
+    async def resumes(self, page=0):
+        data = await self.letters.handle(self.user)
+        items = data["resumes"]
+        details = data.get("profile", {})
+        profile = details.get("noExperience") or any(details.get(key, "").strip() for key in FACTS[:3])
+        if profile:
+            hint = ("Выбери резюме или возьми данные из профиля. " if items else "Возьми данные из профиля. ")
+            hint += "Если в резюме чего-то нет, дополню из профиля." if items else "Останется заполнить только пустые поля."
+        else:
+            hint = "Выбери резюме или заполни короткую анкету." if items else "Готовых резюме пока нет. Заполни короткую анкету."
+        card = listing(f"📄 Обо мне\n\n{position(self.draft)}\n\n{hint}", items, page, "resumes", "resume")
+        card.row(("👤 Из профиля" if profile else "📝 Короткая анкета", "survey"))
+        card.row(BACK if self.state.get("reviewed") else ("⬅️ К вакансии", "sources"))
+        return card
+
+    def ask(self, field_name, target):
+        self.state["question"] = [field_name, target]
+        label, prompt, minimum, limit = QUESTIONS[field_name]
+        text = f"✍️ {label}\n\n{prompt}\nДо {limit} знаков."
+        if field_name == "title" and target == "fill":
+            text = VACANCY_HINT
+        if field_name != "text" and self.draft.get(field_name):
+            text += "\n\nСейчас\n" + short(self.draft[field_name], 1200)
+        card = Card(text)
+        if not minimum:
+            card.row(("Пропустить", "skip", [field_name, target]))
+        if field_name == "experience":
+            card.row(("Опыта пока нет", "skip", [field_name, target]))
+        if field_name == "text":
+            card.row(("⬅️ К письму", "preview"))
+        elif target == "review":
+            card.row(BACK)
+        elif field_name in ("company", "description"):
+            prior = "title" if field_name == "company" else "company"
+            card.row(("⬅️ Назад", "previous", prior))
+        elif field_name in FACTS:
+            card.row(("⬅️ К выбору резюме", "resumes"))
+        else:
+            card.row(("⬅️ К вакансии", "sources"))
+        return card
+
+    async def answer(self, text):
+        name, target = self.state["question"]
+        text = (text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+        if name == "title" and target == "fill" and "\n" in text:
+            title, company, text = parse_vacancy(text)
+            self.draft.update(title=title, company=company)
+            name = "description"
+        upper = QUESTIONS[name][3]
+        if target == "append":
+            remaining = upper - len(self.draft[name])
+            if not text or len(text) > remaining:
+                raise Problem(422, f"Осталось {remaining} знаков. Сократи продолжение или нажми «Готово».")
+            text = self.draft[name] + ("\n" if len(text) < remaining else "") + text
+        text = field_value(name, text)
+        # Telegram splits a long pasted vacancy into consecutive messages.
+        if name == "description" and target != "append" and 3000 <= len(text) < upper:
+            self.draft[name] = text
+            self.state["question"] = [name, "append"]
+            card = Card(
+                f"📄 Описание вакансии\n\nПринято {len(text)} знаков из {upper}. "
+                "Пришли продолжение одним сообщением или нажми «Готово»."
+            )
+            card.row(("✅ Готово", "fill"))
+            return card
+        return await self.accept(name, "fill" if target == "append" else target, text)
+
+    async def accept(self, name, target, text):
+        if name == "text":
+            self.state["output"]["text"] = text
+            self.state["changed"] = True
+        else:
+            self.draft[name] = text
+            if name == "experience":
+                self.draft["noExperience"] = not text
+        return await self.act(target)
+
+    async def fill(self):
+        for name in ("title", "company", "description"):
+            if not self.draft.get("vacancyId") and name not in self.draft:
+                return self.ask(name, "fill")
+        if "skills" not in self.draft:
+            return await self.resumes()
+        for name in FACTS:
+            if name == "experience" and self.draft.get("noExperience"):
+                continue
+            if name not in self.draft or len(self.draft[name]) < QUESTIONS[name][2]:
+                return self.ask(name, "fill")
+        return self.review()
+
+    def review(self):
+        self.state["reviewed"] = True
+        draft = self.draft
+        facts = [f"{QUESTIONS[key][0]}\n{draft[key] or 'Опыта пока нет'}" for key in FACTS
+                 if key != "motivation" or draft[key]]
+        style = draft.setdefault("style", "business")
+        card = Card(
+            f"📋 Проверь данные\n\n{position(draft)}\n{short(draft['description'], 390)}\n\n"
+            + "\n\n".join(facts)
+            + "\n\nВыбери стиль. Кнопка «Подготовить письмо» создаст текст внутри сервиса.\n\n" + COPY_HINT
+        )
+        card.row(*((("✓ " if style == key else "") + label, "style", key) for key, label in STYLES.items()))
+        card.row(("💼 Вакансия", "sources"), ("📝 Обо мне", "facts"))
+        card.row(("✉️ Подготовить письмо", "generate"))
+        if self.state.get("cloud"):
+            card.row(("✨ С помощью GigaChat", "cloud"))
+        if self.state.get("changed"):
+            card.row(("⬅️ К письму", "preview"))
+        card.row(HOME)
+        return card
+
+    def preview(self):
+        output = self.state["output"]
+        card = Card(output["text"], copyable=True)
+        if self.state.get("changed"):
+            card.row(("💾 Сохранить", "confirm_save"), ("✏️ Изменить", "edit"))
+        else:
+            card.row(("✏️ Изменить текст", "edit"))
+        if output.get("id"):
+            if not self.state.get("changed"):
+                card.editor = output["id"]
+                card.row(("🗑 Удалить", "confirm_delete"))
+            else:
+                card.row(("Отменить правки", "open", output["id"]))
+        else:
+            card.row(("🔄 Другой вариант", "another"), ("📋 К данным", "review"))
+        card.row(HOME)
+        return card
+
+    async def generate(self, cloud=False, another=False):
+        draft = self.draft
+        variant = (draft.get("variant", 0) + int(another)) % 4
+        vacancy = ({"vacancyId": draft["vacancyId"]} if draft.get("vacancyId")
+                   else {key: draft[key] for key in ("title", "company", "description")})
+        output = await self.call(
+            "generate", consent=True, **vacancy, **{key: draft[key] for key in FACTS},
+            noExperience=draft["noExperience"], style=draft["style"], variant=variant, cloud=cloud,
+        )
+        draft["variant"] = variant
+        self.state.update(output=output, changed=True)
+        return self.preview()
+
+    async def library(self, page=0, notice=""):
+        items = (await self.letters.handle(self.user))["letters"]
+        title = f"📂 Мои письма · {len(items)} из 20\n\n{notice}"
+        title += "Выбери письмо, чтобы открыть или изменить его.\n\n" + COPY_HINT if items else "Здесь появятся сохранённые письма."
+        card = listing(title, items, page, "library", "select")
+        card.row(HOME)
+        return card
+
+    async def documents(self, action, arg):
+        state = self.state
+        if action == "library":
+            return await self.library(arg or 0)
+        if action == "select" and (state.get("changed") or self.draft):
+            card = Card("Открыть сохранённое письмо?\n\nТекущий черновик будет заменён. Сохранённые письма останутся в папке.")
+            card.row(("Открыть", "open", arg))
+            card.row(("⬅️ К черновику", "continue"))
+            return card
+        if action in ("select", "open"):
+            output = await self.call("open", id=arg)
+            self.draft.clear()
+            state.pop("reviewed", None)
+            state.update(output=output, changed=False)
+            return self.preview()
+        if action == "preview":
+            return self.preview()
+        if action == "edit":
+            return self.ask("text", "preview")
+        output = state["output"]
+        if action == "confirm_save":
+            note = "Правки заменят сохранённый текст." if output.get("id") else "Письмо появится в папке «Мои письма»."
+            card = Card(
+                f"💾 Сохранение письма\n\n{position(output)}\n\n{note} "
+                "Текст хранится в зашифрованном виде до удаления. Можно сохранить до 20 писем.",
+                policy=True,
+            )
+            card.row(("💾 Сохранить", "save"))
+        elif action == "save":
+            values = {k: output[k] for k in ("title", "company", "style", "text", "id", "version") if k in output}
+            result = await self.call("save", **values, consent=True)
+            self.draft.clear()
+            state.pop("reviewed", None)
+            state.update(output=result, changed=False)
+            card = Card("✅ Письмо сохранено\n\n" + position(result) + "\n\n" + COPY_HINT, editor=result["id"])
+            card.row(("📄 Открыть текст", "preview"))
+            card.row(("📂 Мои письма", "library"))
+            card.row(HOME)
+            return card
+        elif action == "confirm_delete":
+            card = Card(
+                "🗑 Удалить письмо?\n\n" + position(output) +
+                "\n\nВосстановить письмо не получится. Сообщения в чате останутся."
+            )
+            card.row(("🗑 Да, удалить", "delete"))
+        elif action == "delete":
+            await self.call("delete", id=output["id"], version=output["version"])
+            state.pop("output", None)
+            return await self.library(notice="Письмо удалено.\n\n")
+        else:
+            raise Problem(409, "Открой письма заново через /letters.")
+        card.row(("⬅️ К письму", "preview"))
+        return card
+
+    async def act(self, action, arg=None):
+        state, draft = self.state, self.draft
+        state.pop("question", None)
+        if action == "home":
+            return await self.home()
+        if action == "continue":
+            if state.get("changed") and (state.get("reviewed") or not draft):
+                return self.preview()
+            return await self.fill()
+        if action == "new":
+            card = Card(
+                "🔐 Обработка персональных данных\n\n"
+                "Сервис использует ответы и выбранные сведения из резюме для подготовки письма. "
+                "Черновик хранится час после последнего действия. Не присылай паспортные данные и контакты.\n\n"
+                "Даёшь согласие на обработку персональных данных для подготовки письма?"
+                + ("\n\nНовая анкета заменит несохранённый черновик." if state.get("changed") or draft else ""),
+                policy=True,
+            )
+            card.row(("✅ Даю согласие", "begin"))
+            card.row(HOME)
+            return card
+        if action == "begin":
+            draft.clear()
+            for key in ("output", "changed", "reviewed"):
+                state.pop(key, None)
+            return self.sources()
+        if action == "sources":
+            return self.sources()
+        if action == "jobs":
+            items = await self.letters.vacancies(self.user)
+            hint = "Выбери вакансию." if items else "Активных вакансий пока нет."
+            card = listing(f"🎓 Вакансии Центра карьеры\n\n{hint}", items, arg or 0, "jobs", "job")
+            card.row(("✍️ Ввести вручную", "manual"))
+            card.row(("⬅️ Назад", "sources"))
+            return card
+        if action == "job":
+            items = await self.letters.vacancies(self.user)
+            job = next((item for item in items if item["id"] == arg), None)
+            if not job:
+                raise Problem(404, "Вакансия больше недоступна. Выбери другую.")
+            draft.update(vacancyId=arg, title=job["title"], company=job["company"], description=job["description"])
+            return await self.fill()
+        if action == "manual":
+            for key in ("vacancyId", "title", "company", "description"):
+                draft.pop(key, None)
+            state.pop("reviewed", None)
+            return self.ask("title", "fill")
+        if action == "previous":
+            return self.ask(arg, "fill")
+        if action == "resumes":
+            return await self.resumes(arg or 0)
+        if action in ("resume", "survey"):
+            data = await self.letters.handle(self.user)
+            profile = data.get("profile", {})
+            resume = await self.call("resume", id=arg) if action == "resume" else {}
+            for key in FACTS[:3]:
+                value = resume.get(key, "")
+                draft[key] = value if len(value) >= 2 else profile.get(key, "")
+            draft["education"] = draft["education"] or data["education"]
+            draft["noExperience"] = not draft["experience"] and bool(profile.get("noExperience"))
+            state.pop("reviewed", None)
+            return await self.fill()
+        if action == "fill":
+            return await self.fill()
+        if action == "skip":
+            return await self.accept(*arg, "")
+        if action == "facts":
+            card = Card("📝 Обо мне\n\nЧто нужно изменить?")
+            for key in FACTS:
+                card.row((QUESTIONS[key][0], "fact", key))
+            card.row(("📄 Выбрать другое резюме", "resumes"))
+            card.row(BACK)
+            return card
+        if action == "fact":
+            return self.ask(arg, "review")
+        if action == "style":
+            draft["style"] = arg
+            return self.review()
+        if action == "review":
+            return self.review()
+        if action == "cloud" or (action == "another" and state["output"].get("source") == "cloud"):
+            card = Card(
+                "✨ Подготовить письмо с GigaChat?\n\n"
+                "В GigaChat через Cloud.ru уйдут только общие теги навыков и задач. "
+                "Личные данные и исходные тексты останутся в сервисе.\n\n"
+                "Подтверждение действует на одну генерацию."
+            )
+            card.row(("✅ Разрешить один раз", "generate_cloud", action == "another"))
+            card.row(("Подготовить локально", "generate", action == "another"))
+            card.row(BACK)
+            return card
+        if action in ("generate", "generate_cloud", "another"):
+            return await self.generate(cloud=action == "generate_cloud", another=action == "another" or bool(arg))
+        return await self.documents(action, arg)

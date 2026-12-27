@@ -22,7 +22,7 @@ export function BottomNav() {
   const pathname = usePathname();
   const tabs = pathname === "/staff" || pathname.startsWith("/staff/") ? staffTabs : studentTabs;
 
-  if (pathname === "/request") return null;
+  if (pathname === "/request" || pathname === "/letters") return null;
   return (
     <nav aria-label="Основная навигация" className="nav-shell fixed inset-x-0 bottom-0 z-10 mx-auto max-w-[30rem]">
       <ul className={"grid px-1 " + (tabs === staffTabs ? "grid-cols-4" : "grid-cols-[1fr_1.36fr_1fr_1fr]")}>

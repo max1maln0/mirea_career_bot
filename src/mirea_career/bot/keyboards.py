@@ -5,6 +5,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 SHOW_ABOUT = "menu:about"
 SHOW_MAIN = "menu:main"
 SHOW_HELP = "help:home"
+SHOW_LETTERS = "letter:open"
 
 
 def career_links() -> list[InlineKeyboardButton]:
@@ -29,8 +30,12 @@ def main_keyboard(
     if resume:
         rows.append([InlineKeyboardButton(text="📄 Конструктор резюме", callback_data="cv:open")])
     about = InlineKeyboardButton(text="ℹ️ О нас", callback_data=SHOW_ABOUT)
-    help_button = InlineKeyboardButton(text="❓ Помощь", callback_data=SHOW_HELP)
-    rows.extend([[about, help_button]] if mini_app_url and resume else [[about], [help_button]])
+    if not staff and resume:
+        rows.append([InlineKeyboardButton(text="✉️ Сопроводительное письмо", callback_data=SHOW_LETTERS)])
+        rows.append([about])
+    else:
+        help_button = InlineKeyboardButton(text="❓ Помощь", callback_data=SHOW_HELP)
+        rows.extend([[about, help_button]] if mini_app_url and resume else [[about], [help_button]])
     rows.append(career_links())
     return InlineKeyboardMarkup(inline_keyboard=rows)
 

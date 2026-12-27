@@ -4,7 +4,7 @@ function reject(status: number, error: string) {
   return Response.json({ error }, { status, headers: { "Cache-Control": "private, no-store" } });
 }
 
-export async function forward(request: NextRequest, resource: "events" | "consultations" | "archive" | "profile" | "vacancies" | "resume" | "schedule") {
+export async function forward(request: NextRequest, resource: "events" | "consultations" | "archive" | "profile" | "vacancies" | "resume" | "schedule" | "letters") {
   const init = request.headers.get("x-telegram-init-data") ?? "";
   const site = request.headers.get("sec-fetch-site");
   if ((site && site !== "same-origin") || request.headers.get("x-mini-app") !== "1" || init.length > 8192) {

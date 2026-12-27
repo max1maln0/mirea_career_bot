@@ -1,0 +1,113 @@
+import { Check, Copy, FolderOpen, RefreshCw, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
+import { consent as policy } from "@contracts/options.json";
+import { Back, Confirm, Form, input, link, Notice, primary, secondary, Status, type Confirmation } from "./controls";
+import { styles, useAction, type Generated, type Saved } from "./model";
+import { StylePicker, type Options } from "./profile";
+
+type Props = {
+  letter: Saved | Generated; back: () => void; library: () => void;
+  next?: { generate: (options: Options) => void; busy: boolean; cloud: boolean; error: string };
+};
+
+export function Editor({ letter, back, library, next }: Props) {
+  const [saved, setSaved] = useState<Saved | undefined>("id" in letter ? letter : undefined);
+  const [text, setText] = useState(letter.text);
+  const [copied, setCopied] = useState("");
+  const [prompt, setPrompt] = useState<Confirmation>();
+  const [options, setOptions] = useState<Options>({ style: letter.style, cloud: false });
+  const box = useRef<HTMLTextAreaElement>(null);
+  const request = useAction();
+  const busy = request.busy || next?.busy;
+  const length = Array.from(text).length;
+  const issue = length > 1800 ? "Сократи письмо до 1800 символов." :
+    Array.from(text.trim()).length < 10 ? "Введи не меньше 10 символов." : "";
+  const edited = text !== (saved ?? letter).text;
+  const unchanged = !!saved && !edited;
+
+  function leave(action: () => void) {
+    if (!edited) { action(); return; }
+    setPrompt({ title: "Выйти без сохранения?", detail: "Правки в тексте письма не сохранятся.", label: "Выйти", confirm: action });
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const field = box.current;
+      if (!field) return;
+      field.focus();
+      field.select();
+      field.setSelectionRange(0, text.length);
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch { /* Manual copy is still available. */ }
+      if (!ok) {
+        setCopied("Текст выделен. Выбери «Копировать» в меню устройства.");
+        return;
+      }
+    }
+    setCopied("Письмо скопировано.");
+  }
+
+  function save() {
+    if (busy || issue || unchanged) return;
+    void request.send<Saved>({
+      action: "save", title: letter.title, company: letter.company, style: letter.style, text, consent: true,
+      ...(saved && { id: saved.id, version: saved.version }),
+    }, value => { setSaved(value); setText(value.text); setCopied(""); });
+  }
+
+  function another() {
+    if (!next) return;
+    const run = () => {
+      request.clear();
+      next.generate(options);
+      setOptions({ ...options, cloud: false });
+    };
+    if (edited) setPrompt({ title: "Заменить текст письма?", detail: "Новый вариант заменит несохранённые правки.", label: "Заменить", confirm: run });
+    else run();
+  }
+
+  return <>
+    <header className="flex items-center justify-between gap-2">
+      <Back disabled={busy} label={next ? "К анкете" : "Мои письма"} onClick={() => leave(back)}/>
+      {next && <button className={link} disabled={busy} onClick={() => leave(library)}><FolderOpen size={17}/>Мои письма</button>}
+    </header>
+    <div className="space-y-1 wrap-anywhere">
+      <h1 className="font-bold">{letter.title}</h1>
+      <p className="text-sm text-muted">{[letter.company, styles[letter.style] + " стиль",
+        "source" in letter ? (letter.source === "cloud" ? "GigaChat" : "") : letter.updated].filter(Boolean).join(" · ")}</p>
+    </div>
+    <Form submit={save}>{() => <fieldset disabled={busy} className="min-w-0 space-y-3">
+      <div>
+        <label className="mb-1.5 block text-[15px] font-semibold" htmlFor="letter-text">Текст письма</label>
+        <textarea id="letter-text" ref={box} value={text} rows={12} aria-invalid={!!issue} aria-describedby="letter-size"
+          className={input + " field-sizing-content min-h-56 max-h-[44rem] resize-y leading-relaxed"}
+          onChange={event => { setText(event.target.value); setCopied(""); request.clear(); }}/>
+        <div id="letter-size" className="mt-1 flex justify-end gap-2 text-xs text-muted">
+          {issue && <span role="alert" className="mr-auto text-sm text-red-800">{issue}</span>}
+          <span className="shrink-0 tabular-nums">{length} / 1800</span>
+        </div>
+      </div>
+      <button type="button" className={primary} onClick={copy} disabled={!text.trim()}><Copy size={18}/>Скопировать</button>
+      {copied && <p role="status" className="text-center text-sm text-success">{copied}</p>}
+      <button className={secondary} disabled={unchanged || !!issue}>
+        {request.busy ? <Status>Подожди…</Status> : unchanged ? <><Check size={18}/>Сохранено</> : saved ? "Сохранить изменения" : "Сохранить"}
+      </button>
+      <Notice error={request.error}/>
+      {!saved && <p className="text-[13px] leading-snug text-muted">Нажимая «Сохранить», ты соглашаешься на <a href={policy.url} target="_blank" rel="noopener noreferrer"
+        className="text-brand underline">обработку данных</a>. Текст, должность, компания и стиль хранятся в зашифрованном виде до удаления. Лимит — 20 писем.</p>}
+    </fieldset>}</Form>
+    {next ? <fieldset disabled={busy} className="min-w-0 space-y-3 border-t border-line pt-4">
+      <StylePicker cloudAvailable={next.cloud} options={options} change={setOptions}/>
+      <Notice error={next.error}/>
+      <button className={secondary} onClick={another}>
+        {next.busy ? <Status>Составляем письмо…</Status> : <><RefreshCw size={17}/>Другой вариант</>}
+      </button>
+    </fieldset> : saved && <button disabled={busy} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-red-800" onClick={() => setPrompt({
+      title: "Удалить письмо?", detail: "Письмо для вакансии «" + saved.title + "» исчезнет из бота и личного кабинета.",
+      label: "Удалить", confirm: () => void request.send({ action: "delete", id: saved.id, version: saved.version }, library),
+    })}><Trash2 size={17}/>Удалить письмо</button>}
+    {prompt && <Confirm prompt={prompt} close={() => setPrompt(undefined)}/>}
+  </>;
+}

@@ -6,7 +6,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
 from mirea_career.consultations.validation import OPTIONS
 
-from .keyboards import SHOW_HELP, SHOW_MAIN, career_links
+from .keyboards import SHOW_HELP, SHOW_LETTERS, SHOW_MAIN, career_links
 from .texts import CONTACTS, EMAIL
 
 RESUME_TOPICS = {
@@ -70,6 +70,16 @@ def help_screen(topic: str, url: str | None, *, staff: bool, resume: bool) -> tu
     if resume and topic in RESUME_TOPICS:
         text = RESUME_TOPICS[topic]
         rows.append([InlineKeyboardButton(text="📄 Открыть конструктор", callback_data="cv:open")])
+    elif topic == "letters" and resume and not staff:
+        text = (
+            "✉️ <b>Как подготовить сопроводительное письмо?</b>\n\n"
+            "1. Открой /letters и выбери вакансию Центра карьеры или введи свою.\n"
+            "2. Выбери готовое резюме или ответь на вопросы анкеты.\n"
+            "3. Проверь данные и выбери стиль. Скопируй готовое письмо или измени текст.\n\n"
+            "Черновик доступен час после последнего действия. Сохранённые письма можно найти "
+            "и удалить в разделе «Мои письма». Работодателю бот ничего не отправляет."
+        )
+        rows.append([InlineKeyboardButton(text="✉️ Сопроводительное письмо", callback_data=SHOW_LETTERS)])
     elif topic == "booking":
         text = STAFF_BOOKING if staff else BOOKING
         if url:
@@ -96,6 +106,8 @@ def help_screen(topic: str, url: str | None, *, staff: bool, resume: bool) -> tu
         )
         if resume:
             rows.append([button("📄 Резюме", "create"), button("📂 Мои файлы", "files")])
+            if not staff:
+                rows.append([button("✉️ Сопроводительное письмо", "letters")])
         rows.append([
             button("📋 Заявки" if staff else "📅 Консультации", "booking"),
             button("📍 Контакты", "contacts"),

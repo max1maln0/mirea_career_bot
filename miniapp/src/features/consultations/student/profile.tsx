@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowUpRight, Bell, ChevronRight, MessagesSquare, ShieldCheck, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Bell, ChevronRight, Mail, MessagesSquare, ShieldCheck, UserRound } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { consent as consentPolicy } from "@contracts/options.json";
 import { CampusArt } from "@/components/campus-art";
@@ -145,6 +145,7 @@ export function ProfileScreen() {
     <section className="space-y-3 pt-1"><h2 className="text-lg font-semibold">Моя карьера</h2>
       <div className={box}>
         <StudentLink className={row} href="/consultations"><MessagesSquare/>Мои консультации<ChevronRight/></StudentLink>
+        <StudentLink className={row} href="/letters?profile=1"><Mail/>Для сопроводительных писем<ChevronRight/></StudentLink>
       </div>
     </section>
     <section className="space-y-3 pt-1"><h2 className="text-lg font-semibold">Настройки</h2>

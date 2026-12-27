@@ -1,6 +1,7 @@
 "use client";
 
 import { Activity, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { UniversityCrest } from "@/components/opening-screen";
 import { StudentLink } from "@/components/student-link";
@@ -13,10 +14,15 @@ import { ConsultationDetail } from "./detail";
 import { HomeScreen } from "./home";
 import { ConsultationsScreen } from "./list";
 
+const Letters = dynamic(() => import("@/features/letters/student"), {
+  loading: () => <p role="status" className="py-4 text-muted">Открываем письма…</p>,
+});
+
 const titles: Record<string, string> = {
   "/": "Карьера РТУ МИРЭА",
   "/profile": "Профиль · Карьера РТУ МИРЭА",
   "/vacancies": "Вакансии · Карьера РТУ МИРЭА",
+  "/letters": "Сопроводительное письмо · Карьера РТУ МИРЭА",
   "/events": "События · Карьера РТУ МИРЭА",
   "/request": "Новая заявка · Карьера РТУ МИРЭА",
   "/consultations": "Мои консультации · Карьера РТУ МИРЭА",
@@ -38,7 +44,7 @@ export function StudentScreens() {
 
   return (
     <>
-      {!editing && !path.startsWith("/consultations/") && (
+      {!editing && path !== "/letters" && !path.startsWith("/consultations/") && (
         <header className="student-header mb-5 flex items-center justify-between gap-3">
           <StudentLink href="/" className="flex items-center gap-2.5">
             <UniversityCrest className="h-auto w-9 rounded-md mix-blend-multiply" />
@@ -55,6 +61,7 @@ export function StudentScreens() {
       {path === "/" && <HomeScreen />}
       {path === "/profile" && <ProfileScreen />}
       {path === "/vacancies" && <StudentVacancies />}
+      {path === "/letters" && <Letters />}
       {path === "/events" && <StudentEvents />}
       {path === "/consultations" && <ConsultationsScreen />}
       {path.startsWith("/consultations/") && <ConsultationDetail key={path} id={path.slice("/consultations/".length)} />}
