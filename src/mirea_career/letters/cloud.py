@@ -77,7 +77,7 @@ _TASKS = (
     ("разрабатывать формы", r"(?:формы|форму|форм) (?:регистраци|поиск|заяв|обратной связи)"),
     ("готовить отчёты", r"отч[её]т(?:ы|ов|ам|а|ность|ностью|ности)?\b"),
     ("адаптировать страницы под разные экраны", r"адаптивн\w* (?:в[её]рстк|интерфейс|дизайн)|разные экраны"),
-    ("разрабатывать компоненты интерфейса", r"компонент\w* интерфейс|react\b|vue\b|angular\b"),
+    ("разрабатывать компоненты интерфейса", r"компонент\w* интерфейс|react\b|vue\b|angular\b|кнопк\w* и пол[яе]"),
     ("верстать страницы", r"в[её]рстк|верстать|html\b"),
     ("разрабатывать интерфейсы", r"front[ -]?end|фронт[еэ]нд|интерфейс"),
     ("писать автотесты", r"автотест|автоматизаци\w* тестирован"),
@@ -120,7 +120,8 @@ _PROMPT = """Напиши две короткие фразы для сопров
 Не повторяй вопрос. Не пиши о своём опыте, достижениях или владении навыками.
 Без приветствия, подписи, названий, личных данных, цифр, ссылок, заголовков и разметки.
 Избегай канцелярита, форм мужского и женского рода и фраз вроде «вызывает мой интерес».
-Верни только эти три строки. В кратком стиле на каждую фразу отведи до десяти слов."""
+Каждую фразу заверши точкой или вопросительным знаком. Проверь запятые.
+Верни только эти три строки. В кратком стиле формулируй мысли лаконично."""
 
 
 def _matches(text: str):
@@ -164,13 +165,31 @@ def payload(facts, style, variant, backend: Provider):
     ], "max_tokens": backend.max_tokens, "temperature": 0.5, "stream": False}
 
 
+def _phrases(template):
+    if not isinstance(template, str) or len(template) > 450:
+        raise ValueError
+    parts = re.split(r"\[\s*факты\s*\]", template, flags=re.I)
+    if len(parts) == 1:
+        # A provider may omit the separator. Only accept two unambiguous lines.
+        parts = [line for line in template.splitlines() if line.strip()]
+    if len(parts) != 2 or re.search(r"[\[\]{}<>@#*_\d]|https?:|www\.|[\x00-\x09\x0b-\x1f]",
+                                    " ".join(parts), re.I):
+        raise ValueError
+    result = []
+    for part in parts:
+        line = " ".join(part.split()).strip(" .,:;—-")
+        if not line or not line[0].isalpha():
+            raise ValueError
+        line = line[0].upper() + line[1:]
+        if not line.endswith(("?", "!", "…")):
+            question = re.match(r"^(как|како\w*|каки\w*|когда|можно ли|с чего|что|чем|есть ли|подскажите)\b", line, re.I)
+            line += "?" if question else "."
+        result.append(line)
+    return result
+
+
 def personalize(template, facts, style, variant):
-    if not isinstance(template, str) or template.count("[ФАКТЫ]") != 1 or len(template) > 450:
-        raise ValueError
-    start, end = (" ".join(part.split()) for part in template.split("[ФАКТЫ]"))
-    if not start or not end or re.search(r"[\[\]{}<>@#*_\d]|https?:|www\.|[\x00-\x09\x0b-\x1f]",
-                                         template.replace("[ФАКТЫ]", ""), re.I):
-        raise ValueError
+    start, end = _phrases(template)
     short = style == "short"
     main = evidence(facts, style, variant)
     motive = motivation(facts, main, short)
@@ -179,12 +198,12 @@ def personalize(template, facts, style, variant):
     lead = ("Откликаюсь на вакансию ", "Меня заинтересовала вакансия ",
             "Пишу по поводу вакансии ", "Хочу откликнуться на вакансию ")[variant]
     opening = lead + role_name(facts) + "."
-    if re.search(r"\b(?:я (?:умею|владею|работал|занимал)|мой опыт|моего опыта|мои навыки|я создал)", start + " " + end, re.I):
+    if re.search(r"\b(?:я (?:умею|владею|работал|занимал)|мой опыт|моего опыта|я создал)", start + " " + end, re.I):
         raise ValueError
     if not task and (not start.endswith("?") or any(_matches(start))):
         start = "Подскажите, с каких задач предстоит начать?"
     elif task and (task.partition(",")[0] not in _matches(start) or len(start) > (115 if short else 190)
-                   or "вызыва" in start.lower()):
+                   or "вызыва" in start.lower() or (", чтобы " in task and "чтобы" not in start.lower())):
         start = "Мне интересно " + task + "."
     # The applicant's own reason takes precedence over generated motivation.
     interest = motive or start
@@ -207,6 +226,8 @@ async def generate(facts, style, variant, backend: Provider):
             session.post(backend.endpoint, json=payload(facts, style, variant, backend),
                          headers={"Authorization": "Bearer " + backend.key}, allow_redirects=False) as response,
         ):
+            if response.status == 429:
+                raise Problem(503, f"{backend.name} временно ограничил запросы. Попробуй без ИИ или повтори позже.")
             if response.status != 200:
                 raise ValueError
             data = bytearray()
@@ -218,6 +239,11 @@ async def generate(facts, style, variant, backend: Provider):
             if not isinstance(choice, dict) or choice.get("finish_reason") == "length":
                 raise ValueError
             template = choice["message"]["content"]
-        return personalize(template, facts, style, variant)
-    except (TimeoutError, aiohttp.ClientError, ValueError, TypeError, KeyError, IndexError, RecursionError):
+    except TimeoutError:
+        raise Problem(503, f"{backend.name} не успел ответить. Попробуй без ИИ или повтори позже.") from None
+    except (aiohttp.ClientError, ValueError, TypeError, KeyError, IndexError, RecursionError):
         raise Problem(503, f"Не удалось получить письмо от {backend.name}. Попробуй без ИИ или повтори позже.") from None
+    try:
+        return personalize(template, facts, style, variant)
+    except ValueError:
+        raise Problem(503, f"Ответ {backend.name} не подошёл для письма. Можно составить его без ИИ или повторить.") from None
