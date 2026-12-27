@@ -14,9 +14,11 @@ from .composer import evidence
 
 _ENDPOINT = "https://foundation-models.api.cloud.ru/v1/chat/completions"
 _DEFAULT_MODEL = "GigaChat/GigaChat-4-708B-A41"
+_DEFAULT_MAX_TOKENS = 400
+# GigaChat 4 counts reasoning tokens against the same budget as the final text.
 _MODELS = {
-    _DEFAULT_MODEL: "GigaChat 4 Preview",
-    "ai-sage/GigaChat3.5-432B-A28B": "GigaChat 3.5 Ultra",
+    _DEFAULT_MODEL: ("GigaChat 4 Preview", 2048),
+    "ai-sage/GigaChat3.5-432B-A28B": ("GigaChat 3.5 Ultra", _DEFAULT_MAX_TOKENS),
 }
 
 
@@ -27,6 +29,7 @@ class Provider:
     model: str
     name: str
     host: str
+    max_tokens: int = _DEFAULT_MAX_TOKENS
 
     def public(self):
         # A stale prompt cannot grant permission to a different provider or model.
@@ -42,7 +45,8 @@ def provider() -> Provider | None:
         model = os.getenv("LETTERS_GIGACHAT_MODEL", _DEFAULT_MODEL).strip()
         key = os.getenv("LETTERS_GIGACHAT_API_KEY", "").strip()
         if model in _MODELS and key:
-            return Provider(_ENDPOINT, key, model, _MODELS[model], "Cloud.ru")
+            name, max_tokens = _MODELS[model]
+            return Provider(_ENDPOINT, key, model, name, "Cloud.ru", max_tokens)
         return None
     if selected != "compatible":
         return None
@@ -98,17 +102,17 @@ def _topics(text):
     return [label for label, pattern in _TOPICS.items() if re.search(r"\b(?:" + pattern + ")", text, re.IGNORECASE)][:3]
 
 
-def payload(facts, style, variant, model):
+def payload(facts, style, variant, backend: Provider):
     # The only variable content in this request is selected from constants above.
     context = {
         "стиль": _STYLES[style], "акцент": _FOCUS[variant],
         "темы вакансии": _topics(facts["title"] + " " + facts["description"]),
         "темы подготовки": _topics(facts["skills"] + " " + facts["experience"]),
     }
-    return {"model": model, "messages": [
+    return {"model": backend.model, "messages": [
         {"role": "system", "content": _PROMPT},
         {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
-    ], "max_tokens": 400, "temperature": 0.6, "stream": False}
+    ], "max_tokens": backend.max_tokens, "temperature": 0.6, "stream": False}
 
 
 def personalize(template, facts, style, variant):
@@ -137,7 +141,7 @@ async def generate(facts, style, variant, backend: Provider):
         # Use the same configuration that was checked against the student's consent.
         async with (
             aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=22, connect=5)) as session,
-            session.post(backend.endpoint, json=payload(facts, style, variant, backend.model),
+            session.post(backend.endpoint, json=payload(facts, style, variant, backend),
                          headers={"Authorization": "Bearer " + backend.key}, allow_redirects=False) as response,
         ):
             if response.status != 200:
@@ -147,7 +151,10 @@ async def generate(facts, style, variant, backend: Provider):
                 data.extend(part)
                 if len(data) > 32768:
                     raise ValueError
-            template = json.loads(data)["choices"][0]["message"]["content"]
+            choice = json.loads(data)["choices"][0]
+            if not isinstance(choice, dict) or choice.get("finish_reason") == "length":
+                raise ValueError
+            template = choice["message"]["content"]
         return personalize(template, facts, style, variant)
     except (TimeoutError, aiohttp.ClientError, ValueError, TypeError, KeyError, IndexError, RecursionError):
         raise Problem(503, f"Не удалось получить письмо от {backend.name}. Попробуй без ИИ или повтори позже.") from None
