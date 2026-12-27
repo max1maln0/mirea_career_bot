@@ -16,5 +16,7 @@ git checkout --detach "$sha"
 export COMPOSE_PROJECT_NAME=mirea-career
 docker compose build api web
 docker compose up -d --wait --wait-timeout 180
-curl --fail --silent --show-error --max-time 15 http://127.0.0.1:3210/ -o /dev/null
+web_address=$(docker compose port web 3000)
+[[ "$web_address" =~ ^127\.0\.0\.1:[0-9]+$ ]] || { echo 'Unexpected web port binding.'; exit 1; }
+curl --fail --silent --show-error --max-time 15 "http://$web_address/" -o /dev/null
 echo "Deployment complete: $sha"
