@@ -7,6 +7,7 @@ export type Opening = { title: string; company: string; description: string };
 export type Facts = { education: string; skills: string; experience: string };
 export type Background = Facts & { noExperience: boolean };
 export type ProfileData = Background & { version: number };
+export type AiProvider = { id: string; name: string; host: string };
 export type Summary = { id: string; version: number; title: string; company: string; updated: string };
 export type Catalog = {
   letters: Summary[];
@@ -14,10 +15,17 @@ export type Catalog = {
   education: string;
   profile: ProfileData;
   cloud: boolean;
+  ai?: AiProvider | null;
 };
 export type Letter = Pick<Summary, "title" | "company"> & { style: Style; text: string };
-export type Generated = Letter & { source: "local" | "cloud" };
+export type Generated = Letter & { source: "local" | "cloud"; ai?: AiProvider | null };
 export type Saved = Letter & Summary;
+
+// Older API versions may advertise cloud support without identifying the recipient.
+export function availableAi(catalog?: Catalog) {
+  const ai = catalog?.ai;
+  return catalog?.cloud && ai?.id && ai.name && ai.host ? ai : null;
+}
 
 // A cleared profile still has a revision so stale edits cannot restore old data.
 export function hasBackground(data: Background) {

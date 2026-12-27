@@ -2,17 +2,17 @@ import { ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { consent as policy } from "@contracts/options.json";
 import { Field, Form, input, Notice, primary, Status } from "./controls";
-import { hasBackground, styles, useAction, type Background, type Catalog, type Facts, type Style } from "./model";
+import { availableAi, hasBackground, styles, useAction, type AiProvider, type Background, type Catalog, type Facts, type Style } from "./model";
 import type { Job } from "./vacancy";
 
-export type Options = { style: Style; cloud: boolean };
+export type Options = { style: Style; aiId?: string };
 export type Candidate = Background & { motivation: string };
 
 type Settings = {
-  cloudAvailable: boolean; options: Options; change: (options: Options) => void;
+  ai: AiProvider | null; options: Options; change: (options: Options) => void;
 };
 
-export function StylePicker({ cloudAvailable, options, change }: Settings) {
+export function StylePicker({ ai, options, change }: Settings) {
   return <>
     <fieldset className="min-w-0">
       <legend className="mb-2 text-[15px] font-semibold">Стиль письма</legend>
@@ -26,11 +26,11 @@ export function StylePicker({ cloudAvailable, options, change }: Settings) {
         </label>)}
       </div>
     </fieldset>
-    {cloudAvailable && <label className="flex items-start gap-2.5 text-sm">
-      <input type="checkbox" className="size-5 shrink-0 accent-brand" checked={options.cloud}
-        onChange={event => change({ ...options, cloud: event.target.checked })}/>
-      <span><strong className="font-semibold">Использовать GigaChat один раз</strong>
-        <span className="mt-1 block text-muted">В GigaChat через Cloud.ru уйдут только общие теги навыков и задач. Личные данные и исходные тексты останутся в сервисе.</span>
+    {ai && <label className="flex items-start gap-2.5 text-sm">
+      <input type="checkbox" className="size-5 shrink-0 accent-brand" checked={options.aiId === ai.id}
+        onChange={event => change({ ...options, aiId: event.target.checked ? ai.id : undefined })}/>
+      <span className="min-w-0 wrap-anywhere"><strong className="font-semibold">Использовать {ai.name} один раз</strong>
+        <span className="mt-1 block text-muted">На {ai.host} отправим только категории навыков и задач, стиль и акцент письма. Поля анкеты и текст вакансии останутся в сервисе.</span>
       </span>
     </label>}
   </>;
@@ -65,23 +65,25 @@ type Props = {
 
 export function Profile({ job, catalog, generate, busy, error, edit, back, loading }: Props) {
   const [id, setId] = useState("");
+  const ai = availableAi(catalog);
   const profile = catalog.profile;
   const filled = hasBackground(profile);
   const fallback = { ...profile, education: profile.education || catalog.education };
   const [records, setRecords] = useState<Record<string, Background>>({ "": fallback });
   const [motivation, setMotivation] = useState("");
-  const [options, setOptions] = useState<Options>({ style: "business", cloud: false });
+  const [options, setOptions] = useState<Options>({ style: "business" });
   const [consent, setConsent] = useState(false);
   const resume = useAction();
   const data = records[id];
   useEffect(() => {
-    setOptions(old => ({ ...old, cloud: false }));
+    setOptions(old => ({ style: old.style }));
     setConsent(false);
-  }, [job]);
+  }, [job, ai]);
 
   async function select(key: string) {
     resume.clear();
-    setOptions(old => ({ ...old, cloud: false }));
+    setOptions(old => ({ style: old.style }));
+    setConsent(false);
     if (records[key]) { setId(key); return; }
     loading(true);
     await resume.send<Facts>({ action: "resume", id: key }, record => {
@@ -104,7 +106,7 @@ export function Profile({ job, catalog, generate, busy, error, edit, back, loadi
   return <Form submit={() => {
     if (!consent) return;
     generate({ ...data, experience: data.noExperience ? "" : data.experience, noExperience: !!data.noExperience, motivation }, options);
-    setOptions({ ...options, cloud: false });
+    setOptions({ style: options.style });
   }}>{attempted =>
     <fieldset className="min-w-0 space-y-4" disabled={busy || resume.busy}>
       {job && <button type="button" className="profile-pass flex w-full items-center gap-2 rounded-2xl px-4 py-3 text-left" onClick={back}>
@@ -129,7 +131,7 @@ export function Profile({ job, catalog, generate, busy, error, edit, back, loadi
       <BackgroundFields data={data} patch={patch} attempted={attempted}/>
       <Field label="Почему эта вакансия?" hint="Хочу поработать с данными о поведении пользователей." optional showOptional min={1} max={400}
         rows={2} value={motivation} change={value => { edit(); setMotivation(value); }}/>
-      <StylePicker cloudAvailable={catalog.cloud} options={options} change={setOptions}/>
+      <StylePicker ai={ai} options={options} change={setOptions}/>
       <div>
         <div className="flex items-start gap-2.5 text-sm">
           <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-brand" id="compose-consent"

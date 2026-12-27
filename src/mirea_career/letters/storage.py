@@ -162,6 +162,22 @@ class Library:
             if row:
                 return self.privacy.unpack("letter-session:" + self.owner.hex(), row[0])
 
+    def consume_confirmation(self, token: str) -> bool:
+        """Invalidate the displayed buttons before a billable call, retaining the draft."""
+        with self.database.pool.connection() as db:
+            row = db.execute("""SELECT state FROM letter_sessions
+                                WHERE owner=%s AND expires_at>now() FOR UPDATE""", (self.owner,)).fetchone()
+            if not row:
+                return False
+            context = "letter-session:" + self.owner.hex()
+            state = self.privacy.unpack(context, row[0])
+            if not token or state.pop("token", None) != token:
+                return False
+            state.pop("actions", None)
+            db.execute("UPDATE letter_sessions SET state=%s WHERE owner=%s",
+                       (self.privacy.pack(context, state), self.owner))
+            return True
+
     def set_session(self, state):
         with self.database.pool.connection() as db:
             if state is None:
@@ -180,7 +196,7 @@ class Library:
         if not row:
             message = "Попробуй через минуту." if period == "minute" else "Попробуй завтра."
             if kind == "cloud":
-                message = "На сегодня лимит GigaChat исчерпан. Можно составить письмо без ИИ."
+                message = "На сегодня лимит ИИ исчерпан. Можно составить письмо без ИИ."
             raise Problem(429, message)
 
     def prepare(self, action: Generate):

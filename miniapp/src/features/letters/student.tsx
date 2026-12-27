@@ -7,7 +7,7 @@ import type { PublishedVacancy } from "../vacancies/model";
 import { Back, Confirm, link, Notice, Status, type Confirmation } from "./controls";
 import { Editor } from "./editor";
 import { Library } from "./library";
-import { useAction, useRead, type Catalog, type Generated } from "./model";
+import { availableAi, useAction, useRead, type Catalog, type Generated } from "./model";
 import { Profile, type Candidate, type Options } from "./profile";
 import { Settings } from "./settings";
 import { Vacancy, type Job } from "./vacancy";
@@ -17,6 +17,7 @@ type Draft = { candidate: Candidate; variant: number; letter: Generated };
 function Composer({ vacancy, library }: { vacancy: string; library: () => void }) {
   const openings = useRead<PublishedVacancy[]>("/api/vacancies?staff=0");
   const catalog = useRead<Catalog>("/api/letters");
+  const ai = availableAi(catalog.data);
   const generation = useAction();
   const [direct, setDirect] = useState(!!vacancy);
   const [selected, setSelected] = useState<Job>();
@@ -45,14 +46,15 @@ function Composer({ vacancy, library }: { vacancy: string; library: () => void }
     else setPrompt({ title: "Выйти из анкеты?", detail: "Введённые данные не сохранятся.", label: "Выйти", confirm: exit });
   }
 
-  function generate(candidate: Candidate, options: Options) {
+  function generate(candidate: Candidate, { style, aiId }: Options) {
     if (!job || busy) return;
     const variant = draft ? (draft.variant + 1) % 4 : 0;
     const opening = job.id ? { vacancyId: job.id } : {
       title: job.title.trim(), company: job.company.trim(), description: job.description.trim(),
     };
     void generation.send<Generated>({
-      action: "generate", ...opening, ...options, variant, consent: true,
+      action: "generate", ...opening, style, variant, consent: true,
+      ...(ai && aiId === ai.id ? { cloud: true, aiId } : { cloud: false }),
       education: candidate.education.trim(), skills: candidate.skills.trim(), experience: candidate.experience.trim(),
       noExperience: candidate.noExperience, motivation: candidate.motivation.trim(),
     }, letter => {
@@ -95,7 +97,7 @@ function Composer({ vacancy, library }: { vacancy: string; library: () => void }
       </div>}
     </div>
     {draft && <Editor key={draft.variant} letter={draft.letter} back={closeResult} library={() => { closeResult(); library(); }}
-      next={{ busy: generation.busy, error: generation.error, cloud: !!catalog.data?.cloud, generate: options => generate(draft.candidate, options) }}/>}
+      next={{ busy: generation.busy, error: generation.error, ai, generate: options => generate(draft.candidate, options) }}/>}
     {prompt && <Confirm prompt={prompt} close={() => setPrompt(undefined)}/>}
   </>;
 }

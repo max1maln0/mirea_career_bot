@@ -21,6 +21,11 @@ class Letters:
         self._active = set()
         self._cleanup_due = 0
 
+    @staticmethod
+    def ai_info():
+        backend = cloud.provider()
+        return backend.public() if backend else None
+
     async def vacancies(self, user):
         self.reads.check(user)
         return await asyncio.to_thread(Cabinet(self.database).vacancies)
@@ -31,12 +36,16 @@ class Letters:
     async def set_session(self, user, state):
         await asyncio.to_thread(Library(self.database, user).set_session, state)
 
+    async def consume_confirmation(self, user, token):
+        return await asyncio.to_thread(Library(self.database, user).consume_confirmation, token)
+
     async def handle(self, user, body=None):
         library = Library(self.database, user)
         if body is None:
             self.reads.check(user)
             result = await asyncio.to_thread(library.index)
-            return {**result, "cloud": bool(cloud.api_key())}
+            ai = self.ai_info()
+            return {**result, "cloud": bool(ai), "ai": ai}
         try:
             action = command.validate_python(body)
         except ValidationError:
@@ -47,19 +56,23 @@ class Letters:
         self.writes.check(user)
         if not isinstance(action, Generate):
             return await asyncio.to_thread(library.write, action)
-        if action.cloud and not cloud.api_key():
-            raise Problem(503, "GigaChat не подключён. Можно составить письмо без ИИ.")
+        backend = cloud.provider() if action.cloud else None
+        if action.cloud and not backend:
+            raise Problem(503, "Облачная генерация отключена. Можно составить письмо без ИИ.")
+        ai = backend.public() if backend else None
+        if ai and action.aiId != ai["id"]:
+            raise Problem(409, "Настройки ИИ изменились. Открой письма заново и проверь выбранный сервис.")
         if user in self._active or len(self._active) >= 8:
             raise Problem(429, "Генерация уже идёт. Попробуй чуть позже.")
         self._active.add(user)
         try:
             facts = await asyncio.to_thread(library.prepare, action)
-            if action.cloud:
-                text = await cloud.generate(facts, action.style, action.variant)
+            if backend:
+                text = await cloud.generate(facts, action.style, action.variant, backend)
             else:
                 text = await asyncio.to_thread(compose, facts, action.style, action.variant)
             return {"title": facts["title"], "company": facts["company"], "style": action.style,
-                    "text": text, "source": "cloud" if action.cloud else "local"}
+                    "text": text, "source": "cloud" if action.cloud else "local", "ai": ai}
         finally:
             self._active.discard(user)
 

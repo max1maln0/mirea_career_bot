@@ -67,10 +67,32 @@ test -f .env || cp .env.example .env
 | `POSTGRES_PASSWORD`, `DB_PASSWORD` | Разные пароли для администратора PostgreSQL и роли приложения |
 | `CV_RSA_PRIVATE_KEY_B64` | Закрытый ключ RSA-4096 в Base64. Для новой базы используйте команду ниже |
 | `WEB_PORT` | Локальный порт веб-сервиса, по умолчанию `3210` |
-| `LETTERS_GIGACHAT_ENABLED`, `LETTERS_GIGACHAT_API_KEY` | Необязательно. По умолчанию письма составляются локально. Для варианта с GigaChat задайте `1` и ключ Cloud.ru Foundation Models |
+| `LETTERS_AI_PROVIDER` | `off` — только локальные письма. `gigachat` — настройки Cloud.ru ниже (по умолчанию, требует отдельного включения). `compatible` — подключение другого сервиса |
+| `LETTERS_GIGACHAT_ENABLED`, `LETTERS_GIGACHAT_API_KEY` | По умолчанию письма составляются локально. Для GigaChat задайте `1` и Key Secret [сервисного ключа Cloud.ru Foundation Models](https://cloud.ru/docs/foundation-models/ug/topics/guides__api-keys-create) |
+| `LETTERS_GIGACHAT_MODEL` | По умолчанию `GigaChat/GigaChat-4-708B-A41` (Preview). Второй вариант — `ai-sage/GigaChat3.5-432B-A28B` (Ultra). Пустое или неизвестное значение отключает облачную генерацию |
+| `LETTERS_AI_ENDPOINT`, `LETTERS_AI_MODEL`, `LETTERS_AI_API_KEY` | Для `compatible` задайте полный HTTPS-адрес Chat Completions, идентификатор модели и отдельный ключ Bearer без префикса. Ключ Cloud.ru при этом не используется |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USER`, `SMTP_PASSWORD` | Для отправки копии ссылки на онлайн-встречу по почте. По умолчанию почтовая отправка отключена |
 
-После включения GigaChat студент отдельно подтверждает каждую облачную генерацию. В модель передаются только стиль, акцент и общие темы из фиксированного списка. Название вакансии, компания и факты об опыте добавляются на сервере приложения. Проверьте согласование с вузом до включения внешнего сервиса.
+Студент видит модель и домен сервиса и отдельно подтверждает каждую облачную генерацию. При смене модели или адреса нужно новое подтверждение. В модель передаются только стиль, акцент и общие темы из фиксированного списка. Название вакансии, компания и факты об опыте добавляются на сервере приложения. Проверьте согласование с вузом до включения внешнего сервиса.
+
+Перед подключением проверьте [доступность и стоимость модели](https://cloud.ru/products/evolution-ai-factory/catalog-foundation-models). Ограничьте ключ выбранной моделью и задайте месячный бюджет. Если модель недоступна, сервис предложит локальный вариант. Автоматического перехода на другую модель нет.
+
+Для другого сервиса нужен совместимый с OpenAI Chat Completions текстовый API. Он должен принимать `model`, `messages`, `max_tokens`, `temperature` и `stream: false`, возвращая текст в `choices[0].message.content`. Пример настроек с вымышленным адресом и моделью
+
+```dotenv
+LETTERS_AI_PROVIDER=compatible
+LETTERS_AI_ENDPOINT=https://ai.example.org/v1/chat/completions
+LETTERS_AI_MODEL=example-model
+LETTERS_AI_API_KEY=
+```
+
+Если текущие образы уже развёрнуты, после изменения `.env` пересоздайте только API и бота из каталога проекта. Для отключения любой облачной модели задайте `LETTERS_AI_PROVIDER=off` и повторите команды.
+
+```bash
+docker compose config --quiet &&
+docker compose up -d --no-deps --no-build --pull never --force-recreate --wait api bot &&
+docker compose ps api bot
+```
 
 **Только для новой базы** создайте ключ один раз. Сохраните резервную копию ключа отдельно от базы. Для чтения уже зашифрованных данных нужен исходный ключ.
 

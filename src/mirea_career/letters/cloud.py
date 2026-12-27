@@ -1,15 +1,67 @@
-"""Optional GigaChat wording. No raw fields or account identifiers leave the application."""
+"""Opt-in Chat Completions. Only server configuration chooses the destination and key."""
+import hashlib
 import json
 import os
 import re
+from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 import aiohttp
 
 from ..consultations.errors import Problem
+from ..urls import checked_https
 from .composer import evidence
 
 _ENDPOINT = "https://foundation-models.api.cloud.ru/v1/chat/completions"
-_MODEL = "ai-sage/GigaChat3.5-432B-A28B"
+_DEFAULT_MODEL = "GigaChat/GigaChat-4-708B-A41"
+_MODELS = {
+    _DEFAULT_MODEL: "GigaChat 4 Preview",
+    "ai-sage/GigaChat3.5-432B-A28B": "GigaChat 3.5 Ultra",
+}
+
+
+@dataclass(frozen=True)
+class Provider:
+    endpoint: str = field(repr=False)
+    key: str = field(repr=False)
+    model: str
+    name: str
+    host: str
+
+    def public(self):
+        # A stale prompt cannot grant permission to a different provider or model.
+        identity = f"{self.endpoint}\n{self.model}\n{self.host}\n{self.name}"
+        return {"id": hashlib.sha256(identity.encode()).hexdigest(), "name": self.name, "host": self.host}
+
+
+def provider() -> Provider | None:
+    selected = os.getenv("LETTERS_AI_PROVIDER", "gigachat").strip()
+    if selected == "gigachat":
+        if os.getenv("LETTERS_GIGACHAT_ENABLED") != "1":
+            return None
+        model = os.getenv("LETTERS_GIGACHAT_MODEL", _DEFAULT_MODEL).strip()
+        key = os.getenv("LETTERS_GIGACHAT_API_KEY", "").strip()
+        if model in _MODELS and key:
+            return Provider(_ENDPOINT, key, model, _MODELS[model], "Cloud.ru")
+        return None
+    if selected != "compatible":
+        return None
+    # No fallback to a Cloud.ru credential, even when both services have been configured.
+    key = os.getenv("LETTERS_AI_API_KEY", "").strip()
+    model = os.getenv("LETTERS_AI_MODEL", "").strip()
+    endpoint = os.getenv("LETTERS_AI_ENDPOINT", "").strip()
+    if not key or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/+-]{0,149}", model) or model.endswith("/"):
+        return None
+    try:
+        url = urlsplit(checked_https(endpoint))
+        if (url.query or url.fragment or not url.netloc.isascii()
+                or not url.path.rstrip("/").endswith("/chat/completions")):
+            return None
+    except ValueError:
+        return None
+    return Provider(endpoint, key, model, model.rsplit("/", 1)[-1], url.netloc)
+
+
 # A closed vocabulary prevents accidental disclosure through pasted text, URLs or document titles.
 _TOPICS = {
     "аналитика данных": r"аналити[кч]|анализ\w* данных|sql|datalens|power bi|дашборд",
@@ -46,14 +98,14 @@ def _topics(text):
     return [label for label, pattern in _TOPICS.items() if re.search(r"\b(?:" + pattern + ")", text, re.IGNORECASE)][:3]
 
 
-def payload(facts, style, variant):
+def payload(facts, style, variant, model):
     # The only variable content in this request is selected from constants above.
     context = {
         "стиль": _STYLES[style], "акцент": _FOCUS[variant],
         "темы вакансии": _topics(facts["title"] + " " + facts["description"]),
         "темы подготовки": _topics(facts["skills"] + " " + facts["experience"]),
     }
-    return {"model": _MODEL, "messages": [
+    return {"model": model, "messages": [
         {"role": "system", "content": _PROMPT},
         {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
     ], "max_tokens": 400, "temperature": 0.6, "stream": False}
@@ -80,22 +132,13 @@ def personalize(template, facts, style, variant):
     return text
 
 
-def api_key():
-    if os.getenv("LETTERS_GIGACHAT_ENABLED") == "1":
-        return os.getenv("LETTERS_GIGACHAT_API_KEY", "").strip()
-    return ""
-
-
-async def generate(facts, style, variant):
-    key = api_key()
-    if not key:
-        raise Problem(503, "GigaChat не подключён. Можно составить письмо без ИИ.")
+async def generate(facts, style, variant, backend: Provider):
     try:
-        # Keep the application credentials on this fixed HTTPS origin. Do not retry billed requests.
+        # Use the same configuration that was checked against the student's consent.
         async with (
             aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=22, connect=5)) as session,
-            session.post(_ENDPOINT, json=payload(facts, style, variant),
-                         headers={"Authorization": "Bearer " + key}, allow_redirects=False) as response,
+            session.post(backend.endpoint, json=payload(facts, style, variant, backend.model),
+                         headers={"Authorization": "Bearer " + backend.key}, allow_redirects=False) as response,
         ):
             if response.status != 200:
                 raise ValueError
@@ -107,4 +150,4 @@ async def generate(facts, style, variant):
             template = json.loads(data)["choices"][0]["message"]["content"]
         return personalize(template, facts, style, variant)
     except (TimeoutError, aiohttp.ClientError, ValueError, TypeError, KeyError, IndexError, RecursionError):
-        raise Problem(503, "Не удалось получить письмо от GigaChat. Попробуй без ИИ или повтори позже.") from None
+        raise Problem(503, f"Не удалось получить письмо от {backend.name}. Попробуй без ИИ или повтори позже.") from None

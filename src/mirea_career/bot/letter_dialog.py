@@ -16,6 +16,8 @@ QUESTIONS = {
     "text": ("Правка письма", "Скопируй письмо из предыдущего сообщения и пришли исправленный текст целиком.", 10, 1800),
 }
 FACTS = ("education", "skills", "experience", "motivation")
+VACANCY_FIELDS = ("title", "company", "description")
+REVERT = ("↩️ Отменить замену", "continue")
 PAGE = 5
 HOME = ("⬅️ К письмам", "home")
 BACK = ("⬅️ Назад", "review")
@@ -104,7 +106,7 @@ class LetterDialog:
 
     async def home(self):
         data = await self.letters.handle(self.user)
-        self.state["cloud"] = data["cloud"]
+        self.state.pop("allowed_ai", None)
         card = Card(
             "✉️ Сопроводительное письмо\n\n"
             "Выбери вакансию и готовое резюме или ответь на несколько вопросов. "
@@ -126,7 +128,10 @@ class LetterDialog:
             card.row(("✏️ Изменить описание", "fact", "description"))
         card.row(("🎓 Вакансии Центра карьеры", "jobs"))
         card.row(("✍️ Ввести вручную", "manual"))
-        card.row(BACK if self.state.get("reviewed") else HOME)
+        if self.state.get("reviewed"):
+            card.row(BACK, HOME)
+        else:
+            card.row(HOME)
         return card
 
     async def resumes(self, page=0):
@@ -144,14 +149,20 @@ class LetterDialog:
         card.row(BACK if self.state.get("reviewed") else ("⬅️ К вакансии", "sources"))
         return card
 
+    @property
+    def vacancy(self):
+        # A replacement is tentative until the last vacancy field is accepted.
+        return self.state.get("pending_vacancy", self.draft)
+
     def ask(self, field_name, target):
         self.state["question"] = [field_name, target]
         label, prompt, minimum, limit = QUESTIONS[field_name]
         text = f"✍️ {label}\n\n{prompt}\nДо {limit} знаков."
         if field_name == "title" and target == "fill":
             text = VACANCY_HINT
-        if field_name != "text" and self.draft.get(field_name):
-            text += "\n\nСейчас\n" + short(self.draft[field_name], 1200)
+        current = self.vacancy if field_name in VACANCY_FIELDS else self.draft
+        if field_name != "text" and current.get(field_name):
+            text += "\n\nСейчас\n" + short(current[field_name], 1200)
         card = Card(text)
         if not minimum:
             card.row(("Пропустить", "skip", [field_name, target]))
@@ -168,6 +179,8 @@ class LetterDialog:
             card.row(("⬅️ К выбору резюме", "resumes"))
         else:
             card.row(("⬅️ К вакансии", "sources"))
+        if "pending_vacancy" in self.state:
+            card.row(REVERT)
         return card
 
     async def answer(self, text):
@@ -175,24 +188,28 @@ class LetterDialog:
         text = (text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
         if name == "title" and target == "fill" and "\n" in text:
             title, company, text = parse_vacancy(text)
-            self.draft.update(title=title, company=company)
+            self.vacancy.update(title=title, company=company)
             name = "description"
         upper = QUESTIONS[name][3]
         if target == "append":
-            remaining = upper - len(self.draft[name])
+            remaining = upper - len(self.vacancy[name])
             if not text or len(text) > remaining:
                 raise Problem(422, f"Осталось {remaining} знаков. Сократи продолжение или нажми «Готово».")
-            text = self.draft[name] + ("\n" if len(text) < remaining else "") + text
+            text = self.vacancy[name] + ("\n" if len(text) < remaining else "") + text
         text = field_value(name, text)
         # Telegram splits a long pasted vacancy into consecutive messages.
         if name == "description" and target != "append" and 3000 <= len(text) < upper:
-            self.draft[name] = text
+            if target == "review":
+                self.state["pending_vacancy"] = {key: self.draft[key] for key in ("title", "company")}
+            self.vacancy[name] = text
             self.state["question"] = [name, "append"]
             card = Card(
                 f"📄 Описание вакансии\n\nПринято {len(text)} знаков из {upper}. "
                 "Пришли продолжение одним сообщением или нажми «Готово»."
             )
             card.row(("✅ Готово", "fill"))
+            if "pending_vacancy" in self.state:
+                card.row(REVERT)
             return card
         return await self.accept(name, "fill" if target == "append" else target, text)
 
@@ -200,6 +217,8 @@ class LetterDialog:
         if name == "text":
             self.state["output"]["text"] = text
             self.state["changed"] = True
+        elif name in VACANCY_FIELDS:
+            self.vacancy[name] = text
         else:
             self.draft[name] = text
             if name == "experience":
@@ -207,9 +226,12 @@ class LetterDialog:
         return await self.act(target)
 
     async def fill(self):
-        for name in ("title", "company", "description"):
-            if not self.draft.get("vacancyId") and name not in self.draft:
+        for name in VACANCY_FIELDS:
+            if name not in self.vacancy:
                 return self.ask(name, "fill")
+        if "pending_vacancy" in self.state:
+            self.draft.pop("vacancyId", None)
+            self.draft.update(self.state.pop("pending_vacancy"))
         if "skills" not in self.draft:
             return await self.resumes()
         for name in FACTS:
@@ -233,8 +255,8 @@ class LetterDialog:
         card.row(*((("✓ " if style == key else "") + label, "style", key) for key, label in STYLES.items()))
         card.row(("💼 Вакансия", "sources"), ("📝 Обо мне", "facts"))
         card.row(("✉️ Подготовить письмо", "generate"))
-        if self.state.get("cloud"):
-            card.row(("✨ С помощью GigaChat", "cloud"))
+        if ai := self.letters.ai_info():
+            card.row(("✨ С помощью " + short(ai["name"], 26), "cloud"))
         if self.state.get("changed"):
             card.row(("⬅️ К письму", "preview"))
         card.row(HOME)
@@ -258,6 +280,27 @@ class LetterDialog:
         card.row(HOME)
         return card
 
+    def cloud_confirmation(self, another, error=None):
+        ai = self.letters.ai_info()
+        self.state.pop("allowed_ai", None)
+        if not ai:
+            card = Card("Облачная генерация отключена. Можно составить письмо без ИИ.")
+        else:
+            card = Card(f"{error}\n\n" if error else "✨ Подготовить письмо с ИИ?\n\n")
+        if ai and (error is None or error.status in (409, 503)):
+            self.state["allowed_ai"] = ai["id"]
+            card.text += (
+                f"Модель — {ai['name']}\nСервис — {ai['host']}\n\n"
+                "Отправим только общие темы навыков и задач, стиль и акцент письма. "
+                "Исходные тексты и контакты останутся в нашем сервисе.\n\n"
+                "Подтверждение действует на одну генерацию."
+            )
+            card.row(("✅ Разрешить один раз", "generate_cloud", another))
+        if error is None or error.status in (409, 429, 503):
+            card.row(("Подготовить локально", "generate", another))
+        card.row(BACK)
+        return card
+
     async def generate(self, cloud=False, another=False):
         draft = self.draft
         variant = (draft.get("variant", 0) + int(another)) % 4
@@ -266,6 +309,7 @@ class LetterDialog:
         output = await self.call(
             "generate", consent=True, **vacancy, **{key: draft[key] for key in FACTS},
             noExperience=draft["noExperience"], style=draft["style"], variant=variant, cloud=cloud,
+            aiId=self.state.pop("allowed_ai", None) if cloud else None,
         )
         draft["variant"] = variant
         self.state.update(output=output, changed=True)
@@ -336,6 +380,8 @@ class LetterDialog:
     async def act(self, action, arg=None):
         state, draft = self.state, self.draft
         state.pop("question", None)
+        if action in ("home", "sources", "continue", "begin", "job"):
+            state.pop("pending_vacancy", None)
         if action == "home":
             return await self.home()
         if action == "continue":
@@ -376,9 +422,8 @@ class LetterDialog:
             draft.update(vacancyId=arg, title=job["title"], company=job["company"], description=job["description"])
             return await self.fill()
         if action == "manual":
-            for key in ("vacancyId", "title", "company", "description"):
-                draft.pop(key, None)
-            state.pop("reviewed", None)
+            if "title" in draft:
+                state["pending_vacancy"] = {}
             return self.ask("title", "fill")
         if action == "previous":
             return self.ask(arg, "fill")
@@ -414,16 +459,12 @@ class LetterDialog:
         if action == "review":
             return self.review()
         if action == "cloud" or (action == "another" and state["output"].get("source") == "cloud"):
-            card = Card(
-                "✨ Подготовить письмо с GigaChat?\n\n"
-                "В GigaChat через Cloud.ru уйдут только общие теги навыков и задач. "
-                "Личные данные и исходные тексты останутся в сервисе.\n\n"
-                "Подтверждение действует на одну генерацию."
-            )
-            card.row(("✅ Разрешить один раз", "generate_cloud", action == "another"))
-            card.row(("Подготовить локально", "generate", action == "another"))
-            card.row(BACK)
-            return card
-        if action in ("generate", "generate_cloud", "another"):
-            return await self.generate(cloud=action == "generate_cloud", another=action == "another" or bool(arg))
+            return self.cloud_confirmation(action == "another")
+        if action == "generate_cloud":
+            try:
+                return await self.generate(cloud=True, another=bool(arg))
+            except Problem as exc:
+                return self.cloud_confirmation(bool(arg), exc)
+        if action in ("generate", "another"):
+            return await self.generate(another=action == "another" or bool(arg))
         return await self.documents(action, arg)

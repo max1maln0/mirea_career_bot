@@ -135,8 +135,11 @@ async def run(message, settings, builder, letters, *, callback=None, state=None)
                 except TelegramAPIError:
                     pass
                 return
-            await acknowledge(callback)
             action, *args = actions[int(index)]
+            if action == "generate_cloud" and not await letters.consume_confirmation(owner, token):
+                await acknowledge(callback)
+                return
+            await acknowledge(callback)
             if action == "exit":
                 await pause(letters, owner, state)
                 sent = await main_menu(message, settings, resume=builder is not None, edit=True)

@@ -2,12 +2,12 @@ import { Check, Copy, FolderOpen, RefreshCw, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { consent as policy } from "@contracts/options.json";
 import { Back, Confirm, Form, input, link, Notice, primary, secondary, Status, type Confirmation } from "./controls";
-import { styles, useAction, type Generated, type Saved } from "./model";
+import { styles, useAction, type AiProvider, type Generated, type Saved } from "./model";
 import { StylePicker, type Options } from "./profile";
 
 type Props = {
   letter: Saved | Generated; back: () => void; library: () => void;
-  next?: { generate: (options: Options) => void; busy: boolean; cloud: boolean; error: string };
+  next?: { generate: (options: Options) => void; busy: boolean; ai: AiProvider | null; error: string };
 };
 
 export function Editor({ letter, back, library, next }: Props) {
@@ -15,7 +15,7 @@ export function Editor({ letter, back, library, next }: Props) {
   const [text, setText] = useState(letter.text);
   const [copied, setCopied] = useState("");
   const [prompt, setPrompt] = useState<Confirmation>();
-  const [options, setOptions] = useState<Options>({ style: letter.style, cloud: false });
+  const [options, setOptions] = useState<Options>({ style: letter.style });
   const box = useRef<HTMLTextAreaElement>(null);
   const request = useAction();
   const busy = request.busy || next?.busy;
@@ -62,7 +62,7 @@ export function Editor({ letter, back, library, next }: Props) {
     const run = () => {
       request.clear();
       next.generate(options);
-      setOptions({ ...options, cloud: false });
+      setOptions({ style: options.style });
     };
     if (edited) setPrompt({ title: "Заменить текст письма?", detail: "Новый вариант заменит несохранённые правки.", label: "Заменить", confirm: run });
     else run();
@@ -76,7 +76,9 @@ export function Editor({ letter, back, library, next }: Props) {
     <div className="space-y-1 wrap-anywhere">
       <h1 className="font-bold">{letter.title}</h1>
       <p className="text-sm text-muted">{[letter.company, styles[letter.style] + " стиль",
-        "source" in letter ? (letter.source === "cloud" ? "GigaChat" : "") : letter.updated].filter(Boolean).join(" · ")}</p>
+        "updated" in letter && letter.updated].filter(Boolean).join(" · ")}</p>
+      {"source" in letter && letter.source === "cloud" && letter.ai &&
+        <p className="text-sm text-muted wrap-anywhere">{letter.ai.name} ({letter.ai.host})</p>}
     </div>
     <Form submit={save}>{() => <fieldset disabled={busy} className="min-w-0 space-y-3">
       <div>
@@ -99,7 +101,7 @@ export function Editor({ letter, back, library, next }: Props) {
         className="text-brand underline">обработку данных</a>. Текст, должность, компания и стиль хранятся в зашифрованном виде до удаления. Лимит — 20 писем.</p>}
     </fieldset>}</Form>
     {next ? <fieldset disabled={busy} className="min-w-0 space-y-3 border-t border-line pt-4">
-      <StylePicker cloudAvailable={next.cloud} options={options} change={setOptions}/>
+      <StylePicker ai={next.ai} options={options} change={setOptions}/>
       <Notice error={next.error}/>
       <button className={secondary} onClick={another}>
         {next.busy ? <Status>Составляем письмо…</Status> : <><RefreshCw size={17}/>Другой вариант</>}
