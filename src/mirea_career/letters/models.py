@@ -55,6 +55,7 @@ class Generate(Background):
     action: Literal["generate"]
     consent: StrictBool
     vacancyId: UUID | None = None
+    vacancyVersion: Version | None = None
     title: str = Field(default="", max_length=140)
     company: str = Field(default="", max_length=140)
     description: str = Field(default="", max_length=6000)
@@ -71,7 +72,7 @@ class Generate(Background):
         if not self.cloud and self.aiId is not None:
             raise ValueError("unexpected provider")
         if self.vacancyId is None:
-            if len(self.title) < 2 or len(self.description) < 3:
+            if self.vacancyVersion is not None or len(self.title) < 2 or len(self.description) < 3:
                 raise ValueError("missing vacancy")
         elif self.title or self.company or self.description:
             raise ValueError("ambiguous vacancy")

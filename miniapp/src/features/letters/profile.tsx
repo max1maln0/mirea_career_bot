@@ -70,7 +70,9 @@ export function Profile({ job, catalog, generate, busy, error, edit, back, loadi
   const filled = hasBackground(profile);
   const fallback = { ...profile, education: profile.education || catalog.education };
   const [records, setRecords] = useState<Record<string, Background>>({ "": fallback });
-  const [motivation, setMotivation] = useState("");
+  // Keep the student's background across vacancies, but never reuse a reason for a different opening.
+  const [reason, setReason] = useState<{ job: Job; text: string }>();
+  const motivation = job && reason?.job === job ? reason.text : "";
   const [options, setOptions] = useState<Options>({ style: "business" });
   const [consent, setConsent] = useState(false);
   const resume = useAction();
@@ -130,7 +132,7 @@ export function Profile({ job, catalog, generate, busy, error, edit, back, loadi
       </div>}
       <BackgroundFields data={data} patch={patch} attempted={attempted}/>
       <Field label="Почему эта вакансия?" hint="Хочу поработать с данными о поведении пользователей." optional showOptional min={1} max={400}
-        rows={2} value={motivation} change={value => { edit(); setMotivation(value); }}/>
+        rows={2} value={motivation} change={text => { if (job) { edit(); setReason({ job, text }); } }}/>
       <StylePicker ai={ai} options={options} change={setOptions}/>
       <div>
         <div className="flex items-start gap-2.5 text-sm">

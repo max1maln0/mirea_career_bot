@@ -223,6 +223,8 @@ class Library:
                 item = self.privacy.unpack(f"vacancy:{action.vacancyId}", row[0]) if row else {}
                 if item.get("archived") or not item.get("published") or not item.get("url"):
                     raise Problem(404, "Вакансия больше не опубликована. Выбери другую.")
+                if action.vacancyVersion is not None and item.get("version") != action.vacancyVersion:
+                    raise Problem(410, "Вакансия изменилась. Обнови список и выбери её заново.")
                 facts.update({key: item[key] for key in ("title", "company", "description")})
             self.reserve(db, "generate", "minute", 8)
             self.reserve(db, "generate", "day", 60)

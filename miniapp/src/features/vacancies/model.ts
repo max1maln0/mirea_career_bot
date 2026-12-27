@@ -7,7 +7,7 @@ type Listing = {
 };
 
 export type Vacancy = Listing & { version: number; published: boolean; archived: boolean };
-export type PublishedVacancy = Listing & { publishedAt: string };
+export type PublishedVacancy = Listing & { publishedAt: string; version?: number };
 
 export function matches(item: Listing, query: string) {
   if (!query.trim()) return true;

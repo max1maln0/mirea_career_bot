@@ -29,6 +29,7 @@ function Composer({ vacancy, library }: { vacancy: string; library: () => void }
   const busy = generation.busy || reading;
 
   function select(item?: Job) {
+    if (!item && generation.error && job?.id) openings.retry();
     generation.clear();
     setDirect(false);
     setSelected(item);
@@ -49,7 +50,7 @@ function Composer({ vacancy, library }: { vacancy: string; library: () => void }
   function generate(candidate: Candidate, { style, aiId }: Options, previous?: Generated) {
     if (!job || busy) return;
     const variant = draft ? (draft.variant + 1) % 4 : 0;
-    const opening = job.id ? { vacancyId: job.id } : {
+    const opening = job.id ? { vacancyId: job.id, vacancyVersion: job.version } : {
       title: job.title.trim(), company: job.company.trim(), description: job.description.trim(),
     };
     void generation.send<Generated>({

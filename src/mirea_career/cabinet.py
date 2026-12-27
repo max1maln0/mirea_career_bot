@@ -119,7 +119,7 @@ class Cabinet:
                     card = {field: item[field] for field in (
                         "id", "title", "company", "city", "kind", "mode", "salary", "description", "url",
                     )}
-                    items.append({**card, "publishedAt": published_at.isoformat()})
+                    items.append({**card, "version": item.get("version"), "publishedAt": published_at.isoformat()})
             return items
 
     def save_vacancy(self, draft):

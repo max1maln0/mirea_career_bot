@@ -6,7 +6,7 @@ import { matches, type PublishedVacancy } from "../vacancies/model";
 import { Field, Form, Notice, Status, primary } from "./controls";
 import type { Opening } from "./model";
 
-export type Job = Opening & { id?: string };
+export type Job = Opening & { id?: string; version?: number };
 
 type Props = {
   items?: PublishedVacancy[]; error: string; retry: () => void;

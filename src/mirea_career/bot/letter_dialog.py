@@ -101,6 +101,12 @@ class LetterDialog:
         self.user = user
         self.state = state
         self.draft = state.setdefault("draft", {})
+        # A session started before form snapshots may still be open for an hour.
+        output = state.get("output")
+        if (output and not output.get("id") and "inputs" not in output and state.get("reviewed")
+                and all(self.draft.get(key) == output.get(key) for key in ("title", "company", "style"))
+                and all(key in self.draft for key in (*VACANCY_FIELDS, *FACTS, "noExperience"))):
+            output["inputs"] = self.draft.copy()
 
     async def call(self, action, **values):
         return await self.letters.handle(self.user, {"action": action, **values})
@@ -170,12 +176,27 @@ class LetterDialog:
         # A replacement is tentative until the last vacancy field is accepted.
         return self.state.get("pending_vacancy", self.draft)
 
+    def select_vacancy(self, vacancy):
+        """Only commit complete replacements. A motivation belongs to one opening."""
+        keys = (*VACANCY_FIELDS, "vacancyId", "vacancyVersion")
+        changed = any(self.draft.get(key) != vacancy.get(key) for key in keys)
+        if changed and self.draft.get("motivation"):
+            self.draft.pop("motivation")
+            self.state.pop("reviewed", None)
+        for key in keys:
+            if key in vacancy:
+                self.draft[key] = vacancy[key]
+            else:
+                self.draft.pop(key, None)
+
     def ask(self, field_name, target):
         self.state["question"] = [field_name, target]
         label, prompt, minimum, limit = QUESTIONS[field_name]
         text = f"✍️ {label}\n\n{prompt}\nДо {limit} знаков."
         if field_name == "title" and target == "fill":
             text = VACANCY_HINT
+        if field_name == "motivation":
+            text = f"✍️ {label}\n\n{position(self.draft)}\n\n{prompt}\nДо {limit} знаков."
         current = self.vacancy if field_name in VACANCY_FIELDS else self.draft
         if field_name != "text" and current.get(field_name):
             text += "\n\nСейчас\n" + short(current[field_name], 1200)
@@ -197,6 +218,8 @@ class LetterDialog:
             card.row(("⬅️ К вакансии", "sources"))
         if "pending_vacancy" in self.state:
             card.row(REVERT)
+        elif self.state.get("changed") and target == "fill":
+            card.row(("↩️ Вернуться к черновику", "preview"))
         return card
 
     async def answer(self, text):
@@ -234,6 +257,9 @@ class LetterDialog:
             self.state["output"]["text"] = text
             self.state["changed"] = True
         elif name in VACANCY_FIELDS:
+            if target == "review":
+                self.select_vacancy({**self.draft, name: text})
+                return await self.fill()
             self.vacancy[name] = text
         else:
             self.draft[name] = text
@@ -246,8 +272,7 @@ class LetterDialog:
             if name not in self.vacancy:
                 return self.ask(name, "fill")
         if "pending_vacancy" in self.state:
-            self.draft.pop("vacancyId", None)
-            self.draft.update(self.state.pop("pending_vacancy"))
+            self.select_vacancy(self.state.pop("pending_vacancy"))
         if "skills" not in self.draft:
             return await self.resumes()
         for name in FACTS:
@@ -263,9 +288,10 @@ class LetterDialog:
         style = draft.setdefault("style", "business")
         card = Card(
             f"📋 Проверь данные\n\n💼 {short(position(draft), 86)}\n"
-            f"🎓 Учёба · {short(draft['education'], 64)}\n"
-            f"🛠 Навыки · {short(draft['skills'], 70)}\n"
-            f"💬 Опыт · {short(draft['experience'], 80) or 'Пока нет'}\n\n"
+            f"🎓 Учёба · {short(draft['education'], 52)}\n"
+            f"🛠 Навыки · {short(draft['skills'], 56)}\n"
+            f"💬 Опыт · {short(draft['experience'], 64) or 'Пока нет'}\n"
+            f"💡 Мотивация · {short(draft['motivation'], 76) or 'Не указана'}\n\n"
             f"Стиль письма · {STYLES[style]}\n"
             "Без ИИ письмо собирается сразу из твоих ответов."
         )
@@ -281,6 +307,11 @@ class LetterDialog:
 
     def preview(self):
         output = self.state["output"]
+        if inputs := output.get("inputs"):
+            # Editing a form must never mutate either revision's original answers.
+            self.state["draft"] = self.draft = inputs.copy()
+            self.state["reviewed"] = True
+            self.state.pop("pending_vacancy", None)
         card = Card(output["text"], copyable=True)
         if self.state.get("changed"):
             card.row(("💾 Сохранить", "confirm_save"), ("✏️ Изменить", "edit"))
@@ -293,7 +324,11 @@ class LetterDialog:
             else:
                 card.row(("Отменить правки", "open", output["id"]))
         else:
-            card.row(("🔄 Другой вариант", "another"), ("📋 К данным", "review"))
+            if not output.get("inputs"):
+                # Legacy text without a matching form is still editable and saveable.
+                card.row(("✍️ Новое письмо", "new"))
+            else:
+                card.row(("🔄 Другой вариант", "another"), ("📋 К данным", "review"))
             if self.state.get("previous"):
                 card.row(("↔️ Вернуть предыдущий вариант", "swap"))
         card.row(HOME)
@@ -302,8 +337,9 @@ class LetterDialog:
     def cloud_confirmation(self, another, error=None):
         ai = self.letters.ai_info()
         self.state.pop("allowed_ai", None)
-        if error and error.status == 404:
-            card = Card("💼 Вакансия больше недоступна\n\nВыбери другую вакансию. Твои ответы об опыте и навыках сохранятся.")
+        if error and error.status in (404, 410):
+            heading = "Вакансия изменилась" if error.status == 410 else "Вакансия больше недоступна"
+            card = Card(f"💼 {heading}\n\nВыбери вакансию заново. Твои ответы об опыте и навыках сохранятся.")
             card.row(("💼 Выбрать вакансию", "sources"))
             if self.state.get("changed"):
                 card.row(("↩️ Вернуться к черновику", "preview"))
@@ -338,20 +374,24 @@ class LetterDialog:
     async def generate(self, cloud=False, another=False):
         draft = self.draft
         variant = (draft.get("variant", 0) + int(another)) % 4
-        vacancy = ({"vacancyId": draft["vacancyId"]} if draft.get("vacancyId")
-                   else {key: draft[key] for key in ("title", "company", "description")})
+        if draft.get("vacancyId"):
+            vacancy = {"vacancyId": draft["vacancyId"], "vacancyVersion": draft.get("vacancyVersion")}
+        else:
+            vacancy = {key: draft[key] for key in VACANCY_FIELDS}
         output = await self.call(
             "generate", consent=True, **vacancy, **{key: draft[key] for key in FACTS},
             noExperience=draft["noExperience"], style=draft["style"], variant=variant, cloud=cloud,
             aiId=self.state.pop("allowed_ai", None) if cloud else None,
         )
         # Save only one revision and only after a successful response.
-        if another and self.state.get("output") and not self.state["output"].get("id"):
+        if self.state.get("changed") and not self.state["output"].get("id"):
             self.state["previous"] = self.state["output"]
         else:
             self.state.pop("previous", None)
         draft["variant"] = variant
-        self.state.update(output=output, changed=True)
+        # Only the encrypted, short-lived chat session keeps the answers. Saving a
+        # letter still sends just its text, job title, company and style.
+        self.state.update(output={**output, "inputs": draft.copy()}, changed=True)
         return self.preview()
 
     async def library(self, page=0, notice=""):
@@ -428,7 +468,7 @@ class LetterDialog:
         if action == "home":
             return await self.home()
         if action == "continue":
-            if state.get("changed") and (state.get("reviewed") or not draft):
+            if state.get("changed"):
                 return self.preview()
             return await self.fill()
         if action == "new":
@@ -463,7 +503,10 @@ class LetterDialog:
             job = next((item for item in items if item["id"] == arg), None)
             if not job:
                 raise Problem(404, "Вакансия больше недоступна. Выбери другую.")
-            draft.update(vacancyId=arg, title=job["title"], company=job["company"], description=job["description"])
+            self.select_vacancy({
+                "vacancyId": arg, "vacancyVersion": job.get("version"),
+                **{key: job[key] for key in VACANCY_FIELDS},
+            })
             return await self.fill()
         if action == "manual":
             if "title" in draft:
@@ -474,6 +517,10 @@ class LetterDialog:
         if action == "resumes":
             return await self.resumes(arg or 0)
         if action in ("resume", "survey"):
+            # Returning to the same source must not re-import blank profile fields
+            # over the student's own answers, including a partial questionnaire.
+            if "skills" in draft and draft.get("resumeId") == arg:
+                return await self.fill()
             data = await self.letters.section(self.user, "profile")
             profile = data.get("profile", {})
             resume = await self.call("resume", id=arg) if action == "resume" else {}
@@ -482,6 +529,7 @@ class LetterDialog:
                 draft[key] = value if len(value) >= 2 else profile.get(key, "")
             draft["education"] = draft["education"] or data["education"]
             draft["noExperience"] = not draft["experience"] and bool(profile.get("noExperience"))
+            draft["resumeId"] = arg
             state.pop("reviewed", None)
             return await self.fill()
         if action == "fill":
