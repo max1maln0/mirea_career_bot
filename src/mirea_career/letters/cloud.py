@@ -222,7 +222,8 @@ async def generate(facts, style, variant, backend: Provider):
     try:
         # Use the same configuration that was checked against the student's consent.
         async with (
-            aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=22, connect=5)) as session,
+            # Leave room for app/DB overhead before the Mini App proxy's 35 s deadline.
+            aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=29, connect=8)) as session,
             session.post(backend.endpoint, json=payload(facts, style, variant, backend),
                          headers={"Authorization": "Bearer " + backend.key}, allow_redirects=False) as response,
         ):
