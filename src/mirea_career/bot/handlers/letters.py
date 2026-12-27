@@ -28,7 +28,7 @@ from mirea_career.bot.private import acknowledge, own_button, own_chat
 from mirea_career.consultations.errors import Problem
 from mirea_career.consultations.validation import OPTIONS
 from mirea_career.limits import RequestLimit
-from mirea_career.resume_builder.controls import replace_controls
+from mirea_career.resume_builder.controls import can_edit, replace_controls
 
 router = Router(name="letters")
 router.message.filter(own_chat)
@@ -112,7 +112,7 @@ async def deliver(message, card, markup, callback):
     options = {"entities": entities, "reply_markup": markup, "link_preview_options": LinkPreviewOptions(is_disabled=True)}
     # Telegram keeps the protection flag on edits. Always send the actual letter
     # as a plain, copyable message without buttons or labels mixed into its text.
-    if callback and (card.neutral or bool(message.has_protected_content) != card.copyable):
+    if callback and can_edit(message) and (card.neutral or bool(message.has_protected_content) != card.copyable):
         try:
             return await message.edit_text(card.text, **options)
         except TelegramBadRequest:
@@ -208,8 +208,7 @@ async def run(message, settings, builder, letters, *, callback=None, state=None)
             await acknowledge(callback)
             if action == "exit":
                 await pause(letters, owner, state)
-                sent = await main_menu(message, settings, resume=builder is not None, edit=True)
-                await replace_controls(message, sent, callback=True)
+                await main_menu(message, settings, resume=builder is not None, edit=True)
                 return
             if action == "generate_cloud":
                 job = Generation(dialog, token, bool(args and args[0]), settings.mini_app_url, message)

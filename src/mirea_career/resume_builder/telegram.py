@@ -30,9 +30,13 @@ from mirea_career.config import Settings
 from mirea_career.limits import RequestLimit
 
 from .controls import (
+    can_edit,
     delete_bot_message,
+    delete_bot_messages,
     handle_with_controls,
+    has_phone_prompt,
     is_latest,
+    remember_notice,
     remember_preview,
     replace_controls,
 )
@@ -130,9 +134,9 @@ async def send_portrait(message: Message, ui: Screen) -> int | None:
         return None
 
 
-async def deliver(message, ui, settings):
+async def deliver(message, ui, settings, *, extra_parts=None):
     if ui.mode == "share":
-        await message.answer(
+        return await message.answer(
             ui.text,
             protect_content=True,
             reply_markup=ReplyKeyboardMarkup(
@@ -143,7 +147,6 @@ async def deliver(message, ui, settings):
                 one_time_keyboard=True,
             ),
         )
-        return
     markup = keyboard(ui, settings, message.chat.id in settings.staff_ids)
     if ui.preview:
         return await deliver_preview(message, ui, markup)
@@ -191,6 +194,8 @@ async def deliver(message, ui, settings):
                 raise
             await asyncio.sleep(exc.retry_after + 1)
             sent = await request
+        if extra_parts is not None and index < len(parts) - 1 and isinstance(sent, Message):
+            extra_parts.append(sent.message_id)
     return sent
 
 
@@ -319,29 +324,34 @@ async def dispatch(message, builder, settings, event, payload=None, username=Non
             if event == "callback" and ui.mode == "stale" and is_latest(message):
                 # A second tap can arrive after this same card has already changed.
                 return
+            if ui.mode == "share":
+                if not has_phone_prompt(message):
+                    remember_notice(message, await deliver(message, ui, settings))
+                return
             if ui.remove_keyboard:
-                await message.answer(
+                notice = await message.answer(
                     ui.keyboard_notice if ui.mode != "exit" else "Черновик сохранён.",
                     reply_markup=ReplyKeyboardRemove(), protect_content=True,
                 )
+                remember_notice(message, notice)
             if ui.mode == "exit":
                 # The builder already saved the draft and closed the session.
-                sent = await main_menu(message, settings, resume=True, edit=not ui.remove_keyboard)
-                await replace_controls(message, sent, callback=True, replace_menu=True)
+                await main_menu(message, settings, resume=True, edit=not ui.remove_keyboard)
                 return
             if from_menu:
                 # Only a tap on the inline menu can edit a greeting, never a user's /resume.
-                ui.refresh = True
+                ui.refresh = can_edit(message)
             portrait_id = await send_portrait(message, ui)
             sent = None
+            extra_parts = []
             try:
-                sent = await deliver(message, ui, settings)
-                if portrait_id or ui.preview:
-                    await remember_preview(message, sent, builder, ui.token, portrait_id)
+                sent = await deliver(message, ui, settings, extra_parts=extra_parts)
+                if portrait_id or ui.preview or ui.mode == "summary" or extra_parts:
+                    await remember_preview(message, sent, builder, ui.token, portrait_id, extra_parts)
             finally:
-                # Don't leave a separate portrait if the following text card failed.
-                if portrait_id and sent is None:
-                    await delete_bot_message(message, portrait_id)
+                if sent is None:
+                    # The last message carries the navigation. Discard any partial delivery.
+                    await delete_bot_messages(message, set(extra_parts) | ({portrait_id} if portrait_id else set()))
         finally:
             active.pop(owner, None)
         # A new tap can be handled as soon as the new keyboard is visible.
@@ -350,7 +360,7 @@ async def dispatch(message, builder, settings, event, payload=None, username=Non
                 message, sent if ui.rows else None, callback=event == "callback" or from_menu,
                 stale=ui.mode == "stale", gallery=ui.close_preview or (ui.refresh and ui.preview is not None),
                 replace_menu=ui.replace_menu or from_menu, portrait_id=portrait_id,
-                temporary=ui.mode == "question",
+                temporary=True, parts=extra_parts,
             )
     except Exception as exc:  # noqa: BLE001 - scrub Telegram errors at the handler boundary
         logging.getLogger(__name__).error("Resume request failed (%s)", type(exc).__name__)

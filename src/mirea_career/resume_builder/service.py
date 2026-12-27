@@ -84,14 +84,14 @@ class Builder:
                 return None  # Ask for consent before downloading a legacy session's first photo.
             return True
 
-    def remember_preview(self, owner, token, bot_id, keyboard_id, preview_id):
+    def remember_preview(self, owner, token, bot_id, keyboard_id, preview_id, *parts):
         """Only attach Telegram's response to the session that requested it."""
         tag = self.database.privacy.token("cv", owner)
         with self.database.edit_record("cv", tag.hex()) as db:
             store = Store(db, owner, self.database)
             state = store.load()
             if token and state.get("token") == token:
-                state["preview_card"] = [bot_id, keyboard_id, preview_id]
+                state["preview_card"] = [bot_id, keyboard_id, preview_id, *parts]
                 store.save(state)
 
     def handle(self, owner, event, payload=None, username=None, *, recover=None, on_generate=None):
@@ -153,8 +153,9 @@ class Builder:
                     and event not in ("open", "exit", "home", "library", "admin")):
                 event, payload = "resume", None
             if event == "share":
-                state.update(sharing=True, schema=2)
-                store.save(state)
+                if not state.get("sharing"):
+                    state.update(sharing=True, schema=2)
+                    store.save(state)
                 return Screen("Нажми «Отправить номер» на клавиатуре или введи его вручную.", mode="share")
             if event == "exit":
                 store.park(state)
@@ -439,7 +440,7 @@ class Builder:
         if action == "details":
             state["view"] = "details"
             data, photo = store.get(key)
-            ui = Screen(review_text(data), photo=photo)
+            ui = Screen(review_text(data), photo=photo, mode="summary")
             ui.button("✏️ Редактировать резюме", "edit")
             ui.button("⬅️ К управлению", "manage")
             return ui
@@ -519,7 +520,7 @@ def review_screen(draft, photo=None, *, compact=False):
         generate = "💾 Сохранить изменения"
     else:
         generate = "📄 Сформировать резюме"
-    ui = Screen("Этап 10 из 10 · Проверка\n\n" + details, photo=photo)
+    ui = Screen("Этап 10 из 10 · Проверка\n\n" + details, photo=photo, mode="summary")
     if compact and complete(data):
         ui.button(generate, "generate")
         ui.button("✏️ Редактировать раздел", "sections")

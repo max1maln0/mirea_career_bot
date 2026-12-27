@@ -176,11 +176,9 @@ def confirm_removal(title, *, draft_key=None):
         body = "Черновик и его фото будут удалены. Готовые резюме сохранятся."
         remove, cancel = ("discard_confirm", draft_key), ("draft", draft_key)
     else:
-        body = (
-            "Анкета, черновик правок, фото и оба файла будут удалены из конструктора. "
-            "Уже отправленные файлы останутся в чате."
-        )
+        body = "Анкета, черновик правок, фото и оба файла будут удалены из конструктора."
         remove, cancel = ("remove",), ("manage",)
+    body += "\n\nТвои сообщения и отправленные файлы останутся в чате. Старые сообщения бота могут сохраниться."
     kind = "черновик" if draft_key else "резюме"
     ui = Screen(f"Удалить {kind} «{title}»?\n\n{body}", mode="confirm")
     ui.options([("🗑 Да, удалить", remove), ("↩️ Отмена", cancel)])
@@ -194,7 +192,7 @@ def rename_screen(data, *, invalid=False):
     )
     ui = Screen(
         f"🏷 Переименовать резюме\n\nСейчас — «{title_of(data)}»\n{prompt}\n\n"
-        "Название видно только тебе в боте. В файлах останется название должности.", mode="menu",
+        "Название видно только тебе в боте. В файлах останется название должности.", mode="question",
     )
     if data.get("_title"):
         ui.button("↩️ Вернуть название по должности", "reset_title")

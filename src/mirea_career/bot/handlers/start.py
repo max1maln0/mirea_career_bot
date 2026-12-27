@@ -20,8 +20,10 @@ from mirea_career.bot.private import acknowledge, own_button, own_chat
 from mirea_career.bot.texts import ABOUT, greeting
 from mirea_career.config import Settings
 from mirea_career.resume_builder.controls import (
+    can_edit,
+    current_menu,
     handle_with_controls,
-    is_latest,
+    remember_notice,
     replace_controls,
 )
 
@@ -31,26 +33,29 @@ router.callback_query.filter(own_button)
 
 
 async def pause_resume(message: Message, builder) -> None:
-    if not builder:
+    if not builder or current_menu(message):
         return
     if await handle_with_controls(message, builder, "pause"):
-        await message.answer("Черновик сохранён.", reply_markup=ReplyKeyboardRemove())
-    if not is_latest(message):
-        await replace_controls(message)
+        notice = await message.answer("Черновик сохранён.", reply_markup=ReplyKeyboardRemove(), protect_content=True)
+        remember_notice(message, notice)
 
 
 async def send_menu(
     message: Message, text: str, markup: InlineKeyboardMarkup, *, resume: bool, edit: bool = False,
 ):
-    if edit:
+    sent = None
+    if edit and can_edit(message):
         try:
-            return await message.edit_text(text, reply_markup=markup, parse_mode=ParseMode.HTML)
+            sent = await message.edit_text(text, reply_markup=markup, parse_mode=ParseMode.HTML)
         except TelegramBadRequest as exc:
             if "message is not modified" in exc.message.lower():
-                return message
+                sent = message
             # The old message may no longer be editable.
     # Telegram keeps the protection flag when this message becomes a private résumé screen.
-    return await message.answer(text, reply_markup=markup, parse_mode=ParseMode.HTML, protect_content=resume)
+    if sent is None:
+        sent = await message.answer(text, reply_markup=markup, parse_mode=ParseMode.HTML, protect_content=resume)
+    await replace_controls(message, sent, callback=edit, replace_menu=edit, temporary=True, menu=True)
+    return sent
 
 
 async def main_menu(message: Message, settings: Settings, *, resume: bool, edit: bool = False):
@@ -80,7 +85,8 @@ async def help_command(message: Message, settings: Settings, builder=None) -> Me
 async def show_help(callback: CallbackQuery, settings: Settings, builder=None) -> None:
     await acknowledge(callback)
     message = callback.message
-    # The menu already paused the builder. Browsing help never needs a database connection.
+    # A previous /help can still be visible while a student is answering the form.
+    await pause_resume(message, builder)
     screen = help_screen(
         callback.data.removeprefix("help:"), settings.mini_app_url,
         staff=message.chat.id in settings.staff_ids, resume=builder is not None,
