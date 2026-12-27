@@ -4,7 +4,9 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from .notice_cards import remember
+from .notices import STAFF_CHOICES
 from .reminders import enqueue
+from .review import free_windows
 
 
 @dataclass(frozen=True)
@@ -56,10 +58,13 @@ def current(database, job):
             FROM link_outbox q JOIN consultations c ON c.id=q.request_id
             WHERE q.id=%s AND q.leased_until=%s AND q.leased_until>%s
         """, (now, now, job.id, job.lease, now)).fetchone()
-    if row:
+        if not row:
+            return
         item = database.privacy.item(*row[:3])
         item["_reminderPending"] = row[3]
         item["_datesElapsed"] = row[4]
+        if job.channel in STAFF_CHOICES:
+            item["_availableWindows"] = free_windows(db, item.get("rescheduleOptions") or item["intervals"])
         return item
 
 

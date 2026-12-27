@@ -41,7 +41,10 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
   const [link, setLink] = useState(item.meeting?.format === "online" ? item.meeting.location : "");
   const [reason, setReason] = useState("");
   const [rescheduling, setRescheduling] = useState(false);
-  const activeMeeting = item.meeting && item.meeting.date + item.meeting.to > now.date + now.time;
+  const activeMeeting = item.meeting && !item.outcome && item.status !== "cancelled" &&
+    item.meeting.date + item.meeting.to > now.date + now.time;
+  const joinLink = activeMeeting && item.meeting?.format === "online" && item.meeting.location &&
+    !linkIssue(item.meeting.location) ? item.meeting.location : undefined;
   const [cancel, setCancel] = useState(false);
   const [error, setError] = useState("");
   const closed = closureIssue(time, closures);
@@ -74,8 +77,9 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
         {item.meeting && <div>
           <p className="text-sm text-muted">{activeMeeting ? "Назначенная встреча" : "Прошедшая встреча"}</p>
           <p>{intervalLabel(item.meeting)} · {formatLabels[item.meeting.format]}</p>
-          {item.meeting.location && (activeMeeting || item.meeting.format === "in_person") &&
-            <p className="text-sm text-muted">{item.meeting.location}</p>}
+          {item.meeting.format === "in_person" && <p className="text-sm text-muted">{item.meeting.location}</p>}
+          {joinLink && <a className="inline-flex min-h-11 items-center font-semibold text-brand underline"
+            href={joinLink} target="_blank" rel="noopener noreferrer">Подключиться к встрече ↗</a>}
         </div>}
         {item.proposal && <p className="text-attention">Ждём ответа студента · {intervalLabel(item.proposal)} · {formatLabels[item.proposal.format]}</p>}
         {item.needsNewDates && <p className="text-sm text-attention"><strong>Ждём новые даты.</strong> Варианты студента недоступны. Можно предложить своё время.</p>}

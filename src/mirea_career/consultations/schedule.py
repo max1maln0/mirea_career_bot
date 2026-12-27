@@ -114,6 +114,8 @@ def review_requests(db, privacy, edit, periods, moment, telegram):
         if edit.confirmation != confirmation:
             return {"affected": len(affected), "lost": len(lost),
                     "notifications": sum(send for _, send in lost), "confirmation": confirmation}
+        db.execute("UPDATE notice_cards SET due=0 WHERE request_id = ANY(%s::uuid[]) AND kind='options'",
+                   ([row[0] for row in affected],))
     for item in restored:
         item.pop("needsNewDates")
         db.execute("UPDATE notice_cards SET due=0 WHERE request_id=%s AND kind='dates'", (item["id"],))
@@ -122,6 +124,7 @@ def review_requests(db, privacy, edit, periods, moment, telegram):
     for item, send in lost:
         item["needsNewDates"] = True
         clear_updates(db, item["id"])
+        db.execute("DELETE FROM link_outbox WHERE request_id=%s AND starts_with(channel,'staff:')", (item["id"],))
         if send:
             enqueue(db, item, "update:closed")
     for item in restored + [record for record, _ in lost]:

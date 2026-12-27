@@ -1,5 +1,5 @@
 """Consultation notifications. Keep names, private notes and attachments in the cabinet."""
-from datetime import datetime
+from datetime import datetime, timedelta
 from html import escape
 
 from ..urls import checked_https
@@ -10,6 +10,7 @@ MONTHS = ("января", "февраля", "марта", "апреля", "ма�
           "июля", "августа", "сентября", "октября", "ноября", "декабря")
 DAYS = ("понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье")
 FORMATS = {"online": "💻 Онлайн", "in_person": "📍 Очно", "any": "💬 Любой формат"}
+STAFF_CHOICES = ("staff:create", "staff:times", "staff:reschedule")
 
 
 class InvalidMeetingLink(ValueError):
@@ -51,30 +52,47 @@ def meeting_details(item, slot):
     return describe(slot) + (f"\n💼 {topic}" if topic else "")
 
 
-def choices(item, now):
-    slots = item.get("rescheduleOptions") or item["intervals"]
-    dates = [f"• {day_label(s)} · {s['from']}–{s['to']}" for s in slots if s["date"] + s["to"] > now]
-    return "Варианты студента · МСК\n" + "\n".join(dates) if dates else "Нужны новые даты."
+def remaining_windows(item, moment):
+    # The booking form requires a start strictly later than the current minute.
+    earliest = (moment + timedelta(minutes=1)).strftime("%Y-%m-%d%H:%M")
+    slots = item.get("_availableWindows", item.get("rescheduleOptions") or item["intervals"])
+    return [{**s, "from": max(earliest, s["date"] + s["from"])[10:]}
+            for s in slots if s["date"] + s["to"] > earliest]
+
+
+def choices(slots):
+    dates = [f"• {day_label(s)} · {s['from']}–{s['to']}" for s in slots[:6]]
+    if len(slots) > len(dates):
+        dates.append("Остальные варианты — в заявке.")
+    return "Варианты студента · МСК\n" + "\n".join(dates)
 
 
 def for_consultant(channel):
     return channel.startswith(("staff:", "delivery:")) or channel in ("staff_reminder", "missing_link", "outcome")
 
 
+def active_meeting(item, now):
+    slot = item.get("meeting")
+    return (slot and item["status"] != "cancelled" and not item.get("outcome")
+            and slot["date"] + slot["to"] > now)
+
+
 def join_url(item, channel):
     slot = item.get("meeting")
-    if (slot and (channel.startswith("telegram") or channel == "reminder")
+    if ((channel.startswith("telegram") or channel in ("reminder", "staff_reminder"))
+            and active_meeting(item, datetime.now(MOSCOW).strftime("%Y-%m-%d%H:%M"))
             and slot["format"] == "online" and slot.get("location")):
         return meeting_link(slot)
 
 
 def notice(item, channel):
-    now = datetime.now(MOSCOW).strftime("%Y-%m-%d%H:%M")
+    moment = datetime.now(MOSCOW)
+    now = moment.strftime("%Y-%m-%d%H:%M")
     offered = item.get("proposal")
     item = current_item(item, now)
     slot = item.get("meeting")
     proposal = item.get("proposal")
-    active = slot and not item.get("outcome") and slot["date"] + slot["to"] > now
+    active = active_meeting(item, now)
     staff = for_consultant(channel)
     transport, _, kind = channel.partition(":")
     waiting = "\n\nДобавьте ссылку для студента." if staff else (
@@ -122,6 +140,18 @@ def notice(item, channel):
     if item.get("_datesElapsed") and event in ("create", "times", "reschedule", "expired"):
         # After downtime the date check will send the current action instead.
         return None
+    if event in ("create", "times", "reschedule"):
+        if item.get("needsNewDates") or proposal or item.get("outcome"):
+            return None
+        if event == "reschedule":
+            if item["status"] != "scheduled" or not slot or not item.get("rescheduleOptions"):
+                return None
+        elif item["status"] != "in_review":
+            return None
+        if staff:
+            windows = remaining_windows(item, moment)
+            if not windows:
+                return None
     if event in ("reminder", "staff_reminder"):
         if not active or slot["date"] + slot["from"] <= now:
             return None
@@ -171,7 +201,7 @@ def notice(item, channel):
         else:
             body = "📨 Заявка отправлена"
         body += f"\n💼 {item['topic']}\n{FORMATS[item['format']]}\n\n"
-        body += choices(item, now) if staff else "Консультант подтвердит встречу или предложит другое время."
+        body += choices(windows) if staff else "Консультант подтвердит встречу или предложит другое время."
     elif event in ("offer", "respond"):
         if not proposal:
             return None
@@ -204,7 +234,7 @@ def notice(item, channel):
         else:
             body = "📅 Студент предложил другие даты" if staff else "📅 Новые даты отправлены"
         if staff:
-            body += "\n\n" + choices(item, now)
+            body += "\n\n" + choices(windows)
         elif not previous:
             body += "\nКонсультант рассмотрит предложенные варианты."
     elif event in ("cancel", "withdraw"):

@@ -76,6 +76,7 @@ def check_dates(database, job, *, consultant):
         item["version"] += 1
         item["needsNewDates"] = True
         database.privacy.update(db, item)
+        db.execute("UPDATE notice_cards SET due=0 WHERE request_id=%s AND kind='options'", (key,))
         clear_updates(db, key)
         db.execute("DELETE FROM link_outbox WHERE request_id=%s AND starts_with(channel,'staff:')", (key,))
         if preferences(db, database.privacy, item["_owner"])["updates"]:
@@ -103,7 +104,7 @@ def notify_change(db, privacy, before, item, action, by_staff, channels, consult
             item["_waitingSince"] = timestamp(item["proposal"], "from")
         if action not in ("cancel", "result"):
             watch_dates(db, item)
-        db.execute("UPDATE notice_cards SET due=0 WHERE request_id=%s AND kind IN ('proposal','dates')", (key,))
+        db.execute("UPDATE notice_cards SET due=0 WHERE request_id=%s AND kind IN ('proposal','dates','options')", (key,))
     if before.get("meeting") != item.get("meeting") or action == "result":
         db.execute("UPDATE notice_cards SET due=0 WHERE request_id=%s AND kind='meeting'", (key,))
     if action in ("cancel", "result"):

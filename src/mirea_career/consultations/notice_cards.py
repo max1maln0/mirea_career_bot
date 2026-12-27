@@ -14,8 +14,8 @@ from aiogram.exceptions import (
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
 from ..urls import checked_https
-from .notices import for_consultant, join_url
-from .review import timestamp
+from .notices import STAFF_CHOICES, for_consultant, join_url
+from .review import free_windows, timestamp
 
 log = logging.getLogger(__name__)
 
@@ -64,14 +64,23 @@ class Card:
     kind: str
     channel: str
     data: dict
-    original: dict | None
+    original: dict | list | None
 
 
-def reference(item, channel, recipient, message_id) -> Card | None:
+def reference(item, channel, recipient, message_id, *, linked=None) -> Card | None:
+    windows = None
     if channel in ("update:offer", "update:respond"):
         kind, until = "proposal", timestamp(item["proposal"], "from")
     elif channel in ("update:closed", "update:elapsed"):
         kind, until = "dates", int(time.time()) + 30 * 86400
+    elif (channel in STAFF_CHOICES or channel == "update:reschedule"
+          or channel in ("update:expired", "staff:expired") and item.get("rescheduleOptions")):
+        kind = "options"
+        windows = item.get("_availableWindows", item.get("rescheduleOptions") or item["intervals"])
+        now = time.time()
+        until = min((end for s in windows if (end := timestamp(s, "to")) > now), default=0)
+        if item.get("meeting") and (end := timestamp(item["meeting"], "to")) > now:
+            until = min(end, until)
     elif item.get("meeting") and (
         channel.startswith(("telegram", "delivery:"))
         or channel in ("update:confirm", "update:accept", "update:move", "update:kept", "reminder",
@@ -81,12 +90,19 @@ def reference(item, channel, recipient, message_id) -> Card | None:
     else:
         return
     data = {"recipient": recipient, "message": message_id, "until": until,
-            "staff": for_consultant(channel), "linked": bool(join_url(item, channel))}
-    return Card(item["id"], kind, channel, data, item.get(kind))
+            "staff": for_consultant(channel), "linked": bool(join_url(item, channel)) if linked is None else linked}
+    if kind == "meeting":
+        data["editLink"] = channel in ("missing_link", "delivery:invalid")
+    if kind == "options":
+        data["reschedule"] = bool(item.get("rescheduleOptions"))
+    return Card(item["id"], kind, channel, data, windows if kind == "options" else item.get(kind))
 
 
 def remember(db, privacy, card: Card, superseded: bool):
     """Only store the encrypted reference. The original slot never goes into notice_cards."""
+    if not superseded and card.kind == "options" and card.channel in STAFF_CHOICES:
+        # A partial closure during Telegram delivery leaves the job queued.
+        superseded = free_windows(db, card.original) != card.original
     if not superseded and card.kind == "meeting":
         # A link can change while Telegram is accepting the reminder.
         row = db.execute("SELECT id, owner, payload FROM consultations WHERE id=%s", (card.request_id,)).fetchone()
@@ -146,14 +162,17 @@ async def retire_one(database, bot, base):
             "reply_markup": markup, "request_timeout": 12,
         }
         if expired and kind == "meeting":
-            # Keep the original date in chat history. Only the join action expires.
-            if data["linked"]:
+            # Older references lack editLink. Their staff buttons may also need retiring.
+            if data["linked"] or data.get("editLink", data["staff"]):
                 await bot.edit_message_reply_markup(**args)
         elif not (expired and kind == "dates"):
             if kind == "proposal":
                 text = "ℹ️ Предложение больше не актуально."
             elif kind == "dates":
                 text = "ℹ️ Варианты времени обновлены."
+            elif kind == "options":
+                text = ("ℹ️ Сообщение о переносе устарело." if data.get("reschedule")
+                        else "ℹ️ Список вариантов времени устарел.")
             elif data["linked"]:
                 text = "ℹ️ Ссылка больше не актуальна."
             else:

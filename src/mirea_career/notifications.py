@@ -125,7 +125,9 @@ async def deliver_one(database, bot, mail, consultant=None, base=None, *, email=
                 markup = keyboard(base, item, channel)
                 sent = await bot.send_message(recipient, telegram_text(text), parse_mode="HTML", reply_markup=markup,
                                               link_preview_options=LinkPreviewOptions(is_disabled=True), request_timeout=12)
-                card = reference(item, channel, recipient, sent.message_id)
+                # The meeting may have ended while Telegram was accepting the button.
+                linked = bool(markup and any(button.url for row in markup.inline_keyboard for button in row))
+                card = reference(item, channel, recipient, sent.message_id, linked=linked)
             outcome = "sent"
         else:
             outcome = "skipped"

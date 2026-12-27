@@ -29,19 +29,24 @@ def free_parts(slot, periods):
     return parts
 
 
-def deadline(db, item, calendar=None):
-    if (item["_owner"] <= 0 or item.get("outcome") or item.get("needsNewDates")
-            or item["status"] == "cancelled" or (item.get("meeting") and not item.get("rescheduleOptions"))):
-        return None
-    slots = item.get("rescheduleOptions") or item["intervals"]
+def free_windows(db, slots, calendar=None):
+    """Split student windows at closures, for both the calendar timer and delayed notices."""
     if calendar is None:
         calendar = dict(db.execute(
             "SELECT day::text, periods FROM closures WHERE day = ANY(%s::date[])",
             ([s["date"] for s in slots],),
         ).fetchall())
+    return [{**s, "from": start, "to": end}
+            for s in slots for start, end in free_parts(s, calendar.get(s["date"], []))]
+
+
+def deadline(db, item, calendar=None):
+    if (item["_owner"] <= 0 or item.get("outcome") or item.get("needsNewDates")
+            or item["status"] == "cancelled" or (item.get("meeting") and not item.get("rescheduleOptions"))):
+        return None
+    slots = item.get("rescheduleOptions") or item["intervals"]
     # Do not request new dates while the student can still accept an offer.
-    last = max((timestamp({**s, "to": end}, "to")
-                for s in slots for _, end in free_parts(s, calendar.get(s["date"], []))), default=0)
+    last = max((timestamp(s, "to") for s in free_windows(db, slots, calendar)), default=0)
     if item.get("proposal"):
         last = max(last, timestamp(item["proposal"], "from"))
     return last
