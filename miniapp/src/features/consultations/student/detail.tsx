@@ -8,7 +8,7 @@ import { optionsError, intervalError, closureIssue, type Availability } from "..
 import { TimeOptions } from "../ui/time-options";
 import { AvailabilityFields } from "../ui/availability-fields";
 import { PendingLink, AppointmentDetails, StatusBadge } from "../ui/consultation-cards";
-import { formatLabels, pastLabel, isPastMeeting, meetingEnded } from "../model/consultation";
+import { consultationListHref, formatLabels, pastLabel, isPastMeeting, meetingEnded } from "../model/consultation";
 import { useStudentConsultations } from "../model/provider";
 
 const panel = "space-y-4 rounded-[1.375rem] border border-line bg-surface p-5";
@@ -67,7 +67,7 @@ export function ConsultationDetail({ id }: { id: string }) {
 
   return (
     <main className="space-y-5 wrap-anywhere">
-      <StudentLink href="/consultations" className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-brand-deep">
+      <StudentLink href={consultationListHref(!!item && !canChange)} className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-brand-deep">
         <ArrowLeft className="size-4" aria-hidden="true" /> Мои консультации
       </StudentLink>
 

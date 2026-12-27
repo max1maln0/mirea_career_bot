@@ -86,7 +86,7 @@ export function ProfileScreen() {
       {section === "data" ? <>
         <p className="text-sm text-muted">{!draft.data && consultations.length
           ? "Мы подставили данные из последней заявки. Проверь их перед сохранением."
-          : "Эти данные подставятся в новые заявки. Отправленные заявки и открытый черновик не изменятся."}</p>
+          : "Данные обновятся в новых заявках и черновике. Если ты уже редактировал черновик, сможешь выбрать, какие данные оставить. Отправленные заявки не изменятся."}</p>
         <StudentFields prefix="profile-" defaults={draft.data ?? consultations[0]} errors={errors}
           clearDirectionError={() => setErrors(old => ({ ...old, direction: undefined }))}/>
         <div className="flex items-start gap-2 text-sm">
@@ -100,10 +100,11 @@ export function ProfileScreen() {
       </> : <>
         <p className="text-sm text-muted">{telegram ? "Уведомления придут в личный чат с ботом." : "Отправка в Telegram отключена."}</p>
         <div className={box}>
-          {([["updates", "Статусы заявок, переносы и отмены"], ["reminders", "Напоминание за час до встречи"]] as const).map(([key,label]) =>
+          {([["updates", "Статусы заявок, переносы и отмены"], ["reminders", "Напоминания о встречах и подтверждении времени"]] as const).map(([key,label]) =>
             <label key={key} className={row}>{label}<input className="ml-auto size-5 shrink-0 accent-brand" type="checkbox" checked={draft[key]}
               onChange={e => setDraft({ ...draft, [key]: e.target.checked })}/></label>)}
         </div>
+        {telegram && draft.reminders && <p className="text-sm text-muted">Бот напомнит о встрече за час.{draft.updates && " Если ты ещё не подтвердил предложенное время, бот напомнит об этом за сутки до встречи."}</p>}
         {telegram && <p className="text-sm text-muted">Ссылку на онлайн-встречу бот пришлёт независимо от этих настроек.</p>}
       </>}
       {error && <p role="alert" className="text-red-800">{error}</p>}

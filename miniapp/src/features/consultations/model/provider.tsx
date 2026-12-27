@@ -124,7 +124,11 @@ export function ConsultationProvider({ children }: { children: ReactNode }) {
           return { ...prev, items: item.outcome ? rest : [item, ...rest], revision: item.id + ":" + item.version };
         }
         if (!isFullRequest(item)) return prev;
-        return { ...prev, items: [item, ...prev.items.filter((entry) => entry.id !== item.id)] };
+        // The first student record is the most recently submitted request used for autofill.
+        const index = prev.items.findIndex(entry => entry.id === item.id);
+        const items = index === -1 ? [item, ...prev.items] : prev.items.slice();
+        if (index !== -1) items[index] = item;
+        return { ...prev, items };
       });
       return item;
     } catch (e) {

@@ -123,3 +123,7 @@ export function sortConsultations(consultations: Consultation[]) {
 export function consultationHref(id: string) {
   return "/consultations/" + encodeURIComponent(id);
 }
+
+export function consultationListHref(history: boolean) {
+  return history ? "/consultations?tab=history" : "/consultations";
+}

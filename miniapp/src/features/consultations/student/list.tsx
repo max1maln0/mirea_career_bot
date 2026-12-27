@@ -1,11 +1,11 @@
 "use client";
 
 import { CalendarPlus, ChevronDown, CircleHelp } from "lucide-react";
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { StudentLink } from "@/components/student-link";
 import { ConsultationList } from "../ui/consultation-cards";
 import { moscowNow } from "../model/availability";
-import { isPastMeeting, sortConsultations } from "../model/consultation";
+import { consultationListHref, isPastMeeting, sortConsultations } from "../model/consultation";
 import { useStudentConsultations } from "../model/provider";
 import { CampusArt } from "@/components/campus-art";
 import { Team } from "./team";
@@ -13,7 +13,7 @@ import { Switcher } from "@/components/switcher";
 
 export function ConsultationsScreen() {
   const { consultations } = useStudentConsultations();
-  const [history, setHistory] = useState(false);
+  const history = useSearchParams().get("tab") === "history";
   const now = moscowNow();
   const active = sortConsultations(consultations.filter(item => item.status !== "cancelled" && !isPastMeeting(item, now)));
   const past = consultations.filter(item => item.status === "cancelled" || isPastMeeting(item, now));
@@ -26,7 +26,8 @@ export function ConsultationsScreen() {
   return <main className="space-y-5">
     <h1 className="font-bold">Консультации</h1>
     <section className="space-y-4" aria-label="Мои консультации">
-      <Switcher labels={[active.length ? "Активные · " + active.length : "Активные", "История"]} second={history} change={setHistory}/>
+      <Switcher labels={[active.length ? "Активные · " + active.length : "Активные", "История"]} second={history}
+        change={next => window.history.replaceState(null, "", consultationListHref(next))}/>
       {visible.length > 2 && newRequest}
       {visible.length ? <>
         <ConsultationList consultations={visible}/>
