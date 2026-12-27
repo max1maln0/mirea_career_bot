@@ -10,7 +10,7 @@ import aiohttp
 
 from ..consultations.errors import Problem
 from ..urls import checked_https
-from .composer import evidence
+from .composer import evidence, motivation, role_name
 
 _ENDPOINT = "https://foundation-models.api.cloud.ru/v1/chat/completions"
 _DEFAULT_MODEL = "GigaChat/GigaChat-4-708B-A41"
@@ -67,70 +67,133 @@ def provider() -> Provider | None:
 
 
 # A closed vocabulary prevents accidental disclosure through pasted text, URLs or document titles.
-_TOPICS = {
-    "аналитика данных": r"аналити[кч]|анализ\w* данных|sql|datalens|power bi|дашборд",
-    "программирование": r"python|java|golang|разработ|программир|javascript|typescript|c\+\+",
-    "тестирование": r"тестирован|автотест|qa\b",
-    "проектирование": r"проектирован|черт[её]ж|сапр|autocad|компас-3d",
-    "электроника": r"схемотех|электрони|микроконтрол|радиотех",
-    "производство": r"производств|технологи[яи]|станк",
-    "лабораторная работа": r"хими|лаборатор|хроматограф|спектрометр",
-    "работа с документами": r"документац|документооборот|отч[её]тност|excel",
-    "коммуникация": r"переговор|продаж|коммуникаци|клиент",
-    "управление проектами": r"управлени\w+ проект|координац|планирован",
-    "подбор персонала": r"рекрут|hr\b|подбор персонала",
-    "маркетинг": r"маркетинг|продвижен|реклам|smm\b",
-    "тексты": r"копирайт|редакт|написани\w+ текст",
-    "дизайн": r"дизайн|figma|иллюстрац|макет",
-    "финансы": r"бухгалтер|экономи|финанс",
-    "поддержка": r"техподдерж|поддержк\w+ пользовател",
-}
+# Prefer concrete work in the description to the broader job title. The phrases
+# are also safe to use as infinitives in a local sentence if the model rambles.
+_TASKS = (
+    ("собирать дашборды", r"дашборд|dashboard"),
+    ("анализировать поведение пользователей", r"поведени\w* пользовател|пользовательск\w* поведени"),
+    ("строить сводные таблицы", r"сводн\w* таблиц"),
+    ("писать SQL-запросы", r"sql\b"),
+    ("разрабатывать формы", r"(?:формы|форму|форм) (?:регистраци|поиск|заяв|обратной связи)"),
+    ("готовить отчёты", r"отч[её]т(?:ы|ов|ам|а|ность|ностью|ности)?\b"),
+    ("адаптировать страницы под разные экраны", r"адаптивн\w* (?:в[её]рстк|интерфейс|дизайн)|разные экраны"),
+    ("разрабатывать компоненты интерфейса", r"компонент\w* интерфейс|react\b|vue\b|angular\b"),
+    ("верстать страницы", r"в[её]рстк|верстать|html\b"),
+    ("разрабатывать интерфейсы", r"front[ -]?end|фронт[еэ]нд|интерфейс"),
+    ("писать автотесты", r"автотест|автоматизаци\w* тестирован"),
+    ("проверять работу приложения", r"тестирован|тестировщик|qa\b"),
+    ("разрабатывать серверную часть", r"back[ -]?end|б[эе]к[еэ]нд|серверн\w* част"),
+    ("анализировать данные", r"аналити[кч]\w* данных|анализ\w* данных|datalens|power bi"),
+    ("создавать прототипы", r"прототип"),
+    ("готовить макеты", r"макет|figma"),
+    ("готовить чертежи", r"черт[её]ж|сапр|autocad|компас-3d"),
+    ("проектировать электронные схемы", r"схемотех|электронн\w* схем"),
+    ("проводить лабораторные исследования", r"лабораторн\w* (?:работ|исследован|анализ)|хроматограф"),
+    ("составлять техническую документацию", r"техническ\w* документац"),
+    ("обрабатывать данные в таблицах", r"excel\b|электронн\w* таблиц"),
+    ("организовывать мероприятия", r"организаци\w* мероприяти|организовывать мероприяти"),
+    ("проводить интервью", r"проводить (?:интервью|собеседован)|проведени\w* (?:интервью|собеседован)"),
+    ("искать кандидатов", r"рекрут|подбор персонала|поиск кандидат"),
+    ("работать с рекламными кампаниями", r"рекламн\w* кампан"),
+    ("редактировать тексты", r"редакти\w* текст|редактор"),
+    ("помогать пользователям", r"техподдерж|поддержк\w* пользовател"),
+    ("работать с микроконтроллерами", r"микроконтроллер"),
+    ("разрабатывать мобильные приложения", r"android|ios\b|мобильн\w* приложени"),
+    ("вести бухгалтерский учёт", r"бухгалтерск\w* уч[её]т"),
+    ("собирать требования", r"сбор\w* требован|собирать требован|системн\w* аналитик"),
+    ("писать код", r"python\b|java\b|golang|программир|javascript|typescript|c\+\+"),
+)
+_METRICS = (
+    ("отслеживать прохождение курсов", r"прохождени\w* курс|интерес к курсу|заверша\w* курс"),
+    ("следить за динамикой продаж", r"динамик\w* продаж|данны\w* о продажах"),
+    ("оценивать эффективность рекламы", r"эффективност\w* реклам|конверси\w* реклам"),
+    ("понимать поведение пользователей", r"поведени\w* пользовател|активност\w* пользовател"),
+)
 _STYLES = {"business": "деловой", "short": "максимально краткий", "natural": "естественный"}
-_FOCUS = ("интерес к задачам", "польза для команды", "интерес к команде", "возможность развития")
-_PROMPT = """Ты помогаешь студенту написать на русском языке сопроводительное письмо.
-Напиши вступление с интересом к задачам и вежливое завершение. Вступление начни сразу после
-приветствия, которое добавит сервис. Вместо названия позиции обязательно напиши [РОЛЬ] ровно один раз,
-например «Меня заинтересовала вакансия [РОЛЬ].». В середине оставь отдельную строку [ФАКТЫ].
-На её место сервис подставит образование и примеры работ. Не включай личные данные, имена,
-цифры, ссылки, подпись, приветствие, названия компаний. Не утверждай ничего о прошлом кандидата,
-навыках, достижениях или условиях вакансии. Темы служат только для формулировки интереса.
-Без заголовков, разметки и комментариев. Не более двух коротких предложений во вступлении
-и одного в завершении. Для краткого стиля — по одному предложению."""
+_FOCUS = ("интерес к задаче", "польза для команды", "интерес к результату", "возможность развития")
+_PROMPT = """Напиши две короткие фразы для сопроводительного письма студента по-русски.
+Приветствие и предложение с точным названием вакансии уже есть. Продолжи от первого лица.
+Первая фраза — почему интересна одна указанная задача. Упомяни саму задачу простыми словами.
+Если задачи нет, спроси, с чего предстоит начать. Не перечисляй темы, не выдумывай обязанности.
+Следующей строкой напиши [ФАКТЫ] ровно один раз. Сервис подставит сюда образование и навыки.
+Последняя фраза — предложи обсудить работу на собеседовании или задай короткий вопрос о задаче.
+Не повторяй вопрос. Не пиши о своём опыте, достижениях или владении навыками.
+Без приветствия, подписи, названий, личных данных, цифр, ссылок, заголовков и разметки.
+Избегай канцелярита, форм мужского и женского рода и фраз вроде «вызывает мой интерес».
+Верни только эти три строки. В кратком стиле на каждую фразу отведи до десяти слов."""
 
 
-def _topics(text):
-    return [label for label, pattern in _TOPICS.items() if re.search(r"\b(?:" + pattern + ")", text, re.IGNORECASE)][:3]
+def _matches(text: str):
+    for task, pattern in _TASKS:
+        if re.search(r"\b(?:" + pattern + ")", text, re.IGNORECASE):
+            yield task
+
+
+def _task(facts, variant):
+    # A tool in "будет плюсом" should not eclipse what the person will actually do.
+    sections = re.split(r"\b(?:задачи|обязанности|чем предстоит заниматься|что предстоит делать)\s*:",
+                        facts["description"], maxsplit=1, flags=re.I)
+    description = re.split(r"\b(?:требования\s*:|будет плюсом|пригодятся|от вас жд[её]м|мы предлагаем)",
+                           sections[-1], maxsplit=1, flags=re.I)[0]
+    clauses = re.split(r"[.!?;\n]+", description)
+    positive = " ".join(line for line in clauses if not re.search(
+        r"\b(?:не (?:нуж|требу|прид[её]тся|входит|занима)|без\s+работы)", line, re.I))
+    tasks = list(_matches(positive)) or list(_matches(facts["title"]))
+    if not tasks:
+        return ""
+    task = tasks[0]
+    if variant % 2:
+        skills = set(_matches(facts["skills"] + " " + facts["experience"]))
+        task = next((item for item in tasks if item in skills), task)
+    if task in {"собирать дашборды", "готовить отчёты", "анализировать данные"}:
+        for goal, pattern in _METRICS:
+            if re.search(pattern, positive, re.I):
+                return task + ", чтобы " + goal
+    return task
 
 
 def payload(facts, style, variant, backend: Provider):
-    # The only variable content in this request is selected from constants above.
+    # No free-form fields, job titles or personal details leave the service.
     context = {
         "стиль": _STYLES[style], "акцент": _FOCUS[variant],
-        "темы вакансии": _topics(facts["title"] + " " + facts["description"]),
-        "темы подготовки": _topics(facts["skills"] + " " + facts["experience"]),
+        "задача": _task(facts, variant),
     }
     return {"model": backend.model, "messages": [
         {"role": "system", "content": _PROMPT},
         {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
-    ], "max_tokens": backend.max_tokens, "temperature": 0.6, "stream": False}
+    ], "max_tokens": backend.max_tokens, "temperature": 0.5, "stream": False}
 
 
 def personalize(template, facts, style, variant):
-    if not isinstance(template, str) or template.count("[РОЛЬ]") != 1 or template.count("[ФАКТЫ]") != 1:
+    if not isinstance(template, str) or template.count("[ФАКТЫ]") != 1 or len(template) > 450:
         raise ValueError
-    start, end = (part.strip() for part in template.split("[ФАКТЫ]"))
-    if "[РОЛЬ]" not in start or not end or len(template) > (245 if style == "short" else 450):
+    start, end = (" ".join(part.split()) for part in template.split("[ФАКТЫ]"))
+    if not start or not end or re.search(r"[\[\]{}<>@#*_\d]|https?:|www\.|[\x00-\x09\x0b-\x1f]",
+                                         template.replace("[ФАКТЫ]", ""), re.I):
         raise ValueError
-    if re.search(r"[\[\]{}<>@#*_\d]|https?:|www\.|[\x00-\x09\x0b-\x1f]", template.replace("[РОЛЬ]", "").replace("[ФАКТЫ]", "")):
-        raise ValueError
-    role = "«" + facts["title"].strip("«»\"") + "»"
-    if facts["company"]:
-        role += " в компании «" + facts["company"].strip("«»\"") + "»"
+    short = style == "short"
     main = evidence(facts, style, variant)
-    motive = " ".join(facts["motivation"].split())
-    if motive and not motive.endswith((".", "!", "?", "…")):
-        motive += "."
-    text = "\n\n".join(filter(None, ("Здравствуйте!", start.replace("[РОЛЬ]", role), main, motive, end)))
+    motive = motivation(facts, main, short)
+    task = _task(facts, variant)
+    # Position and company always appear in a complete, grammatically stable sentence.
+    lead = ("Откликаюсь на вакансию ", "Меня заинтересовала вакансия ",
+            "Пишу по поводу вакансии ", "Хочу откликнуться на вакансию ")[variant]
+    opening = lead + role_name(facts) + "."
+    if re.search(r"\b(?:я (?:умею|владею|работал|занимал)|мой опыт|моего опыта|мои навыки|я создал)", start + " " + end, re.I):
+        raise ValueError
+    if not task and (not start.endswith("?") or any(_matches(start))):
+        start = "Подскажите, с каких задач предстоит начать?"
+    elif task and (task.partition(",")[0] not in _matches(start) or len(start) > (115 if short else 190)
+                   or "вызыва" in start.lower()):
+        start = "Мне интересно " + task + "."
+    # The applicant's own reason takes precedence over generated motivation.
+    interest = motive or start
+    if (len(end) > (100 if short else 160) or end.casefold() == interest.casefold()
+            or (interest.endswith("?") and end.endswith("?"))):
+        end = "С удовольствием отвечу на ваши вопросы."
+    if len(interest) + sum(map(len, (opening, main, end))) > 1770:
+        interest = start if len(start) <= 190 else ""
+    text = "\n\n".join(filter(None, ("Здравствуйте!", opening + " " + interest, main, end)))
     if len(text) > 1800:
         raise ValueError
     return text

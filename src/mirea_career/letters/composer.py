@@ -82,6 +82,11 @@ def _first(text: str, limit: int) -> str:
 def _evidence(facts: dict, short: bool, variant: int) -> tuple[str, str]:
     title = _terms(facts["title"])
     vacancy = title | _terms(facts["description"])
+    # Match the candidate's own tools to common wording in job descriptions.
+    if re.search(r"\bсводн\w* таблиц", facts["description"], re.I):
+        vacancy.add("excel")
+    if re.search(r"\b(?:front[ -]?end|фронт[еэ]нд|в[её]рстк)", facts["title"], re.I):
+        vacancy.update({"html", "css", "верстк", "интерфейс", "фильтр", "компонент"})
 
     def relevance(value: str) -> int:
         terms = _terms(value)
@@ -104,7 +109,7 @@ def _evidence(facts: dict, short: bool, variant: int) -> tuple[str, str]:
         skills.append(skill)
     skills.sort(key=relevance, reverse=True)
     relevant = [s for s in skills if relevance(s)]
-    if relevant and not relevance(example):
+    if relevant and not relevance(example) and (short or used.isdisjoint(_terms(facts["skills"]))):
         example = ""
     selected = (relevant or ([] if relevance(example) else skills))[:2 if short else 4]
     if not selected:
@@ -113,7 +118,7 @@ def _evidence(facts: dict, short: bool, variant: int) -> tuple[str, str]:
     if re.match(r"^(?:я|умею|знаю|владею|работаю|использую|пишу)\b", listing, re.IGNORECASE):
         return example, _sentence(listing)
     if all(re.fullmatch(r"[A-Za-z0-9.+#/-]+(?: [A-Za-z0-9.+#/-]+)?", s) for s in selected):
-        lead = ("Работаю с ", "Умею работать с ", "Использую ", "Знаю ")[variant]
+        lead = ("Использую ", "Работаю с ", "Знаю ", "Умею работать с ")[variant]
     else:
         lead = ("Среди моих навыков — ", "В числе моих навыков — ")[variant % 2]
     return example, _sentence(lead + listing)
@@ -144,15 +149,35 @@ def evidence(facts: dict, style: str, variant: int) -> str:
     return " ".join(chosen[key] for key in order if key in chosen)
 
 
-def compose(facts: dict, style: str, variant: int) -> str:
-    """Create one of four deterministic drafts from the supplied application."""
-    variant %= 4
+def role_name(facts: dict) -> str:
     title = _clean(facts["title"])
     company = _clean(facts.get("company", ""))
     role = _quote(title)
     if company and company.casefold() not in title.casefold():
         legal = re.match(r"^(?:ООО|АО|ПАО|ИП|АНО|ФГУП)\s", company)
         role += " в " + (company if legal else "компании " + _quote(company))
+    return role
+
+
+def motivation(facts: dict, body: str, short: bool) -> str:
+    intern = bool(_INTERN.search(facts["title"]))
+    motive = _sentence(facts.get("motivation", ""))
+    if motive.casefold().startswith("потому что "):
+        motive = "Выбираю эту " + ("стажировку" if intern else "работу") + ", " + motive[0].lower() + motive[1:]
+    elif re.match(r"^(?:получить|применить|научиться|попробовать|развить|освоить|работать|узнать|развиваться)\b", motive, re.IGNORECASE):
+        motive = "Хочу " + motive[0].lower() + motive[1:]
+    if motive and motive.casefold() in body.casefold():
+        motive = ""
+    if short:
+        motive = _first(motive, 155)
+    return motive
+
+
+def compose(facts: dict, style: str, variant: int) -> str:
+    """Create one of four deterministic drafts from the supplied application."""
+    variant %= 4
+    title = _clean(facts["title"])
+    role = role_name(facts)
     intern = bool(_INTERN.search(title))
     short = style == "short"
     greeting = ("Здравствуйте!", "Добрый день!")[variant % 2]
@@ -184,15 +209,7 @@ def compose(facts: dict, style: str, variant: int) -> str:
                        "Хочу подать заявку на программу ", "Пишу по поводу программы ")[variant] + role + "."
 
     body = evidence(facts, style, variant)
-    motive = _sentence(facts.get("motivation", ""))
-    if motive.casefold().startswith("потому что "):
-        motive = "Выбираю эту " + ("стажировку" if intern else "работу") + ", " + motive[0].lower() + motive[1:]
-    elif re.match(r"^(?:получить|применить|научиться|попробовать|развить|освоить|работать|узнать|развиваться)\b", motive, re.IGNORECASE):
-        motive = "Хочу " + motive[0].lower() + motive[1:]
-    if motive and motive.casefold() in body.casefold():
-        motive = ""
-    if short:
-        motive = _first(motive, 155)
+    motive = motivation(facts, body, short)
     motive = _first(motive, 1800 - sum(map(len, (greeting, opening, body, ending))) - 8)
     if variant in (1, 3) and motive:
         opening += " " + motive

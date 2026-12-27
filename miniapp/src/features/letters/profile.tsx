@@ -1,7 +1,7 @@
 import { ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { consent as policy } from "@contracts/options.json";
-import { Field, Form, input, Notice, primary, Status } from "./controls";
+import { Field, Form, Generating, input, Notice, primary, Status } from "./controls";
 import { availableAi, hasBackground, styles, useAction, type AiProvider, type Background, type Catalog, type Facts, type Style } from "./model";
 import type { Job } from "./vacancy";
 
@@ -146,7 +146,7 @@ export function Profile({ job, catalog, generate, busy, error, edit, back, loadi
         {attempted && !consent && <p role="alert" className="mt-1 text-sm text-red-800">Для составления письма нужно согласие.</p>}
       </div>
       <Notice error={error}/>
-      <button className={primary}>{busy ? <Status>Составляем письмо…</Status> : "Составить письмо"}</button>
+      <button className={primary}>{busy ? <Generating/> : "Составить письмо"}</button>
     </fieldset>}
   </Form>;
 }

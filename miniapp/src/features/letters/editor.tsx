@@ -1,7 +1,7 @@
 import { Check, Copy, FolderOpen, RefreshCw, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { consent as policy } from "@contracts/options.json";
-import { Back, Confirm, Form, input, link, Notice, primary, secondary, Status, type Confirmation } from "./controls";
+import { Back, Confirm, Form, Generating, input, link, Notice, primary, secondary, Status, type Confirmation } from "./controls";
 import { styles, useAction, type AiProvider, type Generated, type Saved } from "./model";
 import { StylePicker, type Options } from "./profile";
 
@@ -104,7 +104,7 @@ export function Editor({ letter, back, library, next }: Props) {
       <StylePicker ai={next.ai} options={options} change={setOptions}/>
       <Notice error={next.error}/>
       <button className={secondary} onClick={another}>
-        {next.busy ? <Status>Составляем письмо…</Status> : <><RefreshCw size={17}/>Другой вариант</>}
+        {next.busy ? <Generating/> : <><RefreshCw size={17}/>Другой вариант</>}
       </button>
     </fieldset> : saved && <button disabled={busy} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-red-800" onClick={() => setPrompt({
       title: "Удалить письмо?", detail: "Письмо для вакансии «" + saved.title + "» исчезнет из бота и личного кабинета.",

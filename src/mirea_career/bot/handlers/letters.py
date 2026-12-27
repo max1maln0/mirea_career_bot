@@ -28,7 +28,7 @@ from mirea_career.bot.private import acknowledge, own_button, own_chat
 from mirea_career.consultations.errors import Problem
 from mirea_career.consultations.validation import OPTIONS
 from mirea_career.limits import RequestLimit
-from mirea_career.resume_builder.controls import replace_controls
+from mirea_career.resume_builder.controls import delete_bot_message, replace_controls
 
 router = Router(name="letters")
 router.message.filter(own_chat)
@@ -111,6 +111,7 @@ async def deliver(message, card, markup, callback):
 
 
 async def run(message, settings, builder, letters, *, callback=None, state=None):
+    waiting = False
     owner = message.chat.id
     if owner in settings.staff_ids:
         if callback:
@@ -145,7 +146,14 @@ async def run(message, settings, builder, letters, *, callback=None, state=None)
                 sent = await main_menu(message, settings, resume=builder is not None, edit=True)
                 await replace_controls(message, sent, callback=True)
                 return
-            if action in ("generate", "generate_cloud", "another"):
+            if action == "generate_cloud":
+                # Replace the consumed confirmation so it cannot be tapped while waiting.
+                try:
+                    await message.edit_text("✨ Составляем письмо…\n\nЭто может занять до 30 секунд.", reply_markup=None)
+                    waiting = True
+                except TelegramAPIError:
+                    pass
+            if not waiting and action in ("generate", "generate_cloud", "another"):
                 try:
                     await message.bot.send_chat_action(chat_id=owner, action=ChatAction.TYPING)
                 except TelegramAPIError:
@@ -166,6 +174,9 @@ async def run(message, settings, builder, letters, *, callback=None, state=None)
         markup = keyboard(card, state, settings.mini_app_url)
         await letters.set_session(owner, state)
         sent = await deliver(message, card, markup, bool(callback))
+        # A protected prompt cannot become a copyable letter through an edit.
+        # Errors with retry options can reuse the waiting message in place.
+        waiting = waiting and sent.message_id != message.message_id
         await replace_controls(message, sent, callback=bool(callback))
     except Problem as exc:
         await message.answer(str(exc), protect_content=True)
@@ -174,6 +185,9 @@ async def run(message, settings, builder, letters, *, callback=None, state=None)
     except Exception as exc:  # noqa: BLE001 - never log answers or Telegram payloads
         logger.error("Letter dialog failed (%s)", type(exc).__name__)
         await message.answer("Не удалось выполнить действие. Вернуться к письмам можно через /letters.")
+    finally:
+        if waiting:
+            await delete_bot_message(message, message.message_id)
 
 
 @router.message(Command("letters", "letter"))

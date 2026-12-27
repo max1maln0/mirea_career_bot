@@ -18,6 +18,20 @@ export function Status({ children }: { children: ReactNode }) {
   </span>;
 }
 
+export function Generating() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), 5000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return <Status>
+    <span className="py-2 leading-tight">
+      Составляем письмо…
+      {slow && <span className="mt-1 block text-xs font-normal">Это может занять до 30 секунд</span>}
+    </span>
+  </Status>;
+}
+
 export function Notice({ error, retry }: { error: string; retry?: () => void }) {
   return error && <div role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-900">
     {error}
