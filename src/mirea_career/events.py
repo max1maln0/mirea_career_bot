@@ -63,16 +63,20 @@ def event_revision(versions):
     return digest.hexdigest()
 
 
+def visible_since():
+    # Events have no end time. Keep directions and covers until Moscow midnight.
+    return datetime.now(MOSCOW).date()
+
+
 class Events:
     def __init__(self, database: Database):
         self.database = database
         self.privacy = database.privacy
 
     def list(self, staff, known=None):
-        # Every edit increments version. Use the same visibility and time cutoff for
-        # both reads so that hidden or just-ended events also invalidate the list.
+        # Use the same cutoff for the revision check and the list, even at midnight.
         where = "" if staff else " WHERE published AND starts >= %s"
-        args = () if staff else (datetime.now(MOSCOW).strftime("%Y-%m-%d %H:%M"),)
+        args = () if staff else (visible_since(),)
         source = " FROM events" + where + " ORDER BY starts, id"
         with self.database.snapshot() as db:
             if known and known != "initial":
@@ -89,7 +93,7 @@ class Events:
         with self.database.pool.connection() as db:
             row = db.execute("""SELECT cover, id FROM events WHERE id=%s AND
                               (%s OR (published AND starts>=%s))""",
-                             (key, staff, datetime.now(MOSCOW).strftime("%Y-%m-%d %H:%M"))).fetchone()
+                             (key, staff, visible_since())).fetchone()
             if not row or not row[0]:
                 raise Problem(404, "Обложка недоступна.")
             return self.privacy.read(f"cover:{row[1]}", row[0])

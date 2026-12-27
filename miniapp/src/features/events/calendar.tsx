@@ -17,6 +17,10 @@ const dayMonth = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long
 const fullDate = new Intl.DateTimeFormat("ru-RU", { dateStyle: "long", timeZone: "UTC" });
 const weekday = new Intl.DateTimeFormat("ru-RU", { weekday: "long", timeZone: "UTC" });
 
+function visibleEvents(items: CareerEvent[], today: string) {
+  return items.filter(item => item.published && item.date >= today);
+}
+
 function eventDate(date: string, today: string) {
   const value = new Date(date);
   const format = date.slice(0, 4) === today.slice(0, 4) ? dayMonth : fullDate;
@@ -56,7 +60,7 @@ function Card({ item, edit, feed }: { item: CareerEvent; edit?: (item: CareerEve
 export function Upcoming() {
   const { items, loaded, error, reload } = useEvents();
   const now = moscowNow();
-  const upcoming = items.filter(item => item.published && item.date + item.time >= now.date + now.time).slice(0, 2);
+  const upcoming = visibleEvents(items, now.date).slice(0, 2);
   if (loaded && !upcoming.length && !error) {
     return <section className="space-y-2">
       <h2 className="text-[22px] font-bold">До консультации</h2>
@@ -113,7 +117,7 @@ export function Calendar({ edit, initialMonth }: { edit?: (item: CareerEvent) =>
   const first = new Date(month + "-01T00:00:00Z");
   const year = first.getUTCFullYear(), index = first.getUTCMonth();
   const count = new Date(Date.UTC(year, index + 1, 0)).getUTCDate();
-  const visible = edit ? items : items.filter((item) => item.published && item.date + item.time >= now.date + now.time);
+  const visible = edit ? items : visibleEvents(items, now.date);
   const marked = new Set(visible.map((item) => item.date));
   const entries = chosen ? visible.filter((item) => item.date === chosen)
     : visible.filter((item) => item.date.startsWith(month));
@@ -174,7 +178,7 @@ export function StudentEvents() {
     target?.scrollIntoView({ block: "nearest" });
   }, [loaded]);
   const now = moscowNow();
-  const upcoming = items.filter(item => item.published && item.date + item.time >= now.date + now.time);
+  const upcoming = visibleEvents(items, now.date);
   return <main className="space-y-4">
     <h1 className="text-3xl font-bold tracking-tight">События</h1>
     <Switcher labels={["Ближайшие", "Календарь"]} second={calendar} change={setCalendar}/>
