@@ -1,4 +1,4 @@
-import { Check, Copy, FolderOpen, RefreshCw, Trash2 } from "lucide-react";
+import { Check, Copy, FolderOpen, RefreshCw, Sparkles, Trash2, Zap } from "lucide-react";
 import { useRef, useState } from "react";
 import { consent as policy } from "@contracts/options.json";
 import { Back, Confirm, Form, Generating, input, link, Notice, primary, secondary, Status, type Confirmation } from "./controls";
@@ -7,7 +7,8 @@ import { StylePicker, type Options } from "./profile";
 
 type Props = {
   letter: Saved | Generated; back: () => void; library: () => void;
-  next?: { generate: (options: Options) => void; busy: boolean; ai: AiProvider | null; error: string };
+  next?: { generate: (options: Options, current: Generated) => void;
+    swap?: (current: Generated) => void; busy: boolean; ai: AiProvider | null; error: string };
 };
 
 export function Editor({ letter, back, library, next }: Props) {
@@ -57,14 +58,19 @@ export function Editor({ letter, back, library, next }: Props) {
     }, value => { setSaved(value); setText(value.text); setCopied(""); });
   }
 
-  function another() {
-    if (!next) return;
+  const current = "source" in letter ? { ...letter, text } : undefined;
+
+  function another(ai?: AiProvider) {
+    if (!next || !current || busy) return;
     const run = () => {
       request.clear();
-      next.generate(options);
-      setOptions({ style: options.style });
+      next.generate({ style: options.style, aiId: ai?.id }, current);
     };
-    if (edited) setPrompt({ title: "Заменить текст письма?", detail: "Новый вариант заменит несохранённые правки.", label: "Заменить", confirm: run });
+    if (ai) setPrompt({
+      title: "Другой вариант с ИИ?",
+      detail: ai.name + " (" + ai.host + ") получит только тему задачи, стиль и акцент. Текущий текст можно вернуть.",
+      label: "Разрешить один запрос", confirm: run, positive: true,
+    });
     else run();
   }
 
@@ -80,6 +86,9 @@ export function Editor({ letter, back, library, next }: Props) {
       {"source" in letter && letter.source === "cloud" && letter.ai &&
         <p className="text-sm text-muted wrap-anywhere">{letter.ai.name} ({letter.ai.host})</p>}
     </div>
+    {next?.swap && current && <button className={link} disabled={busy} onClick={() => next.swap?.(current)}>
+      <RefreshCw size={16}/>Вернуть предыдущий вариант
+    </button>}
     <Form submit={save}>{() => <fieldset disabled={busy} className="min-w-0 space-y-3">
       <div>
         <label className="mb-1.5 block text-[15px] font-semibold" htmlFor="letter-text">Текст письма</label>
@@ -101,11 +110,17 @@ export function Editor({ letter, back, library, next }: Props) {
         className="text-brand underline">обработку данных</a>. Текст, должность, компания и стиль хранятся в зашифрованном виде до удаления. Лимит — 20 писем.</p>}
     </fieldset>}</Form>
     {next ? <fieldset disabled={busy} className="min-w-0 space-y-3 border-t border-line pt-4">
-      <StylePicker ai={next.ai} options={options} change={setOptions}/>
-      <Notice error={next.error}/>
-      <button className={secondary} onClick={another}>
-        {next.busy ? <Generating/> : <><RefreshCw size={17}/>Другой вариант</>}
-      </button>
+      <h2 className="font-semibold">Другой вариант</h2>
+      <StylePicker ai={null} options={options} change={setOptions}/>
+      <Notice error={next.error && next.error + " Текущий текст остался в редакторе."}/>
+      {next.busy ? <div className="text-brand"><Generating/></div> : <>
+        {next.ai && <button className={secondary} onClick={() => another(next.ai ?? undefined)}>
+          <Sparkles size={17}/>{next.error ? "Повторить с ИИ" : "Составить с ИИ"}
+        </button>}
+        <button className={secondary} onClick={() => another()}>
+          <Zap size={17}/>{next.ai ? "Сразу без ИИ" : "Составить заново"}
+        </button>
+      </>}
     </fieldset> : saved && <button disabled={busy} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-red-800" onClick={() => setPrompt({
       title: "Удалить письмо?", detail: "Письмо для вакансии «" + saved.title + "» исчезнет из бота и личного кабинета.",
       label: "Удалить", confirm: () => void request.send({ action: "delete", id: saved.id, version: saved.version }, library),

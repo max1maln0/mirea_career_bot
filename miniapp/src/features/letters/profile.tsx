@@ -30,7 +30,7 @@ export function StylePicker({ ai, options, change }: Settings) {
       <input type="checkbox" className="size-5 shrink-0 accent-brand" checked={options.aiId === ai.id}
         onChange={event => change({ ...options, aiId: event.target.checked ? ai.id : undefined })}/>
       <span className="min-w-0 wrap-anywhere"><strong className="font-semibold">Использовать {ai.name} один раз</strong>
-        <span className="mt-1 block text-muted">На {ai.host} отправим только категории навыков и задач, стиль и акцент письма. Поля анкеты и текст вакансии останутся в сервисе.</span>
+        <span className="mt-1 block text-muted">На {ai.host} отправим только тему задачи, стиль и акцент письма. Поля анкеты и текст вакансии останутся в сервисе.</span>
       </span>
     </label>}
   </>;
@@ -146,7 +146,8 @@ export function Profile({ job, catalog, generate, busy, error, edit, back, loadi
         {attempted && !consent && <p role="alert" className="mt-1 text-sm text-red-800">Для составления письма нужно согласие.</p>}
       </div>
       <Notice error={error}/>
-      <button className={primary}>{busy ? <Generating/> : "Составить письмо"}</button>
+      <button className={primary}>{busy ? <Generating/> : options.aiId ? (error ? "Повторить с ИИ" : "Составить с ИИ")
+        : ai ? "Составить без ИИ" : "Составить письмо"}</button>
     </fieldset>}
   </Form>;
 }

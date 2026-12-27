@@ -1,6 +1,8 @@
 """Local cover letters. The vacancy ranks evidence but never supplies candidate facts."""
 import re
 
+from .tasks import task_for
+
 _WORD = re.compile(r"\.?[\w]+(?:\.[\w]+)*(?:\+\+|#)?")
 _END = re.compile(r"(?<=[а-я]{4})(?:иями|ами|ого|ему|ями|ыми|ая|ые|ой|ов|ей|ом|ам|ах|ия|ие|ию|ий|ии|а|и|ы|е|у|я)$")
 _COMMON = {"для", "или", "это", "как", "наш", "ваш", "есть", "опыт", "навык", "знан", "работ", "проект",
@@ -94,7 +96,12 @@ def _evidence(facts: dict, short: bool, variant: int) -> tuple[str, str]:
 
     examples = [_example(line) for part in facts["experience"].splitlines() if (line := _clean(part))]
     examples = [text for value in examples if (text := _first(value, 245 if short else 660))]
-    example = max(examples, key=lambda x: (relevance(x), bool(re.search(r"\d", x))), default="")
+    examples = sorted(dict.fromkeys(examples), key=lambda x: (relevance(x), bool(re.search(r"\d", x))), reverse=True)
+    example = examples[0] if examples else ""
+    if not short and len(examples) > 1 and relevance(examples[1]):
+        pair = " ".join(examples[:2])
+        if len(pair) <= 580:
+            example = pair
     used = _terms(example)
     skills = []
     for raw in re.split(r"[,;\n•]+", facts["skills"]):
@@ -173,8 +180,8 @@ def motivation(facts: dict, body: str, short: bool) -> str:
     return motive
 
 
-def compose(facts: dict, style: str, variant: int) -> str:
-    """Create one of four deterministic drafts from the supplied application."""
+def compose(facts: dict, style: str, variant: int, *, paragraph: str = "") -> str:
+    """Only locally supplied facts can describe the applicant’s background."""
     variant %= 4
     title = _clean(facts["title"])
     role = role_name(facts)
@@ -182,7 +189,7 @@ def compose(facts: dict, style: str, variant: int) -> str:
     short = style == "short"
     greeting = ("Здравствуйте!", "Добрый день!")[variant % 2]
     if style == "business":
-        lead = ("Прошу рассмотреть мою кандидатуру на позицию ", "Пишу по поводу вакансии ",
+        lead = ("Откликаюсь на вакансию ", "Пишу по поводу вакансии ",
                 "Меня заинтересовала позиция ", "Направляю отклик на вакансию ")
         close = ("С удовольствием отвечу на ваши вопросы на собеседовании.",
                  "Буду ждать вашего ответа.", "Спасибо за внимание к моей кандидатуре.",
@@ -210,8 +217,21 @@ def compose(facts: dict, style: str, variant: int) -> str:
 
     body = evidence(facts, style, variant)
     motive = motivation(facts, body, short)
-    motive = _first(motive, 1800 - sum(map(len, (greeting, opening, body, ending))) - 8)
-    if variant in (1, 3) and motive:
-        opening += " " + motive
-        motive = ""
-    return "\n\n".join(filter(None, (greeting, opening, body, motive, ending)))
+    task = task_for(facts, variant)
+    if not paragraph and task and not motive:
+        paragraph = ("Мне интересно ", "Хочу ", "В этой роли мне особенно интересно ",
+                     "В вашей команде хочу ")[variant] + task + "."
+    if paragraph.endswith("?"):
+        ending = "Спасибо за внимание!" if short else "С удовольствием отвечу на ваши вопросы."
+    # Keep whole sentences and the student's own reason. Never truncate a name or result.
+    remaining = max(0, 1800 - sum(map(len, (greeting, opening, body, ending))) - 12)
+    motive = _first(motive, remaining)
+    if motive and motive.casefold() in paragraph.casefold():
+        paragraph = ""
+    paragraph = _first(paragraph, min(remaining - len(motive), 190 if short else 440))
+    if short:
+        opening = " ".join(filter(None, (opening, motive, paragraph)))
+        return "\n\n".join(filter(None, (greeting, opening, body, ending)))
+    opening = " ".join(filter(None, (opening, motive)))
+    middle = (body, paragraph) if variant % 2 or motive else (paragraph, body)
+    return "\n\n".join(filter(None, (greeting, opening, *middle, ending)))

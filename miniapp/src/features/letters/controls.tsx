@@ -78,7 +78,7 @@ export function Form({ children, submit }: { children: (attempted: boolean) => R
   }}>{children(attempted)}</form>;
 }
 
-export type Confirmation = { title: string; detail: string; label: string; confirm: () => void };
+export type Confirmation = { title: string; detail: string; label: string; positive?: boolean; confirm: () => void };
 
 export function Confirm({ prompt, close }: { prompt: Confirmation; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -95,7 +95,7 @@ export function Confirm({ prompt, close }: { prompt: Confirmation; close: () => 
     <p id={id + "-detail"} className="text-[15px] text-muted wrap-anywhere">{prompt.detail}</p>
     <div className="flex flex-wrap justify-end gap-x-5 text-[15px] font-semibold">
       <button className="min-h-11 text-brand" onClick={close}>Отмена</button>
-      <button className="min-h-11 text-red-800" onClick={() => { close(); prompt.confirm(); }}>{prompt.label}</button>
+      <button className={prompt.positive ? "min-h-11 text-brand" : "min-h-11 text-red-800"} onClick={() => { close(); prompt.confirm(); }}>{prompt.label}</button>
     </div>
   </dialog>;
 }

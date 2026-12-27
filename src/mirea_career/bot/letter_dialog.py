@@ -39,6 +39,7 @@ class Card:
     policy: bool = False
     copyable: bool = False
     editor: str = ""
+    neutral: bool = False  # No personal data; can reuse a shareable preview bubble.
 
     def row(self, *buttons):
         self.rows.append(buttons)
@@ -250,11 +251,11 @@ class LetterDialog:
         card = Card(
             f"📋 Проверь данные\n\n{position(draft)}\n{short(draft['description'], 390)}\n\n"
             + "\n\n".join(facts)
-            + "\n\nВыбери стиль. Кнопка «Подготовить письмо» создаст текст внутри сервиса.\n\n" + COPY_HINT
+            + "\n\nВыбери стиль. Без ИИ письмо будет готово сразу.\n\n" + COPY_HINT
         )
         card.row(*((("✓ " if style == key else "") + label, "style", key) for key, label in STYLES.items()))
         card.row(("💼 Вакансия", "sources"), ("📝 Обо мне", "facts"))
-        card.row(("✉️ Подготовить письмо", "generate"))
+        card.row(("⚡ Составить без ИИ", "generate"))
         if ai := self.letters.ai_info():
             card.row(("✨ С помощью " + short(ai["name"], 26), "cloud"))
         if self.state.get("changed"):
@@ -277,28 +278,37 @@ class LetterDialog:
                 card.row(("Отменить правки", "open", output["id"]))
         else:
             card.row(("🔄 Другой вариант", "another"), ("📋 К данным", "review"))
+            if self.state.get("previous"):
+                card.row(("↔️ Вернуть предыдущий вариант", "swap"))
         card.row(HOME)
         return card
 
     def cloud_confirmation(self, another, error=None):
         ai = self.letters.ai_info()
         self.state.pop("allowed_ai", None)
-        if not ai:
-            card = Card("Облачная генерация отключена. Можно составить письмо без ИИ.")
-        else:
-            card = Card(f"{error}\n\n" if error else "✨ Подготовить письмо с ИИ?\n\n")
+        previous = another and self.state.get("output")
+        title = "🔄 Другой вариант" if previous else "✨ Письмо с ИИ"
+        card = Card(title, neutral=True)
+        if error:
+            card.text += f"\n\n{error}"
+        if previous:
+            card.text += "\n\nТекущий текст можно вернуть."
         if ai and (error is None or error.status in (409, 503)):
             self.state["allowed_ai"] = ai["id"]
             card.text += (
-                f"Модель — {ai['name']}\nСервис — {ai['host']}\n\n"
-                "Отправим только общие темы навыков и задач, стиль и акцент письма. "
-                "Исходные тексты и контакты останутся в нашем сервисе.\n\n"
-                "Подтверждение действует на одну генерацию."
+                f"\n\n{ai['name']} · {ai['host']}\n"
+                "Отправим только тему задачи, стиль и акцент. Анкета и текст вакансии останутся в сервисе."
             )
-            card.row(("✅ Разрешить один раз", "generate_cloud", another))
+            label = "✨ Повторить с ИИ один раз" if error else "✨ Разрешить один запрос"
+            card.row((label, "generate_cloud", another))
         if error is None or error.status in (409, 429, 503):
-            card.row(("Подготовить локально", "generate", another))
-        card.row(BACK)
+            card.row(("⚡ Сразу без ИИ", "generate", another))
+        if previous:
+            card.row(("⬅️ Вернуться к письму", "preview"))
+            if error and error.status not in (409, 429, 503):
+                card.row(("📋 К данным", "review"))
+        else:
+            card.row(("⬅️ К данным", "review"))
         return card
 
     async def generate(self, cloud=False, another=False):
@@ -311,6 +321,11 @@ class LetterDialog:
             noExperience=draft["noExperience"], style=draft["style"], variant=variant, cloud=cloud,
             aiId=self.state.pop("allowed_ai", None) if cloud else None,
         )
+        # Save only one revision and only after a successful response.
+        if another and self.state.get("output") and not self.state["output"].get("id"):
+            self.state["previous"] = self.state["output"]
+        else:
+            self.state.pop("previous", None)
         draft["variant"] = variant
         self.state.update(output=output, changed=True)
         return self.preview()
@@ -334,6 +349,7 @@ class LetterDialog:
             return card
         if action in ("select", "open"):
             output = await self.call("open", id=arg)
+            self.state.pop("previous", None)
             self.draft.clear()
             state.pop("reviewed", None)
             state.update(output=output, changed=False)
@@ -354,6 +370,7 @@ class LetterDialog:
         elif action == "save":
             values = {k: output[k] for k in ("title", "company", "style", "text", "id", "version") if k in output}
             result = await self.call("save", **values, consent=True)
+            self.state.pop("previous", None)
             self.draft.clear()
             state.pop("reviewed", None)
             state.update(output=result, changed=False)
@@ -380,6 +397,8 @@ class LetterDialog:
     async def act(self, action, arg=None):
         state, draft = self.state, self.draft
         state.pop("question", None)
+        if action != "generate_cloud":
+            state.pop("allowed_ai", None)
         if action in ("home", "sources", "continue", "begin", "job"):
             state.pop("pending_vacancy", None)
         if action == "home":
@@ -402,7 +421,7 @@ class LetterDialog:
             return card
         if action == "begin":
             draft.clear()
-            for key in ("output", "changed", "reviewed"):
+            for key in ("output", "previous", "changed", "reviewed"):
                 state.pop(key, None)
             return self.sources()
         if action == "sources":
@@ -458,7 +477,10 @@ class LetterDialog:
             return self.review()
         if action == "review":
             return self.review()
-        if action == "cloud" or (action == "another" and state["output"].get("source") == "cloud"):
+        if action == "swap" and state.get("previous"):
+            state["previous"], state["output"] = state["output"], state["previous"]
+            return self.preview()
+        if action == "cloud" or (action == "another" and self.letters.ai_info()):
             return self.cloud_confirmation(action == "another")
         if action == "generate_cloud":
             try:
@@ -466,5 +488,9 @@ class LetterDialog:
             except Problem as exc:
                 return self.cloud_confirmation(bool(arg), exc)
         if action in ("generate", "another"):
-            return await self.generate(another=action == "another" or bool(arg))
+            another = action == "another" or bool(arg)
+            try:
+                return await self.generate(another=another)
+            except Problem as exc:
+                return self.cloud_confirmation(another, exc)
         return await self.documents(action, arg)

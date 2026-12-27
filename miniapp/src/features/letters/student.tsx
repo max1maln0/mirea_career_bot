@@ -12,7 +12,7 @@ import { Profile, type Candidate, type Options } from "./profile";
 import { Settings } from "./settings";
 import { Vacancy, type Job } from "./vacancy";
 
-type Draft = { candidate: Candidate; variant: number; letter: Generated };
+type Draft = { candidate: Candidate; variant: number; letter: Generated; previous?: Generated; revision: number };
 
 function Composer({ vacancy, library }: { vacancy: string; library: () => void }) {
   const openings = useRead<PublishedVacancy[]>("/api/vacancies?staff=0");
@@ -46,7 +46,7 @@ function Composer({ vacancy, library }: { vacancy: string; library: () => void }
     else setPrompt({ title: "Выйти из анкеты?", detail: "Введённые данные не сохранятся.", label: "Выйти", confirm: exit });
   }
 
-  function generate(candidate: Candidate, { style, aiId }: Options) {
+  function generate(candidate: Candidate, { style, aiId }: Options, previous?: Generated) {
     if (!job || busy) return;
     const variant = draft ? (draft.variant + 1) % 4 : 0;
     const opening = job.id ? { vacancyId: job.id } : {
@@ -54,11 +54,11 @@ function Composer({ vacancy, library }: { vacancy: string; library: () => void }
     };
     void generation.send<Generated>({
       action: "generate", ...opening, style, variant, consent: true,
-      ...(ai && aiId === ai.id ? { cloud: true, aiId } : { cloud: false }),
+      ...(aiId ? { cloud: true, aiId } : { cloud: false }),
       education: candidate.education.trim(), skills: candidate.skills.trim(), experience: candidate.experience.trim(),
       noExperience: candidate.noExperience, motivation: candidate.motivation.trim(),
     }, letter => {
-      setDraft({ candidate, variant, letter });
+      setDraft({ candidate, variant, letter, previous, revision: (draft?.revision ?? 0) + 1 });
       window.scrollTo(0, 0);
     });
   }
@@ -96,8 +96,16 @@ function Composer({ vacancy, library }: { vacancy: string; library: () => void }
           back={() => select()} edit={() => setChanged(true)} loading={setReading}/>
       </div>}
     </div>
-    {draft && <Editor key={draft.variant} letter={draft.letter} back={closeResult} library={() => { closeResult(); library(); }}
-      next={{ busy: generation.busy, error: generation.error, ai, generate: options => generate(draft.candidate, options) }}/>}
+    {draft && <Editor key={draft.revision} letter={draft.letter} back={closeResult} library={() => { closeResult(); library(); }}
+      next={{ busy: generation.busy, error: generation.error, ai,
+        generate: (options, current) => generate(draft.candidate, options, current),
+        swap: draft.previous ? current => {
+          if (!draft.previous || busy) return;
+          generation.clear();
+          setDraft({ ...draft, previous: current, letter: draft.previous, revision: draft.revision + 1 });
+          window.scrollTo(0, 0);
+        } : undefined,
+      }}/>}
     {prompt && <Confirm prompt={prompt} close={() => setPrompt(undefined)}/>}
   </>;
 }

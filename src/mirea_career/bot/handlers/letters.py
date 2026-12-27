@@ -102,7 +102,7 @@ async def deliver(message, card, markup, callback):
     options = {"entities": entities, "reply_markup": markup, "link_preview_options": LinkPreviewOptions(is_disabled=True)}
     # Telegram keeps the protection flag on edits. Always send the actual letter
     # as a plain, copyable message without buttons or labels mixed into its text.
-    if callback and bool(message.has_protected_content) != card.copyable:
+    if callback and (card.neutral or bool(message.has_protected_content) != card.copyable):
         try:
             return await message.edit_text(card.text, **options)
         except TelegramBadRequest:
@@ -111,7 +111,8 @@ async def deliver(message, card, markup, callback):
 
 
 async def run(message, settings, builder, letters, *, callback=None, state=None):
-    waiting = False
+    retire_prompt = False
+    action = None
     owner = message.chat.id
     if owner in settings.staff_ids:
         if callback:
@@ -150,10 +151,10 @@ async def run(message, settings, builder, letters, *, callback=None, state=None)
                 # Replace the consumed confirmation so it cannot be tapped while waiting.
                 try:
                     await message.edit_text("✨ Составляем письмо…\n\nЭто может занять до 30 секунд.", reply_markup=None)
-                    waiting = True
+                    retire_prompt = True
                 except TelegramAPIError:
                     pass
-            if not waiting and action in ("generate", "generate_cloud", "another"):
+            if not retire_prompt and action == "generate_cloud":
                 try:
                     await message.bot.send_chat_action(chat_id=owner, action=ChatAction.TYPING)
                 except TelegramAPIError:
@@ -176,7 +177,8 @@ async def run(message, settings, builder, letters, *, callback=None, state=None)
         sent = await deliver(message, card, markup, bool(callback))
         # A protected prompt cannot become a copyable letter through an edit.
         # Errors with retry options can reuse the waiting message in place.
-        waiting = waiting and sent.message_id != message.message_id
+        replaced = card.copyable and message.has_protected_content and action in ("generate", "generate_cloud")
+        retire_prompt = (retire_prompt or replaced) and sent.message_id != message.message_id
         await replace_controls(message, sent, callback=bool(callback))
     except Problem as exc:
         await message.answer(str(exc), protect_content=True)
@@ -186,8 +188,11 @@ async def run(message, settings, builder, letters, *, callback=None, state=None)
         logger.error("Letter dialog failed (%s)", type(exc).__name__)
         await message.answer("Не удалось выполнить действие. Вернуться к письмам можно через /letters.")
     finally:
-        if waiting:
-            await delete_bot_message(message, message.message_id)
+        if retire_prompt and not await delete_bot_message(message, message.message_id):
+            try:
+                await message.edit_text("Открыть письма → /letters", reply_markup=None)
+            except TelegramAPIError:
+                pass
 
 
 @router.message(Command("letters", "letter"))
