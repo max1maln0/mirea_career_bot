@@ -92,21 +92,35 @@ class Library:
                    (self.owner, version, payload))
         return {**values, "version": version}
 
-    def index(self):
+    def count(self):
         with self.database.snapshot() as db:
+            return db.execute("SELECT count(*) FROM letter_documents WHERE owner=%s", (self.owner,)).fetchone()[0]
+
+    def index(self, section="all"):
+        with self.database.snapshot() as db:
+            result = {}
+            if section in ("all", "letters"):
+                result["letters"] = self.titles(db)
+            if section == "letters":
+                return result
             profile = preferences(db, self.privacy, self.user)["data"]
             education = _education({**profile, "school": "РТУ МИРЭА"}) if profile else ""
             details = self.profile(db)
-            resumes = Store(db, self.user, self.database).library()
-            rows = db.execute("""SELECT id, version, updated_at, payload FROM letter_documents
-                                 WHERE owner=%s ORDER BY updated_at DESC, id LIMIT %s""",
-                              (self.owner, DOCUMENT_LIMIT))
-            letters = []
-            for row in rows:
-                document = self.unpack(row)
-                letters.append({key: document[key] for key in ("id", "title", "company", "version", "updated")})
-        return {"education": details["education"] or education, "profile": details, "letters": letters,
-                "resumes": [{"id": key, "title": title, "date": date} for key, title, _, date in resumes]}
+            result.update(education=details["education"] or education, profile=details)
+            if section in ("all", "resumes"):
+                resumes = Store(db, self.user, self.database).library()
+                result["resumes"] = [{"id": key, "title": title, "date": date} for key, title, _, date in resumes]
+            return result
+
+    def titles(self, db):
+        rows = db.execute("""SELECT id, version, updated_at, payload FROM letter_documents
+                             WHERE owner=%s ORDER BY updated_at DESC, id LIMIT %s""",
+                          (self.owner, DOCUMENT_LIMIT))
+        letters = []
+        for row in rows:
+            document = self.unpack(row)
+            letters.append({key: document[key] for key in ("id", "title", "company", "version", "updated")})
+        return letters
 
     def read(self, action: Read):
         with self.database.snapshot() as db:

@@ -23,7 +23,7 @@ LABELS = {
     "staff:create": "📋 Рассмотреть заявку",
     "staff:times": "📅 Посмотреть варианты",
     "staff:reschedule": "📅 Рассмотреть перенос",
-    "update:create": "📋 Посмотреть заявку",
+    "update:create": "📋 Открыть заявку",
     "update:offer": "📅 Рассмотреть предложение",
     "update:respond": "📅 Ответить консультанту",
     "update:closed": "📅 Выбрать новые даты",
@@ -53,8 +53,7 @@ def keyboard(base, item, channel):
         staff = for_consultant(channel)
         if channel in ("update:cancel", "update:withdraw"):
             rows.append([cabinet_button(base, "/request", "📅 Записаться повторно")])
-        label = "📋 Открыть консультацию" if item.get("meeting") and not staff else "📋 Открыть заявку"
-        rows.append([request_button(base, item["id"], staff, LABELS.get(channel, label),
+        rows.append([request_button(base, item["id"], staff, LABELS.get(channel, "📋 Открыть заявку"),
                                     dates=channel in ("update:closed", "update:elapsed"))])
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 

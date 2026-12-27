@@ -301,7 +301,8 @@ def question(d, config, username):
     if d.get("editing") and "group" not in d and complete(data):
         screen.button("🔎 К проверке", "review")
     exit_label = "💾 Сохранить и выйти" if data.keys() - {"_template"} else "🏠 В главное меню"
-    screen.rows.append([("⬅️ Назад", ("back",)), (exit_label, ("exit",))])
+    screen.button("⬅️ Назад", "back")
+    screen.button(exit_label, "exit")
     return screen
 
 

@@ -12,18 +12,21 @@ from aiogram.types import Message
 class _Card(NamedTuple):
     keyboard: int
     preview: int | None
+    temporary: bool = False
 
 
 # Only bot-sent message IDs, never images, file IDs or résumé data.
 _latest: OrderedDict[tuple[int, int], _Card] = OrderedDict()
 
 
-async def handle_with_controls(message, builder, event, *args):
+async def handle_with_controls(message, builder, event, *args, on_generate=None):
     # Recover the bot's own message IDs on the existing session read. A cold
     # /start must not fetch a second session or lock an empty account.
     key = message.bot.id, message.chat.id
     recovered = []
-    result = await asyncio.to_thread(builder.handle, key[1], event, *args, recover=recovered.append)
+    result = await asyncio.to_thread(
+        builder.handle, key[1], event, *args, recover=recovered.append, on_generate=on_generate,
+    )
     if recovered and key not in _latest:
         bot_id, keyboard, preview = recovered[0]
         if bot_id == key[0]:
@@ -66,6 +69,7 @@ async def delete_bot_message(message: Message, message_id: int) -> bool:
 
 async def replace_controls(
     message, sent=None, *, callback=False, stale=False, gallery=False, replace_menu=False, portrait_id=None,
+    temporary=False,
 ):
     chat_id = message.chat.id
     bot = message.bot
@@ -82,7 +86,7 @@ async def replace_controls(
         current = None
         if isinstance(sent, Message):
             # Gallery cards carry their own buttons. Review portraits precede a text card.
-            current = _Card(sent.message_id, sent.message_id if sent.photo else portrait_id)
+            current = _Card(sent.message_id, sent.message_id if sent.photo else portrait_id, temporary)
             _track(key, current)
         if card and card.preview and (not current or card.preview != current.preview):
             retired_preview = card.preview
@@ -98,7 +102,10 @@ async def replace_controls(
         old_menu = message.reply_markup and any(
             button.callback_data == "cv:open" for row in message.reply_markup.inline_keyboard for button in row
         )
-    retire_message = previous == retired_preview or (callback and ((gallery and message.photo) or old_menu))
+    old_prompt = not stale and card and card.temporary and previous == card.keyboard and (
+        isinstance(sent, Message) or not callback
+    )
+    retire_message = old_prompt or previous == retired_preview or (callback and ((gallery and message.photo) or old_menu))
     if retire_message and await delete_bot_message(message, previous):
         return
     try:

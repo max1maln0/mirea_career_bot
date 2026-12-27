@@ -3,11 +3,11 @@
 import asyncio
 import logging
 import secrets
+from dataclasses import dataclass
 from urllib.parse import urljoin
 from weakref import WeakValueDictionary
 
 from aiogram import BaseMiddleware, F, Router
-from aiogram.enums import ChatAction
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import Command
 from aiogram.types import (
@@ -28,13 +28,14 @@ from mirea_career.bot.private import acknowledge, own_button, own_chat
 from mirea_career.consultations.errors import Problem
 from mirea_career.consultations.validation import OPTIONS
 from mirea_career.limits import RequestLimit
-from mirea_career.resume_builder.controls import delete_bot_message, replace_controls
+from mirea_career.resume_builder.controls import replace_controls
 
 router = Router(name="letters")
 router.message.filter(own_chat)
 router.callback_query.filter(own_button)
 requests = RequestLimit(60)
 logger = logging.getLogger(__name__)
+pending = {}
 
 
 async def pause(letters, user, state):
@@ -65,11 +66,20 @@ class PrivateDialogs(BaseMiddleware):
             switching = event.data in {SHOW_ABOUT, SHOW_MAIN, "cv:open"} or (event.data or "").startswith("help:")
         if user in data["settings"].staff_ids:
             return await handler(event, data)
-        async with self.locks.setdefault(user, asyncio.Lock()):
+        lock = self.locks.setdefault(user, asyncio.Lock())
+        async with lock:
             if switching:
                 letters = data["letters"]
                 await pause(letters, user, await letters.session(user))
-            return await handler(event, data)
+            result = await handler(event, data)
+            if not isinstance(result, Generation):
+                return result
+            pending[user] = result
+        # Keep the update supervised by aiogram, but release this student's navigation.
+        try:
+            await result.finish(lock)
+        finally:
+            pending.pop(user, None)
 
 
 def keyboard(card: Card, state, url):
@@ -80,7 +90,7 @@ def keyboard(card: Card, state, url):
     for row in card.rows:
         buttons = []
         for label, *action in row:
-            style = {"save": "success", "generate": "primary", "delete": "danger"}.get(action[0])
+            style = {"save": "success", "delete": "danger"}.get(action[0])
             buttons.append(InlineKeyboardButton(
                 text=label, callback_data=f"letter:{token}:{len(actions)}", style=style,
             ))
@@ -110,8 +120,62 @@ async def deliver(message, card, markup, callback):
     return await message.answer(card.text, protect_content=not card.copyable, **options)
 
 
+async def show(message, dialog, card, url, callback):
+    markup = keyboard(card, dialog.state, url)
+    await dialog.letters.set_session(dialog.user, dialog.state)
+    sent = await deliver(message, card, markup, callback)
+    await replace_controls(message, sent, callback=callback, temporary=not card.copyable)
+    return sent
+
+
+@dataclass(repr=False)
+class Generation:
+    dialog: LetterDialog
+    token: str
+    another: bool
+    url: str | None
+    message: Message
+
+    async def wait_screen(self, message, dialog, callback):
+        card = Card(
+            "✨ Готовим сопроводительное письмо\n\nЭто может занять до 30 секунд. "
+            "Можешь выйти в меню и открыть черновик позже через /letters."
+        )
+        card.row(("⬅️ В главное меню", "exit"))
+        dialog.state["generation"] = self.token
+        self.message = await show(message, dialog, card, self.url, callback)
+
+    async def finish(self, lock):
+        dialog = self.dialog
+        try:
+            card = await dialog.act("generate_cloud", self.another)
+        except Exception as exc:  # noqa: BLE001 - preserve the original draft on provider failure
+            logger.error("Letter generation failed (%s)", type(exc).__name__)
+            card = dialog.cloud_confirmation(self.another, Problem(503, "Не удалось составить письмо. Попробуй ещё раз."))
+        async with lock:
+            current = await dialog.letters.session(dialog.user)
+            if not current or current.get("generation") != self.token:
+                return
+            dialog.state.pop("generation", None)
+            if not current.get("token"):
+                # The student left. Keep the result without waking the dialog or editing the new screen.
+                for key in ("token", "actions", "allowed_ai"):
+                    dialog.state.pop(key, None)
+                if not card.copyable:
+                    dialog.state["generation_failed"] = True
+                await dialog.letters.set_session(dialog.user, dialog.state)
+                return
+            try:
+                await show(self.message, dialog, card, self.url, True)
+            except TelegramAPIError:
+                logger.warning("Letter result delivery failed; draft retained")
+                try:
+                    await self.message.edit_text("Не удалось показать результат. Открой черновик через /letters.")
+                except TelegramAPIError:
+                    pass
+
+
 async def run(message, settings, builder, letters, *, callback=None, state=None):
-    retire_prompt = False
     action = None
     owner = message.chat.id
     if owner in settings.staff_ids:
@@ -148,22 +212,20 @@ async def run(message, settings, builder, letters, *, callback=None, state=None)
                 await replace_controls(message, sent, callback=True)
                 return
             if action == "generate_cloud":
-                # Replace the consumed confirmation so it cannot be tapped while waiting.
-                try:
-                    await message.edit_text("✨ Составляем письмо…\n\nЭто может занять до 30 секунд.", reply_markup=None)
-                    retire_prompt = True
-                except TelegramAPIError:
-                    pass
-            if not retire_prompt and action == "generate_cloud":
-                try:
-                    await message.bot.send_chat_action(chat_id=owner, action=ChatAction.TYPING)
-                except TelegramAPIError:
-                    pass
+                job = Generation(dialog, token, bool(args and args[0]), settings.mini_app_url, message)
+                await job.wait_screen(message, dialog, True)
+                return job
             card = await dialog.act(action, *args)
         elif callback or (message.text or "").startswith("/"):
             if callback:
                 await acknowledge(callback)
             await pause_resume(message, builder)
+            job = pending.get(owner)
+            if job and state.get("generation") == job.token:
+                await job.wait_screen(message, dialog, bool(callback))
+                return
+            if state.pop("generation", None):
+                state["generation_failed"] = True
             card = await dialog.act("home")
         else:
             if not state.get("question"):
@@ -172,14 +234,7 @@ async def run(message, settings, builder, letters, *, callback=None, state=None)
                 return
             card = await dialog.answer(message.text)
             state["last_answer"] = message.message_id
-        markup = keyboard(card, state, settings.mini_app_url)
-        await letters.set_session(owner, state)
-        sent = await deliver(message, card, markup, bool(callback))
-        # A protected prompt cannot become a copyable letter through an edit.
-        # Errors with retry options can reuse the waiting message in place.
-        replaced = card.copyable and message.has_protected_content and action in ("generate", "generate_cloud")
-        retire_prompt = (retire_prompt or replaced) and sent.message_id != message.message_id
-        await replace_controls(message, sent, callback=bool(callback))
+        await show(message, dialog, card, settings.mini_app_url, bool(callback))
     except Problem as exc:
         await message.answer(str(exc), protect_content=True)
     except ValidationError:
@@ -187,12 +242,6 @@ async def run(message, settings, builder, letters, *, callback=None, state=None)
     except Exception as exc:  # noqa: BLE001 - never log answers or Telegram payloads
         logger.error("Letter dialog failed (%s)", type(exc).__name__)
         await message.answer("Не удалось выполнить действие. Вернуться к письмам можно через /letters.")
-    finally:
-        if retire_prompt and not await delete_bot_message(message, message.message_id):
-            try:
-                await message.edit_text("Открыть письма → /letters", reply_markup=None)
-            except TelegramAPIError:
-                pass
 
 
 @router.message(Command("letters", "letter"))
@@ -202,7 +251,7 @@ async def open_letters(message: Message, settings, builder, letters):
 
 @router.callback_query(F.data.startswith("letter:"))
 async def letters_callback(callback: CallbackQuery, settings, builder, letters):
-    await run(callback.message, settings, builder, letters, callback=callback)
+    return await run(callback.message, settings, builder, letters, callback=callback)
 
 
 async def answering_letter(message: Message, settings, letters):

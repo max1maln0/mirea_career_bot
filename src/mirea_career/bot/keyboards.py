@@ -24,7 +24,7 @@ def main_keyboard(
     rows = []
     if mini_app_url:
         rows.append([InlineKeyboardButton(
-            text="💼 Кабинет сотрудника" if staff else "🎓 Открыть личный кабинет",
+            text="💼 Кабинет сотрудника" if staff else "🎓 Личный кабинет",
             web_app=WebAppInfo(url=urljoin(mini_app_url, "/staff") if staff else mini_app_url),
         )])
     if resume:

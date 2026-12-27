@@ -259,7 +259,39 @@ async def process(message, builder, event, payload, username):
                 "invalid",
                 "Пришли JPG, PNG или WebP до 5 МБ и 12 Мп, не меньше 80 × 80.",
             )
-    return await handle_with_controls(message, builder, event, payload, username)
+    if event != "callback":
+        return await handle_with_controls(message, builder, event, payload, username)
+
+    loop = asyncio.get_running_loop()
+    done = asyncio.Event()
+    progress = None
+
+    async def report_progress():
+        try:
+            await asyncio.wait_for(done.wait(), timeout=1.2)
+            return
+        except TimeoutError:
+            pass
+        try:
+            status = await message.answer("📄 Готовим резюме в PDF и Word…", protect_content=True)
+            await done.wait()
+            await delete_bot_message(message, status.message_id)
+        except TelegramAPIError:
+            pass
+
+    def schedule():
+        nonlocal progress
+        if not done.is_set():
+            progress = asyncio.create_task(report_progress())
+
+    try:
+        return await handle_with_controls(
+            message, builder, event, payload, username, on_generate=lambda: loop.call_soon_threadsafe(schedule),
+        )
+    finally:
+        done.set()
+        if progress:
+            await progress
 
 
 async def dispatch(message, builder, settings, event, payload=None, username=None, *, from_menu=False):
@@ -318,6 +350,7 @@ async def dispatch(message, builder, settings, event, payload=None, username=Non
                 message, sent if ui.rows else None, callback=event == "callback" or from_menu,
                 stale=ui.mode == "stale", gallery=ui.close_preview or (ui.refresh and ui.preview is not None),
                 replace_menu=ui.replace_menu or from_menu, portrait_id=portrait_id,
+                temporary=ui.mode == "question",
             )
     except Exception as exc:  # noqa: BLE001 - scrub Telegram errors at the handler boundary
         logging.getLogger(__name__).error("Resume request failed (%s)", type(exc).__name__)

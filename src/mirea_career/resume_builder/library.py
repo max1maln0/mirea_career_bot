@@ -57,8 +57,7 @@ def home_screen(documents, drafts, latest):
         body = "Открой готовое резюме, чтобы изменить его или скачать в PDF и Word."
     else:
         body = "Ответы сохраняются автоматически. Резюме можно скачать в PDF и Word."
-    counts = f"Резюме — {documents} из {LIMIT}  ·  Черновики — {drafts} из {LIMIT}"
-    ui = Screen(f"📄 Конструктор резюме\n\n{body}\n{counts}", mode="menu")
+    ui = Screen(f"📄 Конструктор резюме\n\n{body}", mode="menu")
     if not can_create:
         section = "черновик" if drafts >= LIMIT else "резюме"
         ui.text += f"\nЧтобы освободить место, удали {section}."
@@ -67,16 +66,17 @@ def home_screen(documents, drafts, latest):
         ui.button("▶️ Продолжить заполнение", "continue", key)
     elif can_create:
         ui.button("➕ Создать резюме", "new")
-    else:
-        ui.button("📂 Мои резюме", "library")
     if latest and can_create:
         ui.options([("➕ Создать", ("new",)), ("🎨 Шаблоны", ("samples", DEFAULT))])
     else:
         ui.button("🎨 Посмотреть шаблоны", "samples", DEFAULT)
-    if latest or can_create:
-        ui.options([("📂 Мои резюме", ("library",)), ("📝 Черновики", ("drafts",))])
-    else:
-        ui.button("📝 Черновики", "drafts")
+    folders = []
+    if documents:
+        folders.append((f"📂 Мои резюме · {documents}", ("library",)))
+    if drafts:
+        folders.append((f"📝 Черновики · {drafts}", ("drafts",)))
+    if folders:
+        ui.options(folders)
     ui.button("⬅️ В главное меню", "exit")
     return ui
 

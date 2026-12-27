@@ -46,6 +46,11 @@ def describe(slot):
     return when(slot) + "\n" + place
 
 
+def meeting_details(item, slot):
+    topic = item.get("topic")
+    return describe(slot) + (f"\n💼 {topic}" if topic else "")
+
+
 def choices(item, now):
     slots = item.get("rescheduleOptions") or item["intervals"]
     dates = [f"• {day_label(s)} · {s['from']}–{s['to']}" for s in slots if s["date"] + s["to"] > now]
@@ -104,7 +109,7 @@ def notice(item, channel):
             "link": "🔗 Ссылка на консультацию",
             "replace": "🔗 Ссылка на консультацию обновлена",
         }.get(kind, "✅ Консультация назначена")
-        body = f"{heading}\n{describe(slot)}"
+        body = f"{heading}\n{meeting_details(item, slot)}"
         if transport == "email":
             return f"{body}\n\nСсылка для подключения\n{link}"
         if item.get("_reminderPending") and kind not in ("link", "replace"):
@@ -120,7 +125,7 @@ def notice(item, channel):
     if event in ("reminder", "staff_reminder"):
         if not active or slot["date"] + slot["from"] <= now:
             return None
-        body = "⏰ Скоро карьерная консультация\n" + describe(slot)
+        body = "⏰ Скоро карьерная консультация\n" + meeting_details(item, slot)
         if slot["format"] == "online" and not slot.get("location"):
             body += waiting
     elif event == "missing_link":
@@ -171,7 +176,7 @@ def notice(item, channel):
         if not proposal:
             return None
         heading = "🗓 Консультант предложил время" if event == "offer" else "⏳ Подтверди время консультации"
-        body = (heading + "\n" + describe(proposal) +
+        body = (heading + "\n" + meeting_details(item, proposal) +
                 "\n\nПодтверди встречу до её начала или предложи другие даты." + previous)
     elif event == "move_closed":
         if (not slot or not item.get("outcome") or item["status"] != "scheduled"
@@ -187,7 +192,7 @@ def notice(item, channel):
             heading = "Студент подтвердил перенос" if staff else "Консультация перенесена"
         elif event == "kept":
             heading = "Время встречи осталось прежним"
-        body = f"✅ {heading}\n" + describe(slot)
+        body = f"✅ {heading}\n" + meeting_details(item, slot)
         if slot["format"] == "online" and not slot.get("location"):
             body += waiting
         if not staff and item.get("_reminderPending"):

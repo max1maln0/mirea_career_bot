@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 from mirea_career.consultations.errors import Problem
 
-STYLES = {"business": "Деловой", "natural": "Естественный", "short": "Краткий"}
+STYLES = {"business": "Деловой", "natural": "Живой", "short": "Краткий"}
 QUESTIONS = {
     "title": ("Должность", "Как называется вакансия? Например, «Стажёр-аналитик».", 2, 140),
     "company": ("Компания", "Как называется компания? Если не знаешь, пропусти этот шаг.", 0, 140),
@@ -19,7 +19,7 @@ FACTS = ("education", "skills", "experience", "motivation")
 VACANCY_FIELDS = ("title", "company", "description")
 REVERT = ("↩️ Отменить замену", "continue")
 PAGE = 5
-HOME = ("⬅️ К письмам", "home")
+HOME = ("⬅️ В раздел писем", "home")
 BACK = ("⬅️ Назад", "review")
 COPY_HINT = "Чтобы скопировать письмо целиком, зажми его текст или щёлкни правой кнопкой и выбери «Копировать»."
 VACANCY_HINT = (
@@ -106,25 +106,35 @@ class LetterDialog:
         return await self.letters.handle(self.user, {"action": action, **values})
 
     async def home(self):
-        data = await self.letters.handle(self.user)
+        count = await self.letters.section(self.user, "count")
         self.state.pop("allowed_ai", None)
         card = Card(
             "✉️ Сопроводительное письмо\n\n"
-            "Выбери вакансию и готовое резюме или ответь на несколько вопросов. "
-            "Проверь письмо перед отправкой. Работодателю бот ничего не отправит.\n\n"
-            "Черновик доступен час после последнего действия. Сохранённые письма останутся в разделе «Мои письма»."
+            "Выбери вакансию, затем добавь резюме или ответь на несколько вопросов. "
+            "Письмо отправишь работодателю самостоятельно."
         )
         if self.state.get("changed") or self.draft:
-            card.row(("▶️ Продолжить", "continue"))
+            source = self.state["output"] if self.state.get("changed") else self.draft
+            stage = "Текст готов" if self.state.get("changed") else (
+                "Проверка данных" if self.state.get("reviewed") else
+                "Обо мне" if "description" in source else "Вакансия"
+            )
+            card.text += f"\n\n📝 Черновик · {stage}\n{short(position(source), 84)}"
+            card.text += "\nДоступен час после последнего действия."
+            if self.state.pop("generation_failed", False):
+                card.text += "\n\nНе удалось создать новый вариант. Открой черновик, чтобы попробовать ещё раз."
+            card.row(("▶️ Открыть черновик" if self.state.get("changed") else "▶️ Продолжить заполнение", "continue"))
         card.row(("✍️ Новое письмо", "new"))
-        card.row((f"📂 Мои письма · {len(data['letters'])}", "library"))
+        if count:
+            card.row((f"📂 Мои письма · {count}", "library"))
         card.row(("⬅️ В главное меню", "exit"))
         return card
 
     def sources(self):
         card = Card("💼 Вакансия\n\nДля какой вакансии готовим письмо?")
+        if self.state.get("reviewed"):
+            card.text = f"💼 Вакансия\n\n{position(self.draft)}\n\n{short(self.draft['description'], 2800)}"
         if self.state.get("reviewed") and not self.draft.get("vacancyId"):
-            card.text += "\n\nСейчас — " + position(self.draft)
             card.row(("Должность", "fact", "title"), ("Компания", "fact", "company"))
             card.row(("✏️ Изменить описание", "fact", "description"))
         card.row(("🎓 Вакансии Центра карьеры", "jobs"))
@@ -136,7 +146,7 @@ class LetterDialog:
         return card
 
     async def resumes(self, page=0):
-        data = await self.letters.handle(self.user)
+        data = await self.letters.section(self.user, "resumes")
         items = data["resumes"]
         details = data.get("profile", {})
         profile = details.get("noExperience") or any(details.get(key, "").strip() for key in FACTS[:3])
@@ -147,7 +157,12 @@ class LetterDialog:
             hint = "Выбери резюме или заполни короткую анкету." if items else "Готовых резюме пока нет. Заполни короткую анкету."
         card = listing(f"📄 Обо мне\n\n{position(self.draft)}\n\n{hint}", items, page, "resumes", "resume")
         card.row(("👤 Из профиля" if profile else "📝 Короткая анкета", "survey"))
-        card.row(BACK if self.state.get("reviewed") else ("⬅️ К вакансии", "sources"))
+        if self.state.get("reviewed"):
+            card.row(BACK)
+        elif self.draft.get("vacancyId"):
+            card.row(("⬅️ К списку вакансий", "jobs", self.state.get("jobs_page", 0)))
+        else:
+            card.row(("⬅️ К вакансии", "sources"))
         return card
 
     @property
@@ -166,9 +181,9 @@ class LetterDialog:
             text += "\n\nСейчас\n" + short(current[field_name], 1200)
         card = Card(text)
         if not minimum:
-            card.row(("Пропустить", "skip", [field_name, target]))
+            card.row(("🧹 Очистить" if current.get(field_name) else "⏭ Пропустить", "skip", [field_name, target]))
         if field_name == "experience":
-            card.row(("Опыта пока нет", "skip", [field_name, target]))
+            card.row(("⏭ Опыта пока нет", "skip", [field_name, target]))
         if field_name == "text":
             card.row(("⬅️ К письму", "preview"))
         elif target == "review":
@@ -245,21 +260,22 @@ class LetterDialog:
     def review(self):
         self.state["reviewed"] = True
         draft = self.draft
-        facts = [f"{QUESTIONS[key][0]}\n{draft[key] or 'Опыта пока нет'}" for key in FACTS
-                 if key != "motivation" or draft[key]]
         style = draft.setdefault("style", "business")
         card = Card(
-            f"📋 Проверь данные\n\n{position(draft)}\n{short(draft['description'], 390)}\n\n"
-            + "\n\n".join(facts)
-            + "\n\nВыбери стиль. Без ИИ письмо будет готово сразу.\n\n" + COPY_HINT
+            f"📋 Проверь данные\n\n💼 {short(position(draft), 86)}\n"
+            f"🎓 Учёба · {short(draft['education'], 64)}\n"
+            f"🛠 Навыки · {short(draft['skills'], 70)}\n"
+            f"💬 Опыт · {short(draft['experience'], 80) or 'Пока нет'}\n\n"
+            f"Стиль письма · {STYLES[style]}\n"
+            "Без ИИ письмо собирается сразу из твоих ответов."
         )
         card.row(*((("✓ " if style == key else "") + label, "style", key) for key, label in STYLES.items()))
-        card.row(("💼 Вакансия", "sources"), ("📝 Обо мне", "facts"))
+        card.row(("💼 Вакансия", "sources"), ("👤 Обо мне", "facts"))
+        if self.letters.ai_info():
+            card.row(("✨ Составить с ИИ", "cloud"))
         card.row(("⚡ Составить без ИИ", "generate"))
-        if ai := self.letters.ai_info():
-            card.row(("✨ С помощью " + short(ai["name"], 26), "cloud"))
         if self.state.get("changed"):
-            card.row(("⬅️ К письму", "preview"))
+            card.row(("↩️ Вернуться к черновику", "preview"))
         card.row(HOME)
         return card
 
@@ -286,6 +302,13 @@ class LetterDialog:
     def cloud_confirmation(self, another, error=None):
         ai = self.letters.ai_info()
         self.state.pop("allowed_ai", None)
+        if error and error.status == 404:
+            card = Card("💼 Вакансия больше недоступна\n\nВыбери другую вакансию. Твои ответы об опыте и навыках сохранятся.")
+            card.row(("💼 Выбрать вакансию", "sources"))
+            if self.state.get("changed"):
+                card.row(("↩️ Вернуться к черновику", "preview"))
+            card.row(HOME)
+            return card
         previous = another and self.state.get("output")
         title = "🔄 Другой вариант" if previous else "✨ Письмо с ИИ"
         card = Card(title, neutral=True)
@@ -297,9 +320,10 @@ class LetterDialog:
             self.state["allowed_ai"] = ai["id"]
             card.text += (
                 f"\n\n{ai['name']} · {ai['host']}\n"
-                "Отправим только тему задачи, стиль и акцент. Анкета и текст вакансии останутся в сервисе."
+                "Отправим только тему задачи, стиль и акцент. Анкета и текст вакансии останутся в сервисе.\n\n"
+                "Разрешаешь передать эти данные для одного запроса?"
             )
-            label = "✨ Повторить с ИИ один раз" if error else "✨ Разрешить один запрос"
+            label = "✨ Да, повторить с ИИ" if error else "✨ Да, составить с ИИ"
             card.row((label, "generate_cloud", another))
         if error is None or error.status in (409, 429, 503):
             card.row(("⚡ Сразу без ИИ", "generate", another))
@@ -331,7 +355,7 @@ class LetterDialog:
         return self.preview()
 
     async def library(self, page=0, notice=""):
-        items = (await self.letters.handle(self.user))["letters"]
+        items = (await self.letters.section(self.user, "letters"))["letters"]
         title = f"📂 Мои письма · {len(items)} из 20\n\n{notice}"
         title += "Выбери письмо, чтобы открыть или изменить его.\n\n" + COPY_HINT if items else "Здесь появятся сохранённые письма."
         card = listing(title, items, page, "library", "select")
@@ -428,6 +452,7 @@ class LetterDialog:
             return self.sources()
         if action == "jobs":
             items = await self.letters.vacancies(self.user)
+            state["jobs_page"] = arg or 0
             hint = "Выбери вакансию." if items else "Активных вакансий пока нет."
             card = listing(f"🎓 Вакансии Центра карьеры\n\n{hint}", items, arg or 0, "jobs", "job")
             card.row(("✍️ Ввести вручную", "manual"))
@@ -449,7 +474,7 @@ class LetterDialog:
         if action == "resumes":
             return await self.resumes(arg or 0)
         if action in ("resume", "survey"):
-            data = await self.letters.handle(self.user)
+            data = await self.letters.section(self.user, "profile")
             profile = data.get("profile", {})
             resume = await self.call("resume", id=arg) if action == "resume" else {}
             for key in FACTS[:3]:
@@ -464,7 +489,9 @@ class LetterDialog:
         if action == "skip":
             return await self.accept(*arg, "")
         if action == "facts":
-            card = Card("📝 Обо мне\n\nЧто нужно изменить?")
+            facts = [f"{QUESTIONS[key][0]}\n{draft[key] or ('Опыта пока нет' if key == 'experience' else 'Не указана')}"
+                     for key in FACTS]
+            card = Card("👤 Обо мне\n\n" + "\n\n".join(facts) + "\n\nВыбери поле, чтобы изменить его.")
             for key in FACTS:
                 card.row((QUESTIONS[key][0], "fact", key))
             card.row(("📄 Выбрать другое резюме", "resumes"))

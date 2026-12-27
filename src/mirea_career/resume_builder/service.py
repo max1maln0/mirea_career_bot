@@ -94,7 +94,7 @@ class Builder:
                 state["preview_card"] = [bot_id, keyboard_id, preview_id]
                 store.save(state)
 
-    def handle(self, owner, event, payload=None, username=None, *, recover=None):
+    def handle(self, owner, event, payload=None, username=None, *, recover=None, on_generate=None):
         if event == "admin" and owner not in self.staff:
             return
         tag = self.database.privacy.token("cv", owner)
@@ -169,7 +169,7 @@ class Builder:
                     store.park(state)
                     screen = settings_screen(store, state, event, payload)
                 else:
-                    screen = self.transition(store, state, event, payload, username)
+                    screen = self.transition(store, state, event, payload, username, on_generate=on_generate)
             except ValueError as exc:
                 # A failed answer must not advance the cursor or override the last keyboard.
                 if view != "ask":
@@ -211,7 +211,7 @@ class Builder:
             store.save(state)
             return screen
 
-    def transition(self, store, state, action, arg, username):
+    def transition(self, store, state, action, arg, username, *, on_generate=None):
         draft = state.get("draft")
         state.pop("target", None)
         if action == "samples":
@@ -387,6 +387,8 @@ class Builder:
             photo = store.photo()
             config = store.settings()[0]
             try:
+                if on_generate:
+                    on_generate()
                 files = render(data, photo, config.get("color", DEFAULT_COLOR), config.get("headings"))
             except Exception as exc:  # noqa: BLE001 - keep answers and never log personal data
                 logging.getLogger(__name__).error("Resume generation failed (%s)", type(exc).__name__)
