@@ -57,7 +57,7 @@ def home_screen(documents, drafts, latest):
         body = "Открой готовое резюме, чтобы изменить его или скачать в PDF и Word."
     else:
         body = "Ответы сохраняются автоматически. Резюме можно скачать в PDF и Word."
-    ui = Screen(f"📄 Конструктор резюме\n\n{body}", mode="menu")
+    ui = Screen(f"📝 Конструктор резюме\n\n{body}", mode="menu")
     if not can_create:
         section = "черновик" if drafts >= LIMIT else "резюме"
         ui.text += f"\nЧтобы освободить место, удали {section}."

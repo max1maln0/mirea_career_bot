@@ -28,7 +28,7 @@ def main_keyboard(
             web_app=WebAppInfo(url=urljoin(mini_app_url, "/staff") if staff else mini_app_url),
         )])
     if resume:
-        rows.append([InlineKeyboardButton(text="📄 Конструктор резюме", callback_data="cv:open")])
+        rows.append([InlineKeyboardButton(text="📝 Конструктор резюме", callback_data="cv:open")])
     about = InlineKeyboardButton(text="ℹ️ О нас", callback_data=SHOW_ABOUT)
     if not staff and resume:
         rows.append([InlineKeyboardButton(text="✉️ Сопроводительное письмо", callback_data=SHOW_LETTERS)])
