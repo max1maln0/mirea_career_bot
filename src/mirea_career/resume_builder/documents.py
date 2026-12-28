@@ -11,6 +11,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfgen.canvas import Canvas
 
+from ..runtime_logs import emit
 from .layout import DEFAULT_COLOR, banner_height, icon_png, icon_size, layout, rows
 from .word import word
 
@@ -129,10 +130,17 @@ def pdf(design, *, page_index=None):
 
 
 def render(data, photo, color=DEFAULT_COLOR, headings=None):
-    design = layout(data, photo, color, headings)
-    with RENDER:
-        document, _ = pdf(design)
-        return document, word(design)
+    stage = "layout"
+    try:
+        design = layout(data, photo, color, headings)
+        with RENDER:
+            stage = "pdf"
+            document, _ = pdf(design)
+            stage = "docx"
+            return document, word(design)
+    except Exception as exc:
+        emit("resume.render", stage=stage, error=exc)
+        raise
 
 
 def preview(data, photo, color=DEFAULT_COLOR, headings=None, *, page_index=0):

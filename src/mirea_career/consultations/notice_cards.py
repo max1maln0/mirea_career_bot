@@ -1,6 +1,5 @@
 """Telegram actions and best-effort retirement of superseded consultation cards."""
 import asyncio
-import logging
 import time
 from dataclasses import dataclass
 from urllib.parse import urljoin
@@ -13,11 +12,11 @@ from aiogram.exceptions import (
 )
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
+from mirea_career.runtime_logs import emit
 from ..urls import checked_https
 from .notices import STAFF_CHOICES, for_consultant, join_url
 from .review import free_windows, timestamp
 
-log = logging.getLogger(__name__)
 
 LABELS = {
     "staff:create": "📋 Рассмотреть заявку",
@@ -183,9 +182,9 @@ async def retire_one(database, bot, base):
                 # The text might no longer be editable. Try removing the obsolete action.
                 await bot.edit_message_reply_markup(**args)
     except (TelegramBadRequest, TelegramForbiddenError):
-        log.info("Notice no longer editable")
+        emit("notice.expired")
     except Exception as exc:  # noqa: BLE001 - retry one card without exposing its contents
-        log.warning("Notice update failed (%s)", type(exc).__name__)
+        emit("notice.update", error=exc)
         if attempt < 8:
             delay = min(600, 5 * 2 ** attempt)
             if isinstance(exc, TelegramRetryAfter):

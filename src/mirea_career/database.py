@@ -2,12 +2,25 @@
 import os
 from contextlib import contextmanager
 from pathlib import Path
+from time import monotonic
 
 from psycopg_pool import ConnectionPool
 
 from .privacy import Privacy
 from .private_migration import migrate_private
 from .resume_builder.encryption import ResumeCipher
+from .runtime_logs import elapsed, emit
+
+
+@contextmanager
+def observe_transaction(stage):
+    started = monotonic()
+    try:
+        yield
+    finally:
+        duration = elapsed(started)
+        if duration >= 2000:
+            emit("db.slow", stage=stage, duration_ms=duration)
 
 
 class Database:
@@ -24,10 +37,14 @@ class Database:
         )
 
     def __enter__(self):
+        event = "db.connect"
         try:
             self.pool.open(wait=True, timeout=30)
-            self.migrate()
-        except BaseException:
+            event = "db.migration"
+            with observe_transaction("migration"):
+                self.migrate()
+        except BaseException as exc:
+            emit(event, error=exc)
             self.pool.close()
             raise
         return self
@@ -62,10 +79,12 @@ class Database:
 
             self.cipher.bind(db)
             self.privacy = Privacy.load(db, self.cipher)
+        if any(script.name not in applied for script in scripts):
+            emit("db.migrated")
 
     @contextmanager
     def snapshot(self):
-        with self.pool.connection() as db:
+        with observe_transaction("snapshot"), self.pool.connection() as db:
             db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             yield db
 
@@ -73,7 +92,7 @@ class Database:
     def calendar_write(self):
         # Serialize decisions for the one shared calendar, including previously empty slots.
         # Read committed ensures the checks after waiting see the last committed booking.
-        with self.pool.connection() as db:
+        with observe_transaction("calendar"), self.pool.connection() as db:
             if not db.execute("SELECT id FROM inbox_state WHERE id=1 FOR UPDATE").fetchone():
                 raise RuntimeError("Отсутствует состояние календаря.")
             yield db
@@ -84,6 +103,6 @@ class Database:
 
     @contextmanager
     def edit_record(self, kind: str, key: str):
-        with self.pool.connection() as db:
+        with observe_transaction("edit"), self.pool.connection() as db:
             self.lock_record(db, kind, key)
             yield db

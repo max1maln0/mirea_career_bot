@@ -1,12 +1,13 @@
 """Best-effort removal of superseded keyboards. The database token remains authoritative."""
 
 import asyncio
-import logging
 from collections import OrderedDict
 from typing import NamedTuple
 
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import Message
+
+from mirea_career.runtime_logs import emit
 
 
 class _Card(NamedTuple):
@@ -52,7 +53,7 @@ async def remember_preview(message, sent, builder, token, portrait_id, parts=())
     try:
         await asyncio.to_thread(builder.remember_preview, key[1], token, key[0], sent.message_id, preview, *parts)
     except Exception as exc:  # noqa: BLE001 - delivery succeeded, keep the in-memory fallback
-        logging.getLogger(__name__).warning("Could not persist preview IDs (%s)", type(exc).__name__)
+        emit("resume.preview_state", error=exc)
 
 
 def is_latest(message: Message) -> bool:

@@ -10,11 +10,12 @@ from mirea_career.database import Database
 from mirea_career.letters.service import Letters
 from mirea_career.resume_builder.service import Builder
 from mirea_career.resume_builder.telegram import router as resume_router
-from mirea_career.runtime_logs import configure_logging
+from mirea_career.runtime_logs import service_logging, start_summaries
 
 
 async def run_bot(settings: Settings) -> None:
     with Database() as database:
+        start_summaries()
         builder = Builder(database, settings.staff_ids)
         dispatcher = Dispatcher(settings=settings, builder=builder, letters=Letters(database))
         dialogs = PrivateDialogs()
@@ -26,13 +27,8 @@ async def run_bot(settings: Settings) -> None:
 
 
 def main() -> None:
-    try:
-        settings = Settings.load()
-    except ValueError as error:
-        raise SystemExit(str(error)) from None
-
-    configure_logging()
-    asyncio.run(run_bot(settings))
+    with service_logging("bot"):
+        asyncio.run(run_bot(Settings.load()))
 
 
 if __name__ == "__main__":

@@ -9,10 +9,14 @@ x-runtime: &runtime
   security_opt:
     - no-new-privileges:true
   cap_drop: [ALL]
-  logging:
+  logging: &logging
     driver: local
+    options:
+      max-size: "10m"
+      max-file: "5"
 
 x-telegram: &telegram
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
   CV_RSA_PRIVATE_KEY_B64: ${CV_RSA_PRIVATE_KEY_B64:?Set CV_RSA_PRIVATE_KEY_B64}
   BOT_TOKEN: ${BOT_TOKEN:?Set BOT_TOKEN}
   MINI_APP_URL: ${MINI_APP_URL:?Set MINI_APP_URL}
@@ -29,6 +33,15 @@ services:
   db:
     mem_limit: ${DB_MEM_LIMIT:-768m}
     image: postgres:17-alpine
+    # Keep failing SQL, parameter values and DETAIL rows out of Docker logs.
+    command:
+      - postgres
+      - -c
+      - log_min_error_statement=panic
+      - -c
+      - log_parameter_max_length_on_error=0
+      - -c
+      - log_error_verbosity=terse
     restart: unless-stopped
     environment:
       POSTGRES_DB: career
@@ -42,8 +55,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 12
-    logging:
-      driver: local
+    logging: *logging
 
   api:
     <<: *runtime

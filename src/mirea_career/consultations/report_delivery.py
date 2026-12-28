@@ -1,6 +1,5 @@
 """One bounded workbook builder and a durable staff-only Telegram outbox."""
 import asyncio
-import logging
 from uuid import uuid4
 
 from aiogram.exceptions import (
@@ -12,12 +11,12 @@ from aiogram.exceptions import (
 from aiogram.types import BufferedInputFile
 from pydantic import ValidationError
 
+from mirea_career.runtime_logs import emit
 from ..resume_builder.encryption import EncryptedDataError
 from .archive import filename, registry
 from .errors import Problem
 from .reporting import Export
 
-log = logging.getLogger(__name__)
 MAX_ATTEMPTS = 6
 
 
@@ -114,15 +113,17 @@ class Reports:
         except Problem as exc:
             outcome = {409: "stale", 413: "too_large"}.get(exc.status, "failed")
         except (EncryptedDataError, ValidationError, TelegramBadRequest, TelegramForbiddenError) as exc:
-            log.warning("Report delivery rejected (%s)", type(exc).__name__)
+            emit("report.failed", error=exc, attempt=attempt)
         except Exception as exc:  # noqa: BLE001 - record a failed or retryable job without exposing its contents
-            log.warning("Report delivery interrupted (%s)", type(exc).__name__)
             if attempt < MAX_ATTEMPTS:
                 delay = min(600, 10 * 2 ** (attempt - 1))
                 if isinstance(exc, TelegramRetryAfter):
                     delay = max(delay, exc.retry_after)
                 outcome = "queued"
+            emit("report.retry" if delay else "report.failed", error=exc, attempt=attempt, retry_after_s=delay)
         finished = await asyncio.to_thread(finish, self.database, key, attempt, outcome, delay)
+        if finished and outcome == "sent" and attempt > 1:
+            emit("report.recovered", attempt=attempt)
         if finished and outcome in ("stale", "too_large") and user in self.staff_ids:
             text = ("Заявки изменились. Обновите архив и запросите отчёт заново."
                     if outcome == "stale" else
@@ -130,5 +131,5 @@ class Reports:
             try:
                 await bot.send_message(user, text, request_timeout=12)
             except (TelegramAPIError, TimeoutError):
-                log.warning("Report status notice unavailable")
+                emit("report.notice")
         return True

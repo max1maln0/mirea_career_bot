@@ -1,6 +1,5 @@
 """Per-user state transitions in PostgreSQL. Callback ids only address the current screen."""
 
-import logging
 import secrets
 import time
 
@@ -391,8 +390,7 @@ class Builder:
                 if on_generate:
                     on_generate()
                 files = render(data, photo, config.get("color", DEFAULT_COLOR), config.get("headings"))
-            except Exception as exc:  # noqa: BLE001 - keep answers and never log personal data
-                logging.getLogger(__name__).error("Resume generation failed (%s)", type(exc).__name__)
+            except Exception:  # noqa: BLE001 - render reports the failed stage without the answers
                 ui = Screen("Не удалось собрать файлы. Ответы сохранены.")
                 ui.button("🔄 Повторить попытку", "generate")
                 ui.button("⬅️ Вернуться к проверке", "review")

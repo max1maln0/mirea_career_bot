@@ -2,6 +2,7 @@ import asyncio
 import json
 import re
 from collections.abc import Set as AbstractSet
+from time import monotonic
 from uuid import UUID
 
 from aiohttp import web
@@ -23,6 +24,7 @@ from mirea_career.letters.service import Letters
 from mirea_career.limits import RequestLimit
 from mirea_career.notifications import enable_notifications
 from mirea_career.resume_builder.encryption import EncryptedDataError
+from mirea_career.runtime_logs import elapsed, emit, operation, start_summaries
 from mirea_career.workers import DeliveryWorkers
 
 from .auth import authenticate
@@ -63,7 +65,37 @@ def compact_json(body):
 
 @web.middleware
 async def private_response(request, handler):
-    response = await handler(request)
+    with operation() as request_id:
+        started = monotonic()
+        failure = None
+        try:
+            response = await handler(request)
+        except web.HTTPException:
+            raise
+        except (DatabaseError, EncryptedDataError) as exc:
+            failure = exc
+            response = web.json_response({"error": "База временно недоступна. Повторите позже."}, status=503)
+        except Exception as exc:
+            failure = exc
+            response = web.json_response({"error": "Внутренняя ошибка сервера."}, status=500)
+        status = response.status
+        duration = elapsed(started)
+        details = {"route": request.path.lstrip("/"), "method": request.method,
+                   "action": request.get("change"), "duration_ms": duration, "status": status}
+        if isinstance(failure, EncryptedDataError):
+            emit("data.decrypt", **details)
+        elif isinstance(failure, DatabaseError):
+            emit("db.failed", error=failure, **details)
+        elif status in (401, 403, 408, 429):
+            event = {401: "api.auth", 403: "api.denied", 408: "api.timeout", 429: "api.limit"}[status]
+            emit(event, **details)
+        elif request.path == "/letters" and status == 503:
+            pass  # The provider or cooldown decision already produced a more specific event.
+        elif status >= 500:
+            emit("api.unhealthy" if request.path == "/health" else "api.failed", error=failure, **details)
+        elif duration >= (20000 if request.path == "/letters" else 2000):
+            emit("api.slow", **details)
+        response.headers["X-Request-ID"] = request_id
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
@@ -93,6 +125,7 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
         return web.Response(status=204 if ready else 503)
 
     async def handle(req: web.Request):
+        original = req  # Upload handlers may replace req with a size-limited clone.
         try:
             for name in ("Host", "X-Mini-App", "X-Telegram-Init-Data", "Content-Type"):
                 if len(req.headers.getall(name, [])) > 1:
@@ -148,6 +181,7 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                         if exc.status != 422:
                             raise
                         return web.json_response({"error": str(exc), "fields": {"resume": str(exc)}}, status=422)
+                    original["change"] = "create"
                     result = await asyncio.to_thread(store.create, user, request, pdf)
                 return web.json_response(result)
             if req.path == "/vacancies":
@@ -234,8 +268,10 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                     result = await asyncio.to_thread(events.save, body)
                 elif key:
                     change = Change.model_validate(body)
+                    original["change"] = change.action
                     result = await asyncio.to_thread(store.change, user, staff, key, change)
                 elif not staff:
+                    original["change"] = "create"
                     result = await asyncio.to_thread(store.create, user, Request.model_validate(body))
                 else:
                     raise Problem(403, "Сотрудник не может создавать заявки студента.")
@@ -244,8 +280,6 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
             return web.json_response({"error": "Слишком большой запрос."}, status=413)
         except TimeoutError:
             return web.json_response({"error": "Время ожидания истекло."}, status=408)
-        except (DatabaseError, EncryptedDataError):
-            return web.json_response({"error": "База временно недоступна. Повторите позже."}, status=503)
         except Problem as exc:
             return web.json_response({"error": str(exc)}, status=exc.status)
         except ValidationError as exc:
@@ -270,6 +304,10 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
 
     app = web.Application(client_max_size=32768, middlewares=[private_response],
                           handler_args={"auto_decompress": False})
+    async def diagnostics(_app):
+        start_summaries()
+
+    app.on_startup.append(diagnostics)
     if notify:
         if consultant is not None and consultant not in staff_ids:
             raise ValueError("Консультанту нужен доступ к кабинету.")

@@ -154,4 +154,25 @@ docker compose ps
 
 </details>
 
+<details>
+<summary><strong>Диагностика бота и API</strong></summary>
+
+```bash
+docker compose logs --no-log-prefix --since 15m -f bot api
+```
+
+Каждая строка — JSON. Время указано в UTC. Для поиска события по ошибке Mini App возьмите `X-Request-ID` из заголовков JSON-ответа и найдите его в поле `request_id`. При повторах за минуту сохраняются первая запись и сводка с общим числом событий (`count`). Для ошибок входа первая запись появляется после трёх отказов.
+
+| Событие | Что произошло |
+| --- | --- |
+| `ai.throttled` | Провайдер вернул 429. Поле `retry_after_s` показывает длительность паузы |
+| `ai.cooldown` | Пауза ещё действует, запроса к провайдеру не было |
+| `letter.limit` | Сработало ограничение приложения. Причина указана в `reason` |
+| `notice.retry` / `notice.recovered` | Доставка отложена / повторная попытка успешна |
+| `api.slow` / `db.slow` | Долгий запрос или транзакция. Время в `duration_ms` |
+
+Уровень задаёт `LOG_LEVEL` в `.env` (`DEBUG`, `INFO` по умолчанию, `WARNING`, `ERROR`). Даже при `DEBUG` журнал приложения принимает только разрешённые технические поля. Docker хранит до пяти файлов по 10 МБ для каждого контейнера.
+
+</details>
+
 [Устройство Mini App](miniapp/DEVELOPMENT.md) · [Сборка и деплой](.github/CICD.md) · [Конкурсная версия 1.0.0](https://github.com/max1maln0/mirea_career_bot/tree/v1.0.0)

@@ -1,8 +1,9 @@
 """Shared guards for the bot's personal menus and résumé builder."""
-import logging
 
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import CallbackQuery, Message
+
+from mirea_career.runtime_logs import emit
 
 
 async def own_chat(message: Message) -> bool:
@@ -22,4 +23,4 @@ async def acknowledge(callback: CallbackQuery):
         await callback.answer()
     except TelegramAPIError:
         # Telegram may expire a callback while the user is offline.
-        logging.getLogger(__name__).debug("Callback could not be acknowledged")
+        emit("bot.callback_expired")

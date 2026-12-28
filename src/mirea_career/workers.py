@@ -1,12 +1,11 @@
 """Lifecycle and health of the API's Telegram delivery workers."""
 import asyncio
-import logging
 from collections.abc import Awaitable, Callable
 from time import monotonic
 
 from aiogram import Bot
 
-log = logging.getLogger(__name__)
+from .runtime_logs import elapsed, emit, operation
 
 
 class DeliveryWorkers:
@@ -20,21 +19,34 @@ class DeliveryWorkers:
 
     def healthy(self):
         now = monotonic()
-        return all(
-            name in self.tasks and not self.tasks[name].done()
-            and now - self.last_ok[name] < max_idle
-            for name, (_, max_idle) in self.jobs.items()
-        )
+        ready = True
+        for name, (_, max_idle) in self.jobs.items():
+            task = self.tasks.get(name)
+            if task is None or task.done() or now - self.last_ok[name] >= max_idle:
+                emit("worker.stalled", worker=name)
+                ready = False
+        return ready
 
     async def run(self, name, job, bot):
+        failed = False
         while True:
-            try:
-                busy = await job(bot)
-                self.last_ok[name] = monotonic()
-                if busy:
-                    continue
-            except Exception as exc:  # noqa: BLE001 - supervise one queue without stopping the others
-                log.error("Worker %s failed (%s)", name, type(exc).__name__)
+            with operation():
+                started = monotonic()
+                try:
+                    busy = await job(bot)
+                except Exception as exc:  # Supervise one queue without stopping the others.
+                    emit("worker.failed", worker=name, error=exc)
+                    failed = True
+                else:
+                    self.last_ok[name] = monotonic()
+                    duration = elapsed(started)
+                    if duration > 15000:
+                        emit("worker.slow", worker=name, duration_ms=duration)
+                    if failed:
+                        emit("worker.recovered", worker=name)
+                        failed = False
+                    if busy:
+                        continue
             await asyncio.sleep(3)
 
     def enable(self, app, token):

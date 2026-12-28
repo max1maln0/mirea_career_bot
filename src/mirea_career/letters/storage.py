@@ -8,6 +8,7 @@ from ..consultations.models import MOSCOW
 from ..consultations.reminders import preferences
 from ..consultations.validation import OPTIONS
 from ..resume_builder.storage import Store
+from ..runtime_logs import emit
 from .cloud import Throttled
 from .models import Background, CareerData, Delete, Generate, Profile, Read, Save
 
@@ -217,6 +218,8 @@ class Library:
             if kind == "cloud":
                 reason = "Общий лимит ИИ исчерпан" if shared else "Ты использовал все попытки с ИИ"
                 message = reason + " на сегодня. Лимит обновится в 00:00 МСК. Без ИИ можно продолжить сразу."
+            scope = ("shared" if shared else "personal") if kind == "cloud" else period
+            emit("letter.limit", reason=scope)
             raise Problem(429, message)
         return row[0]
 
@@ -255,6 +258,7 @@ class Library:
                                       FROM letter_provider_backoff WHERE provider_id=%s AND retry_at>now()""",
                                    (action.aiId,)).fetchone()
                 if pause:
+                    emit("ai.cooldown", retry_after_s=pause[0])
                     raise Throttled(pause[0])
             self.reserve(db, "generate", "minute", 8)
             bucket = self.reserve(db, "generate", "day", 60)

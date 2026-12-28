@@ -1,9 +1,9 @@
 """Telegram gallery. Only the public, fictional examples may be cached."""
 
-import logging
 from functools import lru_cache
 from pathlib import Path
 
+from mirea_career.runtime_logs import emit
 from .documents import preview
 from .layout import DEFAULT_COLOR
 from .library import capacity_button
@@ -74,7 +74,7 @@ def personal_preview(key, data, photo, config, saved, page_index=0, full=None):
             page_index=page_index,
         )
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, IndexError) as exc:
-        logging.getLogger(__name__).error("Resume preview failed (%s)", type(exc).__name__)
+        emit("resume.preview", error=exc)
         return gallery(
             key, template_id(data), saved=saved, full=full, notice="Не удалось показать твоё резюме. Попробуй ещё раз."
         )

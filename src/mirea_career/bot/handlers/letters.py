@@ -1,7 +1,6 @@
 """Private Telegram adapter for the same letters service used by Mini App."""
 
 import asyncio
-import logging
 import secrets
 from dataclasses import dataclass
 from urllib.parse import urljoin
@@ -21,6 +20,7 @@ from aiogram.types import (
 )
 from pydantic import ValidationError
 
+from mirea_career.runtime_logs import emit, operation
 from mirea_career.bot.handlers.start import main_menu, pause_resume
 from mirea_career.bot.keyboards import SHOW_ABOUT, SHOW_LETTERS, SHOW_MAIN
 from mirea_career.bot.letter_dialog import Card, LetterDialog
@@ -34,7 +34,6 @@ router = Router(name="letters")
 router.message.filter(own_chat)
 router.callback_query.filter(own_button)
 requests = RequestLimit(60)
-logger = logging.getLogger(__name__)
 pending = {}
 
 
@@ -53,6 +52,14 @@ class PrivateDialogs(BaseMiddleware):
         self.locks = WeakValueDictionary()
 
     async def __call__(self, handler, event, data):
+        with operation():
+            try:
+                return await self.dispatch(handler, event, data)
+            except Exception as exc:
+                emit("bot.failed", error=exc)
+                raise
+
+    async def dispatch(self, handler, event, data):
         if isinstance(event, Message):
             if not await own_chat(event):
                 return await handler(event, data)
@@ -150,7 +157,7 @@ class Generation:
         try:
             card = await dialog.act("generate_cloud", self.another)
         except Exception as exc:  # noqa: BLE001 - preserve the original draft on provider failure
-            logger.error("Letter generation failed (%s)", type(exc).__name__)
+            emit("letter.failed", error=exc)
             card = dialog.cloud_confirmation(self.another, Problem(503, "Не удалось составить письмо. Попробуй ещё раз."))
         async with lock:
             current = await dialog.letters.session(dialog.user)
@@ -168,7 +175,7 @@ class Generation:
             try:
                 await show(self.message, dialog, card, self.url, True)
             except TelegramAPIError:
-                logger.warning("Letter result delivery failed; draft retained")
+                emit("letter.delivery")
                 try:
                     await self.message.edit_text("Не удалось показать результат. Открой черновик через /letters.")
                 except TelegramAPIError:
@@ -239,7 +246,7 @@ async def run(message, settings, builder, letters, *, callback=None, state=None)
     except ValidationError:
         await message.answer("Проверь введённые данные. Вернуться к письму можно через /letters.", protect_content=True)
     except Exception as exc:  # noqa: BLE001 - never log answers or Telegram payloads
-        logger.error("Letter dialog failed (%s)", type(exc).__name__)
+        emit("letter.dialog", error=exc)
         await message.answer("Не удалось выполнить действие. Вернуться к письмам можно через /letters.")
 
 

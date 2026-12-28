@@ -68,8 +68,14 @@ export async function forward(request: NextRequest, resource: "events" | "consul
       } });
     }
     if (!type.includes("application/json")) throw new Error();
+    const requestId = response.headers.get("x-request-id") ?? "";
     return new Response(response.body, {
-      status: response.status, headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store" },
+      status: response.status,
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": "private, no-store",
+        ...(/^[a-f0-9]{32}$/.test(requestId) ? { "X-Request-ID": requestId } : {}),
+      },
     });
   } catch {
     if (received > maxSize) return tooLarge();

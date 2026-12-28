@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from ..cabinet import Cabinet
 from ..consultations.errors import Problem
 from ..limits import RequestLimit
+from ..runtime_logs import emit
 from . import cloud
 from .composer import compose
 from .models import Generate, Read, command
@@ -66,11 +67,13 @@ class Letters:
             return await asyncio.to_thread(library.write, action)
         backend = cloud.provider() if action.cloud else None
         if action.cloud and not backend:
+            emit("letter.failed", reason="disabled")
             raise Problem(503, "Облачная генерация отключена. Можно составить письмо без ИИ.")
         ai = backend.public() if backend else None
         if ai and action.aiId != ai["id"]:
             raise Problem(409, "Настройки ИИ изменились. Открой письма заново и проверь выбранный сервис.")
         if user in self._active or len(self._active) >= 8:
+            emit("letter.limit", reason="busy")
             raise Problem(429, "Генерация уже идёт. Попробуй чуть позже.")
         self._active.add(user)
         try:
@@ -83,7 +86,12 @@ class Letters:
                     await asyncio.to_thread(library.failed_generation, action.aiId, bucket, delay)
                     raise
             else:
-                text = await asyncio.to_thread(compose, facts, action.style, action.variant)
+                try:
+                    text = await asyncio.to_thread(compose, facts, action.style, action.variant)
+                except Exception as exc:
+                    emit("letter.failed", reason="local", error=exc)
+                    raise
+                emit("letter.local")
             return {"title": facts["title"], "company": facts["company"], "style": action.style,
                     "text": text, "source": "cloud" if action.cloud else "local", "ai": ai}
         finally:

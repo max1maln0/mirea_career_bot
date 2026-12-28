@@ -7,11 +7,13 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from time import monotonic
 from urllib.parse import urlsplit
 
 import aiohttp
 
 from ..consultations.errors import Problem
+from ..runtime_logs import elapsed, emit
 from ..urls import checked_https
 from .composer import compose
 from .tasks import vacancy_topics
@@ -108,14 +110,14 @@ class Throttled(Problem):
                          "Попытка не списана. Без ИИ можно продолжить сразу.")
 
 
-def retry_delay(value: str) -> int:
+def retry_delay(value: str, *, fallback=60) -> int:
     if re.fullmatch(r"[0-9]{1,9}", value):
         return min(86400, max(1, int(value)))
     try:
         delay = parsedate_to_datetime(value) - datetime.now(timezone.utc)
         return min(86400, max(1, math.ceil(delay.total_seconds())))
     except (ValueError, TypeError, OverflowError):
-        return 60
+        return fallback
 
 
 def personalize(template, facts, style, variant):
@@ -158,6 +160,15 @@ def personalize(template, facts, style, variant):
 
 
 async def generate(facts, style, variant, backend: Provider):
+    started = monotonic()
+    info = {"model": "compatible"}
+    if backend.endpoint == _ENDPOINT and backend.model in _MODELS:
+        info["model"] = "gigachat_4_preview" if backend.model == _DEFAULT_MODEL else "gigachat_3_5_ultra"
+
+    def record(event, **details):
+        emit(event, duration_ms=elapsed(started), **info, **details)
+
+    reason = "response"
     try:
         # Use the same configuration that was checked against the student's consent.
         async with (
@@ -166,24 +177,43 @@ async def generate(facts, style, variant, backend: Provider):
             session.post(backend.endpoint, json=payload(facts, style, variant, backend),
                          headers={"Authorization": "Bearer " + backend.key}, allow_redirects=False) as response,
         ):
+            info["status"] = response.status
+            headers = getattr(response, "headers", {})
+            if backend.endpoint == _ENDPOINT:
+                identifier = headers.get("x-request-id")
+                if identifier and identifier != backend.key:
+                    info["provider_id"] = identifier
             if response.status == 429:
-                raise Throttled(retry_delay(response.headers.get("Retry-After", "").strip()))
+                header = headers.get("Retry-After", "").strip()
+                delay = retry_delay(header, fallback=0)
+                record("ai.throttled", retry_after_s=delay or 60, reason="retry_header" if delay else "default_delay")
+                raise Throttled(delay or 60)
             if response.status != 200:
-                raise ValueError
+                record("ai.http", reason="access" if response.status in (401, 403) else "http")
+                raise Problem(503, f"Не удалось получить письмо от {backend.name}. Попробуй без ИИ или повтори позже.")
             data = bytearray()
             async for part in response.content.iter_chunked(8192):
                 data.extend(part)
                 if len(data) > 32768:
+                    reason = "oversize"
                     raise ValueError
             choice = json.loads(data)["choices"][0]
-            if not isinstance(choice, dict) or choice.get("finish_reason") == "length":
+            if not isinstance(choice, dict):
+                raise ValueError
+            if choice.get("finish_reason") == "length":
+                reason = "length"
                 raise ValueError
             template = choice["message"]["content"]
     except TimeoutError:
+        record("ai.timeout")
         raise Problem(503, f"{backend.name} не успел ответить. Попробуй без ИИ или повтори позже.") from None
-    except (aiohttp.ClientError, ValueError, TypeError, KeyError, IndexError, RecursionError):
+    except (aiohttp.ClientError, ValueError, TypeError, KeyError, IndexError, RecursionError) as exc:
+        record("ai.transport" if isinstance(exc, aiohttp.ClientError) else "ai.invalid", reason=reason, error=exc)
         raise Problem(503, f"Не удалось получить письмо от {backend.name}. Попробуй без ИИ или повтори позже.") from None
     try:
-        return personalize(template, facts, style, variant)
+        letter = personalize(template, facts, style, variant)
     except ValueError:
+        record("ai.rejected")
         raise Problem(503, f"Ответ {backend.name} не подошёл для письма. Можно составить его без ИИ или повторить.") from None
+    record("ai.generated")
+    return letter

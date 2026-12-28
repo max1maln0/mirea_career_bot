@@ -1,7 +1,6 @@
 """Private Telegram adapter. No bot token, résumé data or user-provided text in logs."""
 
 import asyncio
-import logging
 from io import BytesIO
 from urllib.parse import urljoin
 
@@ -24,6 +23,7 @@ from aiogram.types import (
     WebAppInfo,
 )
 
+from mirea_career.runtime_logs import emit
 from mirea_career.bot.handlers.start import main_menu
 from mirea_career.bot.private import acknowledge, own_button, own_chat
 from mirea_career.config import Settings
@@ -160,7 +160,7 @@ async def deliver(message, ui, settings, *, extra_parts=None):
                 ui.text, entities=entities, reply_markup=markup, link_preview_options=LinkPreviewOptions(is_disabled=True)
             )
         except TelegramBadRequest:
-            logging.getLogger(__name__).debug("Keyboard could not be updated in place")
+            emit("resume.keyboard")
     if ui.files:
         documents = [
             BufferedInputFile(raw, filename=f"{ui.filename}.{ext}") for ext, raw in ui.files.items()
@@ -171,7 +171,7 @@ async def deliver(message, ui, settings, *, extra_parts=None):
             else:
                 await message.answer_media_group(media=[InputMediaDocument(media=doc) for doc in documents])
         except TelegramAPIError as exc:
-            logging.getLogger(__name__).warning("Resume delivery failed (%s)", type(exc).__name__)
+            emit("resume.delivery", error=exc)
             return await message.answer(
                 "Файлы сохранены. Повтори отправку через «Скачать резюме».",
                 reply_markup=markup,
@@ -363,7 +363,7 @@ async def dispatch(message, builder, settings, event, payload=None, username=Non
                 temporary=True, parts=extra_parts,
             )
     except Exception as exc:  # noqa: BLE001 - scrub Telegram errors at the handler boundary
-        logging.getLogger(__name__).error("Resume request failed (%s)", type(exc).__name__)
+        emit("resume.failed", error=exc)
         await message.answer("Не удалось выполнить действие. Открой /resume, чтобы продолжить.")
 
 

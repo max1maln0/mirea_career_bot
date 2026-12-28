@@ -1,6 +1,5 @@
 """Deliver consultation notices and meeting links. The queue never copies contact data."""
 import asyncio
-import logging
 import os
 import smtplib
 import ssl
@@ -16,6 +15,7 @@ from aiogram.exceptions import (
 )
 from aiogram.types import InlineKeyboardMarkup, LinkPreviewOptions
 
+from mirea_career.runtime_logs import emit
 from .consultations.delivery import claim, cleanup_counts, current, finish
 from .consultations.models import MOSCOW
 from .consultations.notice_cards import (
@@ -34,7 +34,6 @@ from .consultations.reminders import check_dates
 from .consultations.review import digest, finish_digest
 from .consultations.validation import valid_email
 
-log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -87,10 +86,10 @@ async def send_digest(database, bot, consultant, base):
         await bot.send_message(consultant, telegram_text(text), parse_mode="HTML",
                                reply_markup=markup, request_timeout=12)
     except (TelegramBadRequest, TelegramForbiddenError):
-        log.warning("Consultant digest rejected")
+        emit("digest.rejected")
     except Exception as exc:  # noqa: BLE001 - retry without logging Telegram response bodies
         delay = max(300, exc.retry_after) if isinstance(exc, TelegramRetryAfter) else 300
-        log.warning("Consultant digest delayed (%s)", type(exc).__name__)
+        emit("digest.retry", error=exc, retry_after_s=delay)
     await asyncio.to_thread(finish_digest, database, now, delay)
 
 
@@ -111,6 +110,7 @@ async def deliver_one(database, bot, mail, consultant=None, base=None, *, email=
     card = None
     delay = 0
     followups = []
+    info = {"channel": "email" if transport == "email" else "telegram", "attempt": attempts + 1}
     sends_link = transport in ("telegram", "email")
     try:
         staff = for_consultant(channel)
@@ -132,13 +132,13 @@ async def deliver_one(database, bot, mail, consultant=None, base=None, *, email=
         else:
             outcome = "skipped"
     except InvalidMeetingLink:
-        log.warning("Stored meeting link rejected (%s)", channel)
+        emit("notice.invalid_link", **info)
         followups.append("delivery:invalid")
         if transport != "email":
             followups.append("link_pending")
     except (TelegramForbiddenError, TelegramBadRequest, ValueError, KeyError, TypeError,
             smtplib.SMTPRecipientsRefused) as exc:
-        log.warning("Notification rejected (%s, %s)", channel, type(exc).__name__)
+        emit("notice.rejected", error=exc, **info)
         if sends_link:
             followups.append("delivery:" + transport)
     except Exception as exc:  # noqa: BLE001 - transport failures are retried without logging payloads
@@ -150,8 +150,10 @@ async def deliver_one(database, bot, mail, consultant=None, base=None, *, email=
             delay = min(600, 10 * 2 ** min(attempts, 6))
             if isinstance(exc, TelegramRetryAfter):
                 delay = max(delay, exc.retry_after)
-        log.warning("Notification delivery failed (%s, %s)", channel, type(exc).__name__)
+        emit("notice.retry" if delay else "notice.failed", error=exc, retry_after_s=delay, **info)
     await asyncio.to_thread(finish, database, job, "retry" if delay else outcome, delay, followups, card)
+    if outcome == "sent" and attempts:
+        emit("notice.recovered", **info)
     return True
 
 
