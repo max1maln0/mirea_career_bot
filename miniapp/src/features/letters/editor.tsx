@@ -68,7 +68,7 @@ export function Editor({ letter, back, library, next }: Props) {
     };
     if (ai) setPrompt({
       title: "Другой вариант с ИИ?",
-      detail: ai.name + " (" + ai.host + ") получит только тему задачи, стиль и акцент. Текущий текст можно вернуть.",
+      detail: ai.name + " (" + ai.host + ") получит только категории задач и навыков из вакансии, стиль и акцент. Текущий текст можно вернуть.",
       label: "Разрешить один запрос", confirm: run, positive: true,
     });
     else run();

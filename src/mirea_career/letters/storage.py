@@ -8,7 +8,8 @@ from ..consultations.models import MOSCOW
 from ..consultations.reminders import preferences
 from ..consultations.validation import OPTIONS
 from ..resume_builder.storage import Store
-from .models import Background, Delete, Generate, Profile, Read, Save
+from .cloud import Throttled
+from .models import Background, CareerData, Delete, Generate, Profile, Read, Save
 
 DOCUMENT_LIMIT = 20
 
@@ -79,7 +80,7 @@ class Library:
         details = self.privacy.unpack(context, payload)["details"] if payload else Background().model_dump()
         return {**details, "version": version}
 
-    def save_profile(self, db, action):
+    def save_profile(self, db, action: CareerData):
         if self.profile(db)["version"] != action.version:
             raise Problem(409, "Данные уже изменились. Открой профиль заново.")
         values = action.model_dump(include=set(Background.model_fields))
@@ -106,7 +107,8 @@ class Library:
             profile = preferences(db, self.privacy, self.user)["data"]
             education = _education({**profile, "school": "РТУ МИРЭА"}) if profile else ""
             details = self.profile(db)
-            result.update(education=details["education"] or education, profile=details)
+            # Preserve old free-form education as a selectable alternative.
+            result.update(education=education or details["education"], profile=details)
             if section in ("all", "resumes"):
                 resumes = Store(db, self.user, self.database).library()
                 result["resumes"] = [{"id": key, "title": title, "date": date} for key, title, _, date in resumes]
@@ -202,16 +204,38 @@ class Library:
                           ON CONFLICT(owner) DO UPDATE SET state=excluded.state, expires_at=excluded.expires_at""",
                        (self.owner, data))
 
+    def usage_key(self, kind, period, shared=False):
+        return self.privacy.token(f"letters:{kind}:{period}", "all" if shared else self.user)
+
     def reserve(self, db, kind, period, limit, *, shared=False):
-        token = self.privacy.token(f"letters:{kind}:{period}", "all" if shared else self.user)
+        token = self.usage_key(kind, period, shared)
         row = db.execute("""INSERT INTO letter_usage (owner,bucket,hits) VALUES (%s,date_trunc(%s,now(),'Europe/Moscow'),1)
                             ON CONFLICT(owner,bucket) DO UPDATE SET hits=letter_usage.hits+1
-                            WHERE letter_usage.hits < %s RETURNING hits""", (token, period, limit)).fetchone()
+                            WHERE letter_usage.hits < %s RETURNING bucket""", (token, period, limit)).fetchone()
         if not row:
             message = "Попробуй через минуту." if period == "minute" else "Попробуй завтра."
             if kind == "cloud":
-                message = "На сегодня лимит ИИ исчерпан. Можно составить письмо без ИИ."
+                reason = "Общий лимит ИИ исчерпан" if shared else "Ты использовал все попытки с ИИ"
+                message = reason + " на сегодня. Лимит обновится в 00:00 МСК. Без ИИ можно продолжить сразу."
             raise Problem(429, message)
+        return row[0]
+
+    def failed_generation(self, provider_id, bucket, delay):
+        # Refund the original day, even for an attempt spanning midnight. Keep
+        # the minute guard and count potentially billable calls against the shared cap.
+        with self.database.pool.connection() as db:
+            keys = [self.usage_key("generate", "day"), self.usage_key("cloud", "day")]
+            if delay:
+                keys.append(self.usage_key("cloud", "day", shared=True))
+            for token in keys:
+                db.execute("UPDATE letter_usage SET hits=hits-1 WHERE owner=%s AND bucket=%s AND hits>0",
+                           (token, bucket))
+            if delay:
+                db.execute("""INSERT INTO letter_provider_backoff (provider_id, retry_at)
+                              VALUES (%s, clock_timestamp() + %s * interval '1 second')
+                              ON CONFLICT (provider_id) DO UPDATE SET retry_at =
+                                  GREATEST(letter_provider_backoff.retry_at, excluded.retry_at)""",
+                           (provider_id, delay))
 
     def prepare(self, action: Generate):
         facts = action.model_dump(include={"title", "company", "description", "education",
@@ -226,9 +250,15 @@ class Library:
                 if action.vacancyVersion is not None and item.get("version") != action.vacancyVersion:
                     raise Problem(410, "Вакансия изменилась. Обнови список и выбери её заново.")
                 facts.update({key: item[key] for key in ("title", "company", "description")})
+            if action.cloud:
+                pause = db.execute("""SELECT ceil(extract(epoch FROM retry_at - now()))::int
+                                      FROM letter_provider_backoff WHERE provider_id=%s AND retry_at>now()""",
+                                   (action.aiId,)).fetchone()
+                if pause:
+                    raise Throttled(pause[0])
             self.reserve(db, "generate", "minute", 8)
-            self.reserve(db, "generate", "day", 60)
+            bucket = self.reserve(db, "generate", "day", 60)
             if action.cloud:
                 self.reserve(db, "cloud", "day", 30)
                 self.reserve(db, "cloud", "day", 500, shared=True)
-        return facts
+        return facts, bucket

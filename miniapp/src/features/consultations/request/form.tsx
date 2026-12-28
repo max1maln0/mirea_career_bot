@@ -306,7 +306,7 @@ export function StudentFields({ defaults, errors, prefix = "", source, clearDire
       "aria-describedby": errors[name] ? id + "-error" : undefined };
   }
   return (
-    <Section title="Личные данные" icon={UserRound}>
+    <Section title={prefix === "profile-" ? "Контакты и учёба" : "Личные данные"} icon={UserRound}>
       {source && <p className="text-sm text-muted">Данные из {source}. Изменения останутся только в этой заявке.</p>}
       <Field name={prefix + "fullName"} error={errors.fullName} label="ФИО">
         <input className={inputClass} {...field("fullName")} autoComplete="name" placeholder="Иванов Иван Иванович" maxLength={150} required />

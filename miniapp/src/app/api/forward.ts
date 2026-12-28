@@ -28,6 +28,9 @@ export async function forward(request: NextRequest, resource: "events" | "consul
     if (values.length > 1 || values[0] === "") return reject(400, "Некорректный параметр запроса.");
     if (values.length) url.searchParams.set(key, values[0]);
   }
+  if (resource === "letters" && request.nextUrl.searchParams.get("section") === "profile") {
+    url.searchParams.set("section", "profile");
+  }
   // Enforce the same byte budget while streaming, without a second full copy in Node.
   let received = 0;
   try {

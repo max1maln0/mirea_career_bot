@@ -109,7 +109,9 @@ def _evidence(facts: dict, short: bool, variant: int) -> tuple[str, str]:
         if not skill or len(skill) > 105 or skill.casefold() in {s.casefold() for s in skills}:
             continue
         words = _terms(skill)
-        if words and words <= used:
+        # "Проведение интервью" and "провела 18 интервью" describe the same skill.
+        substantive = words - {"проведен", "веден", "подготовк", "составлен", "создан", "разработк"}
+        if words and (substantive or words) <= used:
             continue
         if re.match(r"^[А-ЯЁ][а-яё]", skill):
             skill = skill[:1].lower() + skill[1:]
@@ -119,7 +121,8 @@ def _evidence(facts: dict, short: bool, variant: int) -> tuple[str, str]:
     if relevant and not relevance(example) and (short or len(examples) > 1):
         example = ""
     selected = (relevant or ([] if relevance(example) else skills))[:2 if short else 3]
-    if not selected:
+    # A concrete, relevant result already makes the case. Avoid dangling tool lists.
+    if not selected or (example and relevance(example) and (short or len(selected) == 1)):
         return example, ""
     listing = ", ".join(selected[:-1]) + " и " + selected[-1] if len(selected) > 1 else selected[0]
     if re.match(r"^(?:я|умею|знаю|владею|работаю|использую|пишу)\b", listing, re.IGNORECASE):
@@ -137,7 +140,7 @@ def evidence(facts: dict, style: str, variant: int) -> str:
     short = style == "short"
     example, skills = _evidence(facts, short, variant)
     education = _education(_clean(facts["education"]))
-    pieces = {"experience": example, "skills": skills, "education": education}
+    pieces = {"education": education, "experience": example, "skills": skills}
     order = (
         ("education", "experience", "skills"),
         ("skills", "experience", "education"),
@@ -145,11 +148,9 @@ def evidence(facts: dict, style: str, variant: int) -> str:
         ("education", "skills", "experience"),
     )[variant]
     # Keep the strongest example when space is limited. Do not cut words mid-sentence.
-    remaining = 360 if short else 820
+    remaining = 420 if short else 920
     chosen = {}
     for key, value in pieces.items():
-        if key == "education" and example and (short or len(example) > 320):
-            continue
         if value and value not in chosen.values() and len(value) <= remaining:
             chosen[key] = value
             remaining -= len(value) + 1
@@ -188,9 +189,15 @@ def compose(facts: dict, style: str, variant: int, *, paragraph: str = "") -> st
     role = role_name(facts)
     intern = bool(_INTERN.search(title))
     short = style == "short"
-    greeting = ("Здравствуйте!", "Добрый день!")[variant % 2]
+    greeting = ("Здравствуйте!", "Добрый день!")[(variant + int(style == "natural")) % 2]
     lead = ("Откликаюсь на вакансию ", "Пишу по поводу вакансии ",
             "Хочу откликнуться на позицию ", "Меня заинтересовала вакансия ")
+    if style == "natural":
+        lead = ("Хочу откликнуться на вакансию ", "Меня заинтересовала позиция ",
+                "Пишу вам по поводу вакансии ", "Откликаюсь на позицию ")
+    elif short:
+        lead = ("Пишу по поводу вакансии ", "Откликаюсь на позицию ",
+                "Меня заинтересовала вакансия ", "Хочу откликнуться на вакансию ")
     if re.match(r"^стажировк", title, re.IGNORECASE):
         lead = ("Откликаюсь на программу ", "Подаю заявку на программу ",
                 "Меня заинтересовала программа ", "Пишу по поводу программы ")
@@ -207,24 +214,36 @@ def compose(facts: dict, style: str, variant: int, *, paragraph: str = "") -> st
             paragraph = "Какая задача будет первой на этой позиции?"
 
     if short:
-        ending = "Спасибо за внимание! Отвечу на ваши вопросы."
+        ending = ("Спасибо за внимание! Отвечу на ваши вопросы.",
+                  "Спасибо! Предлагаю обсудить вакансию на встрече.")[variant % 2]
     else:
         thanks = "Спасибо за внимание к моей кандидатуре." if style == "business" else "Спасибо за ваше время!"
         if paragraph.endswith("?"):
             invitation = "С удовольствием отвечу и на ваши вопросы."
+        elif intern and _clean(facts["experience"]):
+            invitation = ("На собеседовании могу подробнее рассказать о своей работе.",
+                          "Предлагаю обсудить, как мой опыт пригодится на стажировке.")[variant % 2]
         elif intern:
-            invitation = "На собеседовании предлагаю обсудить задачи на первые недели стажировки."
+            invitation = ("Предлагаю обсудить на встрече, с каких задач начнётся стажировка.",
+                          "С удовольствием расскажу о своей подготовке на собеседовании.")[variant % 2]
         elif _clean(facts["experience"]):
-            invitation = "На собеседовании могу подробнее рассказать о своём опыте."
+            invitation = ("С удовольствием расскажу об этом опыте на собеседовании.",
+                          "Предлагаю обсудить на встрече, какие задачи могу взять на себя.")[variant % 2]
         else:
             invitation = "На собеседовании с удовольствием расскажу о своей подготовке."
+        if "собеседован" in paragraph.casefold() and "собеседован" in invitation.casefold():
+            invitation = "С удовольствием отвечу на ваши вопросы."
         ending = thanks + " " + invitation
+
+    if opening.startswith("Меня заинтересовала") and re.match(r"^(Мне .*интересно|Меня привлекает)", paragraph):
+        opening = "Откликаюсь на вакансию " + role + "."
+    if opening.startswith("Хочу") and paragraph.startswith("Хочу"):
+        opening = "Пишу по поводу вакансии " + role + "."
 
     # Preserve complete sentences and space for the closing, including for long job titles.
     remaining = 1800 - sum(map(len, (greeting, opening, body, ending))) - 8
     paragraph = _first(paragraph, min(remaining, 190 if short else 420))
-    if short or (len(paragraph) < 140 and not paragraph.endswith("?")):
+    if short:
         opening = " ".join(filter(None, (opening, paragraph)))
         paragraph = ""
-    middle = (body, paragraph) if paragraph.endswith("?") else (paragraph, body)
-    return "\n\n".join(filter(None, (greeting, opening, *middle, ending)))
+    return "\n\n".join(filter(None, (greeting, opening, body, paragraph, ending)))

@@ -116,6 +116,8 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
             if req.path == "/letters":
                 if staff or key:
                     raise Problem(403, "Письма доступны только владельцу студенческого кабинета.")
+                if req.method == "GET" and req.query.get("section") == "profile":
+                    return web.json_response(await letters.section(user, "profile"))
                 body = None
                 if req.method == "POST":
                     body = await read_json(req)

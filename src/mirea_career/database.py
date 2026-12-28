@@ -78,8 +78,12 @@ class Database:
                 raise RuntimeError("Отсутствует состояние календаря.")
             yield db
 
+    @staticmethod
+    def lock_record(db, kind: str, key: str):
+        db.execute("SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))", (kind, key))
+
     @contextmanager
     def edit_record(self, kind: str, key: str):
         with self.pool.connection() as db:
-            db.execute("SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))", (kind, key))
+            self.lock_record(db, kind, key)
             yield db

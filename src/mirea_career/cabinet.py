@@ -11,19 +11,24 @@ from .consultations.models import Model, StudentData, Text
 from .consultations.reminders import clear_updates, preferences, schedule
 from .consultations.validation import OPTIONS
 from .database import Database
+from .letters.models import Background, CareerData
+from .letters.storage import Library
 from .urls import checked_https
 
 
 class ProfileEdit(Model):
     version: int = Field(ge=0, strict=True)
     data: StudentData | None = None
+    career: CareerData | None = None
     consent: StrictBool = False
     updates: StrictBool | None = None
     reminders: StrictBool | None = None
 
     @model_validator(mode="after")
     def check_edit(self):
-        if self.data is not None:
+        if self.career is not None and not set(Background.model_fields) <= self.career.model_fields_set:
+            raise ValueError("incomplete career profile")
+        if self.data is not None or self.career is not None:
             if not self.consent or self.updates is not None or self.reminders is not None:
                 raise ValueError("profile consent required")
         elif self.consent or self.updates is None or self.reminders is None:
@@ -157,9 +162,15 @@ class Cabinet:
             if edit.version != profile["version"]:
                 raise Problem(409, "Профиль изменился. Открой его заново и проверь данные.")
             profile["version"] += 1
+            # Same transaction and version check as the legacy letter editor.
+            # Only StudentData goes into the consultation profile.
+            if edit.career is not None:
+                library = Library(self.database, user)
+                self.database.lock_record(db, "letter", library.owner.hex())
+                library.save_profile(db, edit.career)
             if edit.data is not None:
                 profile.update(data=edit.data.model_dump(), acceptedAt=int(time.time()), consentVersion=OPTIONS["consent"]["version"])
-            else:
+            elif edit.career is None:
                 profile.update(updates=edit.updates, reminders=edit.reminders)
                 for row in db.execute("SELECT id, owner, payload FROM consultations WHERE owner=%s", (owner,)):
                     item = self.privacy.item(*row)

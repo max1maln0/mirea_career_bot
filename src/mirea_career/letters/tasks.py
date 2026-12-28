@@ -9,14 +9,15 @@ _TASKS = (
     ("анализировать поведение пользователей", r"поведени\w* пользовател|пользовательск\w* поведени"),
     ("строить сводные таблицы", r"сводн\w* таблиц"),
     ("писать SQL-запросы", r"sql\b"),
-    ("разрабатывать формы", r"(?:формы|форму|форм) (?:регистраци|поиск|заяв|обратной связи)"),
+    ("разрабатывать формы", r"(?:разраб[ао]т|созда|верста|в[её]рстк|реализ)\w* (?:нов\w* )?форм[уы]?\b"),
+    ("проверять работу форм", r"(?:провер|тестир)\w* (?:работ\w* )?форм[уы]?\b"),
     ("готовить отчёты", r"отч[её]т(?:ы|ов|ам|а|ность|ностью|ности)?\b"),
     ("адаптировать страницы под разные экраны", r"адаптивн\w* (?:в[её]рстк|интерфейс|дизайн)|разные экраны"),
     ("разрабатывать компоненты интерфейса", r"компонент\w* интерфейс|react\b|vue\b|angular\b|кнопк\w* и пол[яе]"),
     ("верстать страницы", r"в[её]рстк|верстать|html\b"),
     ("разрабатывать интерфейсы", r"front[ -]?end|фронт[еэ]нд|интерфейс"),
-    ("писать автотесты", r"автотест|автоматизаци\w* тестирован"),
-    ("проверять работу приложения", r"тестир(?:ова|ую)(?!\w* оборудовани)|тестировщик|qa\b"),
+    ("писать автотесты", r"автотест|автоматиз\w* тестирован|автоматическ\w* тест|pytest\b"),
+    ("проверять работу приложения", r"тестир(?:ова|ую)(?!\w* оборудовани)|тестировщик|qa\b|провер\w* работ\w* приложени"),
     ("разрабатывать серверную часть", r"back[ -]?end|б[эе]к[еэ]нд|серверн\w* част"),
     ("анализировать данные", r"аналити[кч]\w* данных|анализ\w* данных|datalens|power bi"),
     ("создавать прототипы", r"прототип"),
@@ -28,8 +29,10 @@ _TASKS = (
     ("составлять техническую документацию", r"техническ\w* документац"),
     ("обрабатывать данные в таблицах", r"excel\b|электронн\w* таблиц"),
     ("организовывать мероприятия", r"организаци\w* мероприяти|организовывать мероприяти"),
-    ("проводить интервью", r"проводить (?:интервью|собеседован)|проведени\w* (?:интервью|собеседован)"),
-    ("искать кандидатов", r"рекрут|подбор персонала|поиск кандидат"),
+    ("искать кандидатов", r"рекрут|подбор персонала|(?:поиск\w*|искать|подбир\w*) кандидат"),
+    ("проводить интервью", r"(?:провод\w*|прове\w*) (?:\d+ )?(?:первичн\w* )?(?:интервью|собеседован)"),
+    ("согласовывать время встреч", r"(?:согласов\w*|планир\w*) (?:врем\w* )?встреч"),
+    ("фиксировать результаты исследований", r"(?:фиксир\w*|регистрир\w*) результат\w* (?:исследован|анализ|измерен)"),
     ("работать с рекламными кампаниями", r"рекламн\w* кампан"),
     ("редактировать тексты", r"редакти\w* текст|редактор"),
     ("помогать пользователям", r"техподдерж|поддержк\w* пользовател"),
@@ -72,32 +75,84 @@ def activities(text: str) -> set[str]:
     return set(_matches(text))
 
 
-def task_for(facts, variant):
-    # A tool in "будет плюсом" should not eclipse what the person will actually do.
+# Only constants from these tables can enter the external request. In particular,
+# matching a requirement never implies that the student possesses that skill.
+_SKILL_AREAS = (
+    ("работа с базами данных", r"sql\b|баз\w* данных"),
+    ("визуализация данных", r"power bi|datalens|дашборд"),
+    ("автоматизация тестирования", r"pytest|автотест|автоматиз\w* тестирован"),
+    ("программирование", r"python|java\b|golang|c\+\+"),
+    ("лабораторный анализ", r"хроматограф|лабораторн\w* исследован|пробоподготов"),
+    ("подбор персонала", r"интервью|собеседован|кандидат|рекрут"),
+    ("техническое проектирование", r"черт[её]ж|сапр|autocad"),
+    ("проектирование интерфейсов", r"figma|прототип"),
+    ("работа с таблицами", r"excel|сводн\w* таблиц"),
+)
+
+
+def _duties(description):
     sections = re.split(r"\b(?:задачи|обязанности|чем предстоит заниматься|что предстоит делать)\s*:",
-                        facts["description"], maxsplit=1, flags=re.I)
-    description = re.split(r"\b(?:требования\s*:|будет плюсом|пригодятся|от вас жд[её]м|мы предлагаем)",
-                           sections[-1], maxsplit=1, flags=re.I)[0]
-    clauses = re.split(r"[.!?;\n]+", description)
-    positive = " ".join(line for line in clauses if not re.search(
-        r"\b(?:не (?:нуж|требу|прид[её]тся|входит|занима)|без\s+работы)", line, re.I))
-    tasks = list(_matches(positive)) or list(_matches(facts["title"]))
+                        description, maxsplit=1, flags=re.I)
+    duties = re.split(r"\b(?:требования\s*:|будет плюсом|пригодятся|от вас жд[её]м|мы предлагаем)",
+                      sections[-1], maxsplit=1, flags=re.I)[0]
+    clauses = re.split(r"[.!?;\n,]+", duties)
+    return " ".join(line for line in clauses if not re.search(
+        r"\b(?:не (?:нуж|требу|прид[её]тся|входит|занима|буд|предстоит)|без\s+работы)", line, re.I))
+
+
+def _tasks(title, positive):
+    tasks = list(_matches(positive)) or list(_matches(title))
     if not tasks:
-        return ""
+        return []
     for specific, broad in (("автоматизировать отчётность", "готовить отчёты"),
                             ("оптимизировать SQL-запросы", "писать SQL-запросы"),
-                            ("писать автотесты", "проверять работу приложения")):
+                            ("писать автотесты", "проверять работу форм"),
+                            ("проверять работу форм", "проверять работу приложения")):
         if specific in tasks and broad in tasks:
             tasks.remove(broad)
     if len(tasks) > 1 and tasks[-1] == "писать код":
         tasks.pop()
-    skills = activities(facts["skills"] + " " + facts["experience"])
-    # Match the student's preparation while keeping tools behind actual duties.
     tools = {"писать SQL-запросы", "обрабатывать данные в таблицах"}
-    tasks.sort(key=lambda item: (item in tools, item not in skills))
-    task = tasks[variant % len(tasks)]
-    if task in {"собирать дашборды", "готовить отчёты", "автоматизировать отчётность", "анализировать данные"}:
-        for goal, pattern in _METRICS:
-            if re.search(pattern, positive, re.I):
-                return task + ", чтобы " + goal
-    return task
+    tasks.sort(key=lambda item: item in tools)
+    if re.search(r"\b(?:форм[уы]? |сценари\w* )?регистраци", positive, re.I):
+        if "писать автотесты" in tasks:
+            tasks[tasks.index("писать автотесты")] = "писать автотесты для формы регистрации"
+        elif "проверять работу форм" in tasks:
+            tasks[tasks.index("проверять работу форм")] = "проверять форму регистрации"
+    if "проверять работу приложения" in tasks and re.search(r"после обновлени", positive, re.I):
+        tasks[tasks.index("проверять работу приложения")] = "проверять приложение после обновлений"
+    if "проводить лабораторные исследования" in tasks:
+        if re.search(r"\bпроб\w* воды", positive, re.I):
+            tasks[tasks.index("проводить лабораторные исследования")] = "анализировать пробы воды"
+        if re.search(r"\bфиксир\w* результат", positive, re.I) and "фиксировать результаты исследований" not in tasks:
+            tasks.append("фиксировать результаты исследований")
+    if "искать кандидатов" in tasks and re.search(r"\bкандидат\w* на стажировк", positive, re.I):
+        tasks[tasks.index("искать кандидатов")] = "искать кандидатов на стажировки"
+    if "проводить интервью" in tasks and re.search(r"кандидат|подбор персонала|рекрут", positive + " " + title, re.I):
+        tasks[tasks.index("проводить интервью")] = "проводить собеседования с кандидатами"
+    for goal, pattern in _METRICS:
+        if re.search(pattern, positive, re.I):
+            for i, task in enumerate(tasks):
+                if task in {"собирать дашборды", "готовить отчёты", "автоматизировать отчётность", "анализировать данные"}:
+                    if task == "собирать дашборды" and goal == "следить за динамикой продаж":
+                        tasks[i] = "строить дашборды по продажам"
+                    else:
+                        tasks[i] += ", чтобы " + goal
+            break
+    return tasks
+
+
+def vacancy_topics(title: str, description: str, variant: int) -> tuple[list[str], list[str]]:
+    """Only the vacancy, never the candidate, determines the public categories."""
+    positive = _duties(description)
+    tasks = _tasks(title, positive)
+    if tasks:
+        start = variant % len(tasks)
+        tasks = (tasks[start:] + tasks[:start])[:3]
+    areas = [name for name, pattern in _SKILL_AREAS if re.search(r"\b(?:" + pattern + ")", description, re.I)]
+    return tasks, areas[:2]
+
+
+def task_for(facts, variant):
+    tasks, _ = vacancy_topics(facts["title"], facts["description"], variant)
+    return tasks[0] if tasks else ""

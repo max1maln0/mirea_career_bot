@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import type { ProfileData } from "../../letters/model";
 import { OpeningScreen } from "@/components/opening-screen";
 import { EventsProvider } from "@/features/events/store";
 import { usePathname, useRouter } from "next/navigation";
@@ -10,7 +11,7 @@ import type { Appointment, Consultation, NewConsultation, StaffSummary } from ".
 
 export type StudentData = Pick<Consultation, "fullName" | "birthDate" | "email" | "phone" | "institute" | "course" | "group" | "direction">;
 type Profile = { version: number; data: StudentData | null; updates: boolean; reminders: boolean };
-type Edit = { version: number } & ({ data: StudentData; consent: boolean } | { updates: boolean; reminders: boolean });
+type Edit = { version: number } & ({ data: StudentData; consent: boolean; career?: ProfileData } | { career: ProfileData; consent: boolean } | { updates: boolean; reminders: boolean });
 
 type Inbox = { channels?: string[]; closures: Closures } & (
   | { role: "student"; items: Consultation[]; profile: Profile; studentRevision?: string }

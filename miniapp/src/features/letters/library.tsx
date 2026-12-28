@@ -12,11 +12,11 @@ function OpenLetter({ id, back }: { id: string; back: () => void }) {
   </>;
 }
 
-function List({ back, open, settings }: { back: () => void; open: (id: string) => void; settings: boolean }) {
+function List({ back, open, fromProfile, start }: { start: () => void; back: () => void; open: (id: string) => void; fromProfile: boolean }) {
   const { data, error, retry } = useRead<Catalog>("/api/letters");
   return <>
     <header className="flex items-center justify-between gap-2">
-      <Back label={settings ? "К анкете" : "К составлению"} onClick={back}/>
+      <Back label={fromProfile ? "К профилю" : "К составлению"} onClick={back}/>
       <button className={link + " w-11 justify-center"} disabled={!data && !error} aria-label="Обновить письма" onClick={retry}><RefreshCw size={18}/></button>
     </header>
     <h1 className="font-bold">Мои письма</h1>
@@ -37,17 +37,18 @@ function List({ back, open, settings }: { back: () => void; open: (id: string) =
       </ul>
     </> : <>
       <p className="text-[15px] text-muted">Здесь появятся письма, которые ты сохранишь в боте или в личном кабинете.</p>
-      <button className={primary} onClick={back}>{settings ? "К анкете" : "К составлению письма"}</button>
+      {!fromProfile && <button className={primary} onClick={back}>К составлению письма</button>}
     </>)}
+    {fromProfile && <button className={primary} onClick={start}>Составить письмо</button>}
   </>;
 }
 
-export function Library({ initial, settings, back }: { initial: string; settings: boolean; back: () => void }) {
+export function Library({ initial, fromProfile, back, start }: { start: () => void; initial: string; fromProfile: boolean; back: () => void }) {
   const [id, setId] = useState(initial);
   function open(id: string) {
     if (initial && window.location.search) window.history.replaceState(null, "", "/letters");
     setId(id);
     window.scrollTo(0, 0);
   }
-  return id ? <OpenLetter id={id} back={() => open("")}/> : <List back={back} open={open} settings={settings}/>;
+  return id ? <OpenLetter id={id} back={() => open("")}/> : <List start={start} back={back} open={open} fromProfile={fromProfile}/>;
 }

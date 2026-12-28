@@ -9,7 +9,6 @@ import { Editor } from "./editor";
 import { Library } from "./library";
 import { availableAi, useAction, useRead, type Background, type Catalog, type Generated } from "./model";
 import { Profile, type Options } from "./profile";
-import { Settings } from "./settings";
 import { Vacancy, type Job } from "./vacancy";
 
 type Draft = { candidate: Background; variant: number; letter: Generated; previous?: Generated; revision: number };
@@ -76,16 +75,10 @@ function Composer({ vacancy, library }: { vacancy: string; library: () => void }
         <Back label={job ? "К выбору" : "К вакансиям"} disabled={busy} onClick={back}/>
         <button className={link} disabled={busy} onClick={library}><FolderOpen size={17}/>Мои письма</button>
       </header>
-      <h1 className="font-bold">Сопроводительное письмо</h1>
-      <ol aria-label="Составление письма" className="grid grid-cols-3 gap-2 text-sm font-medium">
-        {["Вакансия", "О себе", "Письмо"].map((label, index) => {
-          const active = Number(!!job);
-          return <li key={label} aria-current={index === active ? "step" : undefined}
-            className={"border-t-[3px] pt-1.5 " + (index <= active ? "border-brand text-brand" : "border-line text-muted")}>
-            {index + 1}. {label}
-          </li>;
-        })}
-      </ol>
+      {job ? <div className="space-y-1 wrap-anywhere">
+        <h1 className="font-bold">{job.title}</h1>
+        {job.company && <p className="text-[15px] text-muted">{job.company}</p>}
+      </div> : <h1 className="font-bold">Сопроводительное письмо</h1>}
       <div hidden={!!job} className="space-y-4">
         {direct && !openings.data && !openings.error ? <Status>Открываем вакансию…</Status> :
           <Vacancy items={openings.data} error={openings.error} retry={openings.retry}
@@ -94,7 +87,7 @@ function Composer({ vacancy, library }: { vacancy: string; library: () => void }
       {job && !catalog.data && (catalog.error ? <Notice error={catalog.error} retry={catalog.retry}/> : <Status>Загружаем анкету…</Status>)}
       {catalog.data && <div hidden={!job}>
         <Profile job={job} catalog={catalog.data} generate={generate} busy={generation.busy} error={generation.error}
-          back={() => select()} edit={() => setChanged(true)} loading={setReading}/>
+          edit={() => setChanged(true)} loading={setReading}/>
       </div>}
     </div>
     {draft && <Editor key={draft.revision} letter={draft.letter} back={closeResult} library={() => { closeResult(); library(); }}
@@ -113,18 +106,25 @@ function Composer({ vacancy, library }: { vacancy: string; library: () => void }
 
 export default function Letters() {
   const params = useSearchParams();
-  const settings = params.get("profile") === "1";
+  const fromProfile = params.get("library") === "1" || params.get("profile") === "1";
   const [letter] = useState(params.get("letter") || "");
-  const [library, setLibrary] = useState<string | undefined>(letter || undefined);
-  const [started, setStarted] = useState(!letter);
+  const [library, setLibrary] = useState<string | undefined>(letter || (fromProfile ? "" : undefined));
+  const [started, setStarted] = useState(!letter && !fromProfile);
   function showLibrary() {
     setLibrary("");
     window.scrollTo(0, 0);
   }
   return <main className="space-y-4">
     {started && <div hidden={library !== undefined} className="space-y-4">
-      {settings ? <Settings library={showLibrary}/> : <Composer vacancy={params.get("vacancy") || ""} library={showLibrary}/>}
+      <Composer vacancy={params.get("vacancy") || ""} library={showLibrary}/>
     </div>}
-    {library !== undefined && <Library initial={library} settings={settings} back={() => { setStarted(true); setLibrary(undefined); window.scrollTo(0, 0); }}/>}
+    {library !== undefined && <Library initial={library} fromProfile={fromProfile} back={() => {
+      if (fromProfile) window.history.pushState(null, "", "/profile");
+      else { setStarted(true); setLibrary(undefined); }
+      window.scrollTo(0, 0);
+    }} start={() => {
+      window.history.replaceState(null, "", "/letters");
+      setStarted(true); setLibrary(undefined); window.scrollTo(0, 0);
+    }}/>}
   </main>;
 }

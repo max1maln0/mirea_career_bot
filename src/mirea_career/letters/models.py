@@ -39,9 +39,12 @@ class Background(Input):
         return self
 
 
-class Profile(Background):
-    action: Literal["profile"]
+class CareerData(Background):
     version: int = Field(strict=True, ge=0, le=2147483647)
+
+
+class Profile(CareerData):
+    action: Literal["profile"]
     consent: StrictBool
 
     @model_validator(mode="after")

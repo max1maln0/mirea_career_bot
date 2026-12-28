@@ -1,9 +1,12 @@
 """Opt-in Chat Completions. Only server configuration chooses the destination and key."""
 import hashlib
 import json
+import math
 import os
 import re
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
 import aiohttp
@@ -11,7 +14,7 @@ import aiohttp
 from ..consultations.errors import Problem
 from ..urls import checked_https
 from .composer import compose
-from .tasks import task_for
+from .tasks import vacancy_topics
 
 _ENDPOINT = "https://foundation-models.api.cloud.ru/v1/chat/completions"
 _DEFAULT_MODEL = "GigaChat/GigaChat-4-708B-A41"
@@ -34,7 +37,7 @@ class Provider:
 
     def public(self):
         # A stale prompt cannot grant permission to a different provider or model.
-        identity = f"{self.endpoint}\n{self.model}\n{self.host}\n{self.name}"
+        identity = f"vacancy-topics-v2\n{self.endpoint}\n{self.model}\n{self.host}\n{self.name}"
         return {"id": hashlib.sha256(identity.encode()).hexdigest(), "name": self.name, "host": self.host}
 
 
@@ -68,27 +71,51 @@ def provider() -> Provider | None:
 
 
 _STYLES = {"business": "деловой", "short": "максимально краткий", "natural": "естественный"}
-_FOCUS = ("что хочу сделать и зачем", "как проверить результат", "кому поможет результат", "что хочу освоить на практике")
-_PROMPT = """Напиши от первого лица фрагмент сопроводительного письма на русском языке.
-Покажи интерес к указанной задаче через конкретное действие и его цель. Учитывай акцент и стиль.
-Не пересказывай вакансию. Объясни, как подойдёшь к задаче или чем результат поможет команде.
-Пиши о намерении, без рассказа о прошлом. Не придумывай факты о кандидате или компании.
-Избегай общих комплиментов, клише, обещаний, гендерных окончаний и перечисления навыков.
-Если задача не указана, верни только один вежливый вопрос о первой задаче на этой позиции.
-Ответ — один абзац до 350 знаков, одно-два предложения, для краткого стиля одно до 150 знаков.
-Без приветствия, благодарности, подписи, имён, цифр, ссылок и разметки."""
+_FOCUS = ("что мне интересно в самой работе", "как проверить результат", "польза для людей", "чему хочу научиться")
+_PROMPT = """Напиши одно короткое предложение от лица студента для середины отклика.
+Начни с «Мне интересно», «Хочу» или «Меня привлекает возможность». До 150 знаков.
+Свяжи первую задачу с другой задачей из списка или объясни, что в ней хочется понять.
+Используй только указанные задачи. Области навыков относятся к вакансии, о кандидате сведений нет.
+Не добавляй методы, инструменты, сроки, географию, детали компании или гарантии результата.
+Без опыта от первого лица, обещаний, цифр, названий, приветствия, благодарности, подписи и разметки.
+Пиши по-русски простыми словами. Если задач нет, задай только вопрос о первой задаче на этой позиции."""
 
 
 def payload(facts, style, variant, backend: Provider):
-    # No free-form fields, job titles or personal details leave the service.
+    tasks, areas = vacancy_topics(facts["title"], facts["description"], variant)
     context = {
         "стиль": _STYLES[style], "акцент": _FOCUS[variant],
-        "задача": task_for(facts, variant),
+        "задачи": tasks, "области навыков вакансии": areas,
     }
+    prompt = _PROMPT
+    if "визуализация данных" in areas:
+        prompt += ("\nОпиши, что хочется сравнивать или отслеживать на основе данных из задачи. "
+                   "Без метафор и клише. Не перечисляй инструменты, важнее цель анализа.")
+    if "проводить собеседования с кандидатами" in tasks:
+        prompt += ("\nАвтор отклика хочет заниматься подбором персонала. "
+                   "Покажи интерес к общению с кандидатами и тому, что они ищут в работе. "
+                   "Не приписывай им навыки рекрутера и не пересказывай список обязанностей.")
     return {"model": backend.model, "messages": [
-        {"role": "system", "content": _PROMPT},
+        {"role": "system", "content": prompt},
         {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
-    ], "max_tokens": backend.max_tokens, "temperature": 0.5, "stream": False}
+    ], "max_tokens": backend.max_tokens, "temperature": 0.35, "stream": False}
+
+
+class Throttled(Problem):
+    def __init__(self, seconds):
+        self.seconds = seconds
+        super().__init__(503, f"Сервис ИИ временно ограничил запросы. Попробуй через {seconds} сек. "
+                         "Попытка не списана. Без ИИ можно продолжить сразу.")
+
+
+def retry_delay(value: str) -> int:
+    if re.fullmatch(r"[0-9]{1,9}", value):
+        return min(86400, max(1, int(value)))
+    try:
+        delay = parsedate_to_datetime(value) - datetime.now(timezone.utc)
+        return min(86400, max(1, math.ceil(delay.total_seconds())))
+    except (ValueError, TypeError, OverflowError):
+        return 60
 
 
 def personalize(template, facts, style, variant):
@@ -109,8 +136,24 @@ def personalize(template, facts, style, variant):
     if not line.endswith(("?", "!", "…")):
         question = re.match(r"^(как|како\w*|каки\w*|когда|можно ли|с чего|что|чем|есть ли|подскажите)\b", line, re.I)
         line += "?" if question else "."
-    if not task_for(facts, variant) and not line.endswith("?"):
+    tasks, _ = vacancy_topics(facts["title"], facts["description"], variant)
+    if not tasks:
+        if not line.endswith("?") or not re.match(r"^(?:как|с чего|что|каки|чем|подскажите)", line, re.I):
+            raise ValueError
+    elif (len(line) > (190 if style == "short" else 260)
+          or not re.match(r"^(?:Мне интересно|Хочу|Меня привлекает возможность)\b", line, re.I)
+          or re.search(r"[.!?]\s|\b(?:гарантирую|обещаю|соберу|создам|сделаю|увеличу|улучшу|настрою|"
+                       r"разработаю|сокращу|смогу|ваш\w* офис|регион\w*|дедлайн\w*|недел\w*|месяц\w*|"
+                       r"пересобрать|выручк\w*|конверси\w*|протокол\w*|KPI)\b", line, re.I)):
         raise ValueError
+    if tasks:
+        # Keep a concrete link to the vacancy; reject unrelated fluent completions.
+        stems = {word[:5] for task in tasks for word in re.findall(r"[а-яёa-z]{5,}", task.casefold())
+                 if word not in {"чтобы", "работать", "проводить", "готовить", "писать", "собирать"}}
+        if stems and not any(stem in line.casefold() for stem in stems):
+            raise ValueError
+        if any("автотест" in task for task in tasks) and not re.search(r"тест|проверк|проверя|проверить", line, re.I):
+            raise ValueError
     return compose(facts, style, variant, paragraph=line)
 
 
@@ -124,11 +167,7 @@ async def generate(facts, style, variant, backend: Provider):
                          headers={"Authorization": "Bearer " + backend.key}, allow_redirects=False) as response,
         ):
             if response.status == 429:
-                delay = response.headers.get("Retry-After", "").strip()
-                hint = "Повтори позже."
-                if re.fullmatch(r"[1-9][0-9]{0,3}", delay):
-                    hint = f"Повтори через {delay} сек."
-                raise Problem(503, f"{backend.name} временно ограничил запросы. {hint} Без ИИ можно продолжить сразу.")
+                raise Throttled(retry_delay(response.headers.get("Retry-After", "").strip()))
             if response.status != 200:
                 raise ValueError
             data = bytearray()

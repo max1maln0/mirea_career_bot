@@ -74,9 +74,14 @@ class Letters:
             raise Problem(429, "Генерация уже идёт. Попробуй чуть позже.")
         self._active.add(user)
         try:
-            facts = await asyncio.to_thread(library.prepare, action)
+            facts, bucket = await asyncio.to_thread(library.prepare, action)
             if backend:
-                text = await cloud.generate(facts, action.style, action.variant, backend)
+                try:
+                    text = await cloud.generate(facts, action.style, action.variant, backend)
+                except Problem as exc:
+                    delay = exc.seconds if isinstance(exc, cloud.Throttled) else None
+                    await asyncio.to_thread(library.failed_generation, action.aiId, bucket, delay)
+                    raise
             else:
                 text = await asyncio.to_thread(compose, facts, action.style, action.variant)
             return {"title": facts["title"], "company": facts["company"], "style": action.style,
@@ -93,4 +98,5 @@ class Letters:
     def _purge(self):
         with self.database.pool.connection() as db:
             db.execute("DELETE FROM letter_sessions WHERE expires_at<=now()")
+            db.execute("DELETE FROM letter_provider_backoff WHERE retry_at <= now()")
             db.execute("DELETE FROM letter_usage WHERE bucket < now() - interval '2 days'")
