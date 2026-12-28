@@ -5,13 +5,13 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import type { PublishedVacancy } from "../vacancies/model";
 import { Back, Confirm, link, Notice, Status, type Confirmation } from "./controls";
-import { Editor } from "./editor";
+import { Editor, type LetterVariant } from "./editor";
 import { Library } from "./library";
 import { availableAi, useAction, useRead, type Background, type Catalog, type Generated } from "./model";
 import { Profile, type Options } from "./profile";
 import { Vacancy, type Job } from "./vacancy";
 
-type Draft = { candidate: Background; variant: number; letter: Generated; previous?: Generated; revision: number };
+type Draft = { candidate: Background; variant: number; letter: LetterVariant; previous?: LetterVariant; revision: number };
 
 function Composer({ vacancy, library }: { vacancy: string; library: () => void }) {
   const openings = useRead<PublishedVacancy[]>("/api/vacancies?staff=0");
@@ -46,7 +46,7 @@ function Composer({ vacancy, library }: { vacancy: string; library: () => void }
     else setPrompt({ title: "Выйти из анкеты?", detail: "Введённые данные не сохранятся.", label: "Выйти", confirm: exit });
   }
 
-  function generate(candidate: Background, { style, aiId }: Options, previous?: Generated) {
+  function generate(candidate: Background, { style, aiId }: Options, previous?: LetterVariant) {
     if (!job || busy) return;
     const variant = draft ? (draft.variant + 1) % 4 : 0;
     const opening = job.id ? { vacancyId: job.id, vacancyVersion: job.version } : {
@@ -58,7 +58,8 @@ function Composer({ vacancy, library }: { vacancy: string; library: () => void }
       education: candidate.education.trim(), skills: candidate.skills.trim(), experience: candidate.experience.trim(),
       noExperience: candidate.noExperience,
     }, letter => {
-      setDraft({ candidate, variant, letter, previous, revision: (draft?.revision ?? 0) + 1 });
+      setDraft({ candidate, variant, letter: { generated: letter, text: letter.text }, previous,
+        revision: (draft?.revision ?? 0) + 1 });
       window.scrollTo(0, 0);
     });
   }
@@ -93,12 +94,13 @@ function Composer({ vacancy, library }: { vacancy: string; library: () => void }
     {draft && <Editor key={draft.revision} letter={draft.letter} back={closeResult} library={() => { closeResult(); library(); }}
       next={{ busy: generation.busy, error: generation.error, ai,
         generate: (options, current) => generate(draft.candidate, options, current),
-        swap: draft.previous ? current => {
+        previous: draft.previous,
+        swap: current => {
           if (!draft.previous || busy) return;
           generation.clear();
           setDraft({ ...draft, previous: current, letter: draft.previous, revision: draft.revision + 1 });
           window.scrollTo(0, 0);
-        } : undefined,
+        },
       }}/>}
     {prompt && <Confirm prompt={prompt} close={() => setPrompt(undefined)}/>}
   </>;

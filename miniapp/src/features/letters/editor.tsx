@@ -5,15 +5,23 @@ import { Back, Confirm, Form, Generating, input, link, Notice, primary, secondar
 import { styles, useAction, type AiProvider, type Generated, type Saved } from "./model";
 import { StylePicker, type Options } from "./profile";
 
+// Keep the generated baseline and the last server revision separate from manual edits.
+export type LetterVariant = { generated: Generated; text: string; saved?: Saved };
+
 type Props = {
-  letter: Saved | Generated; back: () => void; library: () => void;
-  next?: { generate: (options: Options, current: Generated) => void;
-    swap?: (current: Generated) => void; busy: boolean; ai: AiProvider | null; error: string };
+  letter: Saved | LetterVariant; back: () => void; library: () => void;
+  next?: {
+    previous?: LetterVariant;
+    generate: (options: Options, current: LetterVariant) => void;
+    swap: (current: LetterVariant) => void;
+    busy: boolean; ai: AiProvider | null; error: string;
+  };
 };
 
-export function Editor({ letter, back, library, next }: Props) {
-  const [saved, setSaved] = useState<Saved | undefined>("id" in letter ? letter : undefined);
-  const [text, setText] = useState(letter.text);
+export function Editor({ letter: initial, back, library, next }: Props) {
+  const letter = "generated" in initial ? initial.generated : initial;
+  const [saved, setSaved] = useState("generated" in initial ? initial.saved : initial);
+  const [text, setText] = useState(initial.text);
   const [copied, setCopied] = useState("");
   const [prompt, setPrompt] = useState<Confirmation>();
   const [options, setOptions] = useState<Options>({ style: letter.style });
@@ -25,10 +33,15 @@ export function Editor({ letter, back, library, next }: Props) {
     Array.from(text.trim()).length < 10 ? "Введи не меньше 10 символов." : "";
   const edited = text !== (saved ?? letter).text;
   const unchanged = !!saved && !edited;
+  const previous = next?.previous;
+  const previousEdited = previous && previous.text !== (previous.saved ?? previous.generated).text;
 
   function leave(action: () => void) {
-    if (!edited) { action(); return; }
-    setPrompt({ title: "Выйти без сохранения?", detail: "Правки в тексте письма не сохранятся.", label: "Выйти", confirm: action });
+    if (!edited && !previousEdited) { action(); return; }
+    const detail = previousEdited
+      ? edited ? "Правки в обоих вариантах письма не сохранятся." : "Правки в предыдущем варианте письма не сохранятся."
+      : "Правки в тексте письма не сохранятся.";
+    setPrompt({ title: "Выйти без сохранения?", detail, label: "Выйти", confirm: action });
   }
 
   async function copy() {
@@ -58,7 +71,7 @@ export function Editor({ letter, back, library, next }: Props) {
     }, value => { setSaved(value); setText(value.text); setCopied(""); });
   }
 
-  const current = "source" in letter ? { ...letter, text } : undefined;
+  const current = "generated" in initial ? { ...initial, text, saved } : undefined;
 
   function another(ai?: AiProvider) {
     if (!next || !current || busy) return;
@@ -66,10 +79,15 @@ export function Editor({ letter, back, library, next }: Props) {
       request.clear();
       next.generate({ style: options.style, aiId: ai?.id }, current);
     };
+    const warning = "После генерации правки в предыдущем варианте будут потеряны. Текущий текст можно вернуть.";
     if (ai) setPrompt({
       title: "Другой вариант с ИИ?",
-      detail: ai.name + " (" + ai.host + ") получит только категории задач и навыков из вакансии, стиль и акцент. Текущий текст можно вернуть.",
+      detail: ai.name + " (" + ai.host + ") получит только категории задач и навыков из вакансии, стиль и акцент. "
+        + (previousEdited ? warning : "Текущий текст можно вернуть."),
       label: "Разрешить один запрос", confirm: run, positive: true,
+    });
+    else if (previousEdited) setPrompt({
+      title: "Заменить предыдущий вариант?", detail: warning, label: "Составить заново", confirm: run,
     });
     else run();
   }
@@ -86,7 +104,7 @@ export function Editor({ letter, back, library, next }: Props) {
       {"source" in letter && letter.source === "cloud" && letter.ai &&
         <p className="text-sm text-muted wrap-anywhere">{letter.ai.name} ({letter.ai.host})</p>}
     </div>
-    {next?.swap && current && <button className={link} disabled={busy} onClick={() => next.swap?.(current)}>
+    {next?.previous && current && <button className={link} disabled={busy} onClick={() => next.swap(current)}>
       <RefreshCw size={16}/>Вернуть предыдущий вариант
     </button>}
     <Form submit={save}>{() => <fieldset disabled={busy} className="min-w-0 space-y-3">
