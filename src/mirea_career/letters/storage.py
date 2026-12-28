@@ -229,6 +229,6 @@ class Library:
             self.reserve(db, "generate", "minute", 8)
             self.reserve(db, "generate", "day", 60)
             if action.cloud:
-                self.reserve(db, "cloud", "day", 10)
-                self.reserve(db, "cloud", "day", 200, shared=True)
+                self.reserve(db, "cloud", "day", 30)
+                self.reserve(db, "cloud", "day", 500, shared=True)
         return facts
