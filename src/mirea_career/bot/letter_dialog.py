@@ -114,8 +114,7 @@ class LetterDialog:
     async def call(self, action, **values):
         return await self.letters.handle(self.user, {"action": action, **values})
 
-    async def home(self):
-        count = await self.letters.section(self.user, "count")
+    def home(self):
         self.state.pop("allowed_ai", None)
         card = Card(
             "✉️ Сопроводительное письмо\n\n"
@@ -134,8 +133,7 @@ class LetterDialog:
                 card.text += "\n\nНе удалось создать новый вариант. Открой черновик, чтобы попробовать ещё раз."
             card.row(("▶️ Открыть черновик" if self.state.get("changed") else "▶️ Продолжить заполнение", "continue"))
         card.row(("✍️ Новое письмо", "new"))
-        if count:
-            card.row((f"📂 Мои письма · {count}", "library"))
+        card.row(("📂 Мои письма", "library"))
         card.row(("⬅️ В главное меню", "exit"))
         return card
 
@@ -377,7 +375,7 @@ class LetterDialog:
             self.state["allowed_ai"] = ai["id"]
             card.text += (
                 f"\n\n{ai['name']} · {ai['host']}\n"
-                "Отправим только категории задач и навыков из вакансии, стиль и акцент. Анкета и текст вакансии останутся в сервисе.\n\n"
+                "Отправим только категорию задачи из вакансии, стиль и акцент. Анкета и текст вакансии останутся в сервисе.\n\n"
                 "Разрешаешь передать эти данные для одного запроса?"
             )
             label = "✨ Да, повторить с ИИ" if error else "✨ Да, составить с ИИ"
@@ -487,7 +485,7 @@ class LetterDialog:
         if action in ("home", "sources", "continue", "begin", "job"):
             state.pop("pending_vacancy", None)
         if action == "home":
-            return await self.home()
+            return self.home()
         if action == "continue":
             if state.get("changed"):
                 return self.preview()

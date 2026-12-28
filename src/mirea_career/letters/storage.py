@@ -94,10 +94,6 @@ class Library:
                    (self.owner, version, payload))
         return {**values, "version": version}
 
-    def count(self):
-        with self.database.snapshot() as db:
-            return db.execute("SELECT count(*) FROM letter_documents WHERE owner=%s", (self.owner,)).fetchone()[0]
-
     def index(self, section="all"):
         with self.database.snapshot() as db:
             result = {}

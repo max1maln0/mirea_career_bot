@@ -16,7 +16,7 @@ from ..consultations.errors import Problem
 from ..runtime_logs import elapsed, emit
 from ..urls import checked_https
 from .composer import compose
-from .tasks import vacancy_topics
+from .tasks import task_for
 
 _ENDPOINT = "https://foundation-models.api.cloud.ru/v1/chat/completions"
 _DEFAULT_MODEL = "GigaChat/GigaChat-4-708B-A41"
@@ -72,31 +72,19 @@ def provider() -> Provider | None:
     return Provider(endpoint, key, model, model.rsplit("/", 1)[-1], url.netloc)
 
 
-_STYLES = {"business": "деловой", "short": "максимально краткий", "natural": "естественный"}
-_FOCUS = ("что мне интересно в самой работе", "как проверить результат", "польза для людей", "чему хочу научиться")
-_PROMPT = """Напиши одно короткое предложение от лица студента для середины отклика.
-Начни с «Мне интересно», «Хочу» или «Меня привлекает возможность». До 150 знаков.
-Свяжи первую задачу с другой задачей из списка или объясни, что в ней хочется понять.
-Используй только указанные задачи. Области навыков относятся к вакансии, о кандидате сведений нет.
-Не добавляй методы, инструменты, сроки, географию, детали компании или гарантии результата.
-Без опыта от первого лица, обещаний, цифр, названий, приветствия, благодарности, подписи и разметки.
-Пиши по-русски простыми словами. Если задач нет, задай только вопрос о первой задаче на этой позиции."""
+_STYLES = {"business": "деловой, прямо и конкретно", "short": "кратко, до 12 слов", "natural": "как в живом разговоре"}
+_FOCUS = ("что хочется сделать", "какой результат хочется увидеть", "польза для людей", "чему хочу научиться")
+_PROMPT = """Напиши одну фразу студента для отклика. Начни с «Хочу» или «Мне интересно».
+Передай цель задачи простыми словами, без канцелярита. До 18 слов.
+Не добавляй других задач, фактов о себе, инструментов, обещаний или пояснений."""
+_QUESTION = "Напиши один короткий вопрос работодателю о первой задаче. Начни с «С чего» или «Какая»."
 
 
 def payload(facts, style, variant, backend: Provider):
-    tasks, areas = vacancy_topics(facts["title"], facts["description"], variant)
-    context = {
-        "стиль": _STYLES[style], "акцент": _FOCUS[variant],
-        "задачи": tasks, "области навыков вакансии": areas,
-    }
-    prompt = _PROMPT
-    if "визуализация данных" in areas:
-        prompt += ("\nОпиши, что хочется сравнивать или отслеживать на основе данных из задачи. "
-                   "Без метафор и клише. Не перечисляй инструменты, важнее цель анализа.")
-    if "проводить собеседования с кандидатами" in tasks:
-        prompt += ("\nАвтор отклика хочет заниматься подбором персонала. "
-                   "Покажи интерес к общению с кандидатами и тому, что они ищут в работе. "
-                   "Не приписывай им навыки рекрутера и не пересказывай список обязанностей.")
+    # Only a single public category and fixed labels leave the application.
+    task = task_for(facts, variant)
+    context = {"стиль": _STYLES[style], "акцент": _FOCUS[variant], "задачи": [task] if task else []}
+    prompt = _PROMPT if task else _QUESTION
     return {"model": backend.model, "messages": [
         {"role": "system", "content": prompt},
         {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
@@ -138,23 +126,26 @@ def personalize(template, facts, style, variant):
     if not line.endswith(("?", "!", "…")):
         question = re.match(r"^(как|како\w*|каки\w*|когда|можно ли|с чего|что|чем|есть ли|подскажите)\b", line, re.I)
         line += "?" if question else "."
-    tasks, _ = vacancy_topics(facts["title"], facts["description"], variant)
-    if not tasks:
-        if not line.endswith("?") or not re.match(r"^(?:как|с чего|что|каки|чем|подскажите)", line, re.I):
+    task = task_for(facts, variant)
+    if re.search(r"[.!?]\s|как это связан|как это соотносится|синерги|динамично развива", line, re.I):
+        raise ValueError
+    if not task:
+        if (len(line) > 160 or not line.endswith("?")
+                or not re.match(r"^(?:как\w*|с чего|что|чем|подскажите)\b", line, re.I)):
             raise ValueError
     elif (len(line) > (190 if style == "short" else 260)
           or not re.match(r"^(?:Мне интересно|Хочу|Меня привлекает возможность)\b", line, re.I)
-          or re.search(r"[.!?]\s|\b(?:гарантирую|обещаю|соберу|создам|сделаю|увеличу|улучшу|настрою|"
+          or re.search(r"\b(?:гарантирую|обещаю|соберу|создам|сделаю|увеличу|улучшу|настрою|"
                        r"разработаю|сокращу|смогу|ваш\w* офис|регион\w*|дедлайн\w*|недел\w*|месяц\w*|"
                        r"пересобрать|выручк\w*|конверси\w*|протокол\w*|KPI)\b", line, re.I)):
         raise ValueError
-    if tasks:
+    if task:
         # Keep a concrete link to the vacancy; reject unrelated fluent completions.
-        stems = {word[:5] for task in tasks for word in re.findall(r"[а-яёa-z]{5,}", task.casefold())
+        stems = {word[:5] for word in re.findall(r"[а-яёa-z]{5,}", task.casefold())
                  if word not in {"чтобы", "работать", "проводить", "готовить", "писать", "собирать"}}
         if stems and not any(stem in line.casefold() for stem in stems):
             raise ValueError
-        if any("автотест" in task for task in tasks) and not re.search(r"тест|проверк|проверя|проверить", line, re.I):
+        if "автотест" in task and not re.search(r"тест|проверк|проверя|проверить", line, re.I):
             raise ValueError
     return compose(facts, style, variant, paragraph=line)
 

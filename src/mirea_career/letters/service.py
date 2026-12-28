@@ -35,8 +35,6 @@ class Letters:
         """Only load data used on the current bot screen."""
         self.reads.check(user)
         library = Library(self.database, user)
-        if section == "count":
-            return await asyncio.to_thread(library.count)
         return await asyncio.to_thread(library.index, section)
 
     async def session(self, user):

@@ -5,6 +5,7 @@ import re
 # Prefer concrete work in the description to the broader job title. The phrases
 # are also safe to use as infinitives in a local sentence if the model rambles.
 _TASKS = (
+    ("разрабатывать поиск и фильтры в каталоге", r"каталог\w*(?: \w+){0,3} с поиск\w* и фильтр"),
     ("собирать дашборды", r"дашборд|dashboard"),
     ("анализировать поведение пользователей", r"поведени\w* пользовател|пользовательск\w* поведени"),
     ("строить сводные таблицы", r"сводн\w* таблиц"),
@@ -57,7 +58,9 @@ _TASKS = (
     ("писать код", r"python\b|java\b|golang|программир|javascript|typescript|c\+\+"),
 )
 _METRICS = (
-    ("отслеживать прохождение курсов", r"прохождени\w* курс|интерес к курсу|заверша\w* курс"),
+    ("выяснять, на каком этапе студенты теряют интерес к курсу", r"теря\w* интерес к курсу"),
+    ("выяснять, на каком этапе студенты бросают курс", r"броса\w* курс"),
+    ("отслеживать прохождение курсов", r"прохождени\w* курс|заверша\w* курс"),
     ("следить за динамикой продаж", r"динамик\w* продаж|данны\w* о продажах|по продажам"),
     ("оценивать эффективность рекламы", r"эффективност\w* реклам|конверси\w* реклам"),
     ("понимать поведение пользователей", r"поведени\w* пользовател|активност\w* пользовател"),
@@ -73,21 +76,6 @@ def _matches(text: str):
 def activities(text: str) -> set[str]:
     """Compare equivalent task descriptions without quoting pasted vacancy text."""
     return set(_matches(text))
-
-
-# Only constants from these tables can enter the external request. In particular,
-# matching a requirement never implies that the student possesses that skill.
-_SKILL_AREAS = (
-    ("работа с базами данных", r"sql\b|баз\w* данных"),
-    ("визуализация данных", r"power bi|datalens|дашборд"),
-    ("автоматизация тестирования", r"pytest|автотест|автоматиз\w* тестирован"),
-    ("программирование", r"python|java\b|golang|c\+\+"),
-    ("лабораторный анализ", r"хроматограф|лабораторн\w* исследован|пробоподготов"),
-    ("подбор персонала", r"интервью|собеседован|кандидат|рекрут"),
-    ("техническое проектирование", r"черт[её]ж|сапр|autocad"),
-    ("проектирование интерфейсов", r"figma|прототип"),
-    ("работа с таблицами", r"excel|сводн\w* таблиц"),
-)
 
 
 def _duties(description):
@@ -130,6 +118,13 @@ def _tasks(title, positive):
         tasks[tasks.index("искать кандидатов")] = "искать кандидатов на стажировки"
     if "проводить интервью" in tasks and re.search(r"кандидат|подбор персонала|рекрут", positive + " " + title, re.I):
         tasks[tasks.index("проводить интервью")] = "проводить собеседования с кандидатами"
+    catalog = "разрабатывать поиск и фильтры в каталоге"
+    if catalog in tasks:
+        index = tasks.index(catalog)
+        if re.search(r"\bкаталог\w* курс", positive, re.I):
+            tasks[index] += " курсов"
+        if re.search(r"\b(?:на телефон\w*|мобильн\w* верси)", positive, re.I):
+            tasks[index] += " для мобильных устройств"
     for goal, pattern in _METRICS:
         if re.search(pattern, positive, re.I):
             for i, task in enumerate(tasks):
@@ -142,17 +137,7 @@ def _tasks(title, positive):
     return tasks
 
 
-def vacancy_topics(title: str, description: str, variant: int) -> tuple[list[str], list[str]]:
-    """Only the vacancy, never the candidate, determines the public categories."""
-    positive = _duties(description)
-    tasks = _tasks(title, positive)
-    if tasks:
-        start = variant % len(tasks)
-        tasks = (tasks[start:] + tasks[:start])[:3]
-    areas = [name for name, pattern in _SKILL_AREAS if re.search(r"\b(?:" + pattern + ")", description, re.I)]
-    return tasks, areas[:2]
-
-
 def task_for(facts, variant):
-    tasks, _ = vacancy_topics(facts["title"], facts["description"], variant)
-    return tasks[0] if tasks else ""
+    """Return one fixed phrase from the vacancy only. Never include a matched substring."""
+    tasks = _tasks(facts["title"], _duties(facts["description"]))
+    return tasks[variant % len(tasks)] if tasks else ""

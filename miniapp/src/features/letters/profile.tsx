@@ -31,7 +31,7 @@ export function StylePicker({ ai, options, change }: Settings) {
         onChange={event => change({ ...options, aiId: event.target.checked ? ai.id : undefined })}/>
       <span className="min-w-0 wrap-anywhere"><strong className="font-medium">Использовать {ai.name} один раз</strong>
         <span className="block text-muted">{ai.host} · Без личных данных</span>
-        {options.aiId === ai.id && <span className="mt-1 block text-muted">Передадим только категории задач и навыков, стиль и акцент письма.</span>}
+        {options.aiId === ai.id && <span className="mt-1 block text-muted">Передадим только категорию задачи, стиль и акцент письма.</span>}
       </span>
     </label>}
   </>;
