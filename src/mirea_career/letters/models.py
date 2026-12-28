@@ -59,7 +59,8 @@ class Generate(Background):
     title: str = Field(default="", max_length=140)
     company: str = Field(default="", max_length=140)
     description: str = Field(default="", max_length=6000)
-    motivation: str = Field(default="", max_length=400)
+    # Older Mini App clients may still submit this field. Never use it in a new draft.
+    motivation: str = Field(default="", max_length=400, exclude=True)
     style: Style = "natural"
     variant: int = Field(default=0, ge=0, le=3, strict=True)
     cloud: StrictBool = False

@@ -6,7 +6,6 @@ import { availableAi, hasBackground, styles, useAction, type AiProvider, type Ba
 import type { Job } from "./vacancy";
 
 export type Options = { style: Style; aiId?: string };
-export type Candidate = Background & { motivation: string };
 
 type Settings = {
   ai: AiProvider | null; options: Options; change: (options: Options) => void;
@@ -47,7 +46,7 @@ export function BackgroundFields({ data, attempted, patch, optional }: Backgroun
     <Field label="Навыки" hint="SQL, Excel, анализ данных" max={500} rows={2}
       optional={optional} attempted={attempted} value={data.skills} change={skills => patch({ skills })}/>
     <div>
-      {!data.noExperience && <Field label="Опыт, практика или учебные проекты" hint="На практике подготовил отчёт в Excel и автоматизировал сверку данных."
+      {!data.noExperience && <Field label="Опыт, практика или учебные проекты" hint="В учебном проекте автоматизировал сверку в Excel. Проверка заняла 10 минут вместо часа."
         max={1200} rows={4} optional={optional} attempted={attempted} value={data.experience} change={experience => patch({ experience })}/>}
       <label className="flex min-h-11 items-center gap-2.5 text-[15px]">
         <input className="size-5 shrink-0 accent-brand" type="checkbox" checked={data.noExperience}
@@ -59,7 +58,7 @@ export function BackgroundFields({ data, attempted, patch, optional }: Backgroun
 }
 
 type Props = {
-  job?: Job; catalog: Catalog; generate: (data: Candidate, options: Options) => void; busy: boolean;
+  job?: Job; catalog: Catalog; generate: (data: Background, options: Options) => void; busy: boolean;
   error: string; edit: () => void; back: () => void; loading: (busy: boolean) => void;
 };
 
@@ -70,9 +69,6 @@ export function Profile({ job, catalog, generate, busy, error, edit, back, loadi
   const filled = hasBackground(profile);
   const fallback = { ...profile, education: profile.education || catalog.education };
   const [records, setRecords] = useState<Record<string, Background>>({ "": fallback });
-  // Keep the student's background across vacancies, but never reuse a reason for a different opening.
-  const [reason, setReason] = useState<{ job: Job; text: string }>();
-  const motivation = job && reason?.job === job ? reason.text : "";
   const [options, setOptions] = useState<Options>({ style: "business" });
   const [consent, setConsent] = useState(false);
   const resume = useAction();
@@ -107,7 +103,7 @@ export function Profile({ job, catalog, generate, busy, error, edit, back, loadi
 
   return <Form submit={() => {
     if (!consent) return;
-    generate({ ...data, experience: data.noExperience ? "" : data.experience, noExperience: !!data.noExperience, motivation }, options);
+    generate({ ...data, experience: data.noExperience ? "" : data.experience, noExperience: !!data.noExperience }, options);
     setOptions({ style: options.style });
   }}>{attempted =>
     <fieldset className="min-w-0 space-y-4" disabled={busy || resume.busy}>
@@ -131,8 +127,6 @@ export function Profile({ job, catalog, generate, busy, error, edit, back, loadi
         <Notice error={resume.error}/>
       </div>}
       <BackgroundFields data={data} patch={patch} attempted={attempted}/>
-      <Field label="Почему эта вакансия?" hint="Хочу поработать с данными о поведении пользователей." optional showOptional min={1} max={400}
-        rows={2} value={motivation} change={text => { if (job) { edit(); setReason({ job, text }); } }}/>
       <StylePicker ai={ai} options={options} change={setOptions}/>
       <div>
         <div className="flex items-start gap-2.5 text-sm">

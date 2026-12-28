@@ -7,12 +7,12 @@ import type { PublishedVacancy } from "../vacancies/model";
 import { Back, Confirm, link, Notice, Status, type Confirmation } from "./controls";
 import { Editor } from "./editor";
 import { Library } from "./library";
-import { availableAi, useAction, useRead, type Catalog, type Generated } from "./model";
-import { Profile, type Candidate, type Options } from "./profile";
+import { availableAi, useAction, useRead, type Background, type Catalog, type Generated } from "./model";
+import { Profile, type Options } from "./profile";
 import { Settings } from "./settings";
 import { Vacancy, type Job } from "./vacancy";
 
-type Draft = { candidate: Candidate; variant: number; letter: Generated; previous?: Generated; revision: number };
+type Draft = { candidate: Background; variant: number; letter: Generated; previous?: Generated; revision: number };
 
 function Composer({ vacancy, library }: { vacancy: string; library: () => void }) {
   const openings = useRead<PublishedVacancy[]>("/api/vacancies?staff=0");
@@ -47,7 +47,7 @@ function Composer({ vacancy, library }: { vacancy: string; library: () => void }
     else setPrompt({ title: "Выйти из анкеты?", detail: "Введённые данные не сохранятся.", label: "Выйти", confirm: exit });
   }
 
-  function generate(candidate: Candidate, { style, aiId }: Options, previous?: Generated) {
+  function generate(candidate: Background, { style, aiId }: Options, previous?: Generated) {
     if (!job || busy) return;
     const variant = draft ? (draft.variant + 1) % 4 : 0;
     const opening = job.id ? { vacancyId: job.id, vacancyVersion: job.version } : {
@@ -57,7 +57,7 @@ function Composer({ vacancy, library }: { vacancy: string; library: () => void }
       action: "generate", ...opening, style, variant, consent: true,
       ...(aiId ? { cloud: true, aiId } : { cloud: false }),
       education: candidate.education.trim(), skills: candidate.skills.trim(), experience: candidate.experience.trim(),
-      noExperience: candidate.noExperience, motivation: candidate.motivation.trim(),
+      noExperience: candidate.noExperience,
     }, letter => {
       setDraft({ candidate, variant, letter, previous, revision: (draft?.revision ?? 0) + 1 });
       window.scrollTo(0, 0);

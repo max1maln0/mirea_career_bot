@@ -100,6 +100,7 @@ export function Editor({ letter, back, library, next }: Props) {
           <span className="shrink-0 tabular-nums">{length} / 1800</span>
         </div>
       </div>
+      {!saved && <p className="text-sm leading-snug text-muted">Перед отправкой проверь факты и добавь подпись. Если в вакансии просят портфолио, приложи ссылку.</p>}
       <button type="button" className={primary} onClick={copy} disabled={!text.trim()}><Copy size={18}/>Скопировать</button>
       {copied && <p role="status" className="text-center text-sm text-success">{copied}</p>}
       <button className={secondary} disabled={unchanged || !!issue}>

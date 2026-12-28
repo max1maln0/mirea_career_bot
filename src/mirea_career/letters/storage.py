@@ -215,7 +215,7 @@ class Library:
 
     def prepare(self, action: Generate):
         facts = action.model_dump(include={"title", "company", "description", "education",
-                                           "skills", "experience", "motivation"})
+                                           "skills", "experience"})
         with self.database.pool.connection() as db:
             if action.vacancyId:
                 row = db.execute("SELECT payload FROM vacancies WHERE id=%s AND published_at IS NOT NULL",

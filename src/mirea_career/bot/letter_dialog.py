@@ -11,11 +11,10 @@ QUESTIONS = {
     "description": ("Описание вакансии", "Пришли задачи и требования из вакансии. Достаточно ключевых пунктов.", 3, 6000),
     "education": ("Образование", "Где и на кого ты учишься или учился? Укажи направление и курс или год выпуска.", 2, 300),
     "skills": ("Навыки", "Что ты умеешь? Перечисли несколько навыков, например SQL, анализ данных, Excel.", 2, 500),
-    "experience": ("Опыт", "Расскажи о работе, стажировке или учебном проекте. Что ты сделал и что получилось?", 2, 1200),
-    "motivation": ("Мотивация", "Что тебя заинтересовало в этой вакансии? Одного предложения достаточно.", 0, 400),
+    "experience": ("Опыт", "Приведи пример по этой вакансии. Что ты сделал на работе, практике или в учебном проекте? Какой был результат?", 2, 1200),
     "text": ("Правка письма", "Скопируй письмо из предыдущего сообщения и пришли исправленный текст целиком.", 10, 1800),
 }
-FACTS = ("education", "skills", "experience", "motivation")
+FACTS = ("education", "skills", "experience")
 VACANCY_FIELDS = ("title", "company", "description")
 REVERT = ("↩️ Отменить замену", "continue")
 PAGE = 5
@@ -101,6 +100,10 @@ class LetterDialog:
         self.user = user
         self.state = state
         self.draft = state.setdefault("draft", {})
+        # Drop obsolete form fields without rewriting any existing letter text.
+        for revision in ("output", "previous"):
+            (state.get(revision) or {}).get("inputs", {}).pop("motivation", None)
+        self.draft.pop("motivation", None)
         # A session started before form snapshots may still be open for an hour.
         output = state.get("output")
         if (output and not output.get("id") and "inputs" not in output and state.get("reviewed")
@@ -155,7 +158,7 @@ class LetterDialog:
         data = await self.letters.section(self.user, "resumes")
         items = data["resumes"]
         details = data.get("profile", {})
-        profile = details.get("noExperience") or any(details.get(key, "").strip() for key in FACTS[:3])
+        profile = details.get("noExperience") or any(details.get(key, "").strip() for key in FACTS)
         if profile:
             hint = ("Выбери резюме или возьми данные из профиля. " if items else "Возьми данные из профиля. ")
             hint += "Если в резюме чего-то нет, дополню из профиля." if items else "Останется заполнить только пустые поля."
@@ -177,12 +180,8 @@ class LetterDialog:
         return self.state.get("pending_vacancy", self.draft)
 
     def select_vacancy(self, vacancy):
-        """Only commit complete replacements. A motivation belongs to one opening."""
+        """Only commit complete replacements."""
         keys = (*VACANCY_FIELDS, "vacancyId", "vacancyVersion")
-        changed = any(self.draft.get(key) != vacancy.get(key) for key in keys)
-        if changed and self.draft.get("motivation"):
-            self.draft.pop("motivation")
-            self.state.pop("reviewed", None)
         for key in keys:
             if key in vacancy:
                 self.draft[key] = vacancy[key]
@@ -195,8 +194,6 @@ class LetterDialog:
         text = f"✍️ {label}\n\n{prompt}\nДо {limit} знаков."
         if field_name == "title" and target == "fill":
             text = VACANCY_HINT
-        if field_name == "motivation":
-            text = f"✍️ {label}\n\n{position(self.draft)}\n\n{prompt}\nДо {limit} знаков."
         current = self.vacancy if field_name in VACANCY_FIELDS else self.draft
         if field_name != "text" and current.get(field_name):
             text += "\n\nСейчас\n" + short(current[field_name], 1200)
@@ -224,6 +221,8 @@ class LetterDialog:
 
     async def answer(self, text):
         name, target = self.state["question"]
+        if name == "motivation":  # An old prompt can still be open during deployment.
+            return await self.act("fill")
         text = (text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
         if name == "title" and target == "fill" and "\n" in text:
             title, company, text = parse_vacancy(text)
@@ -259,7 +258,7 @@ class LetterDialog:
         elif name in VACANCY_FIELDS:
             if target == "review":
                 self.select_vacancy({**self.draft, name: text})
-                return await self.fill()
+                return await self.act("fill")
             self.vacancy[name] = text
         else:
             self.draft[name] = text
@@ -290,10 +289,9 @@ class LetterDialog:
             f"📋 Проверь данные\n\n💼 {short(position(draft), 86)}\n"
             f"🎓 Учёба · {short(draft['education'], 52)}\n"
             f"🛠 Навыки · {short(draft['skills'], 56)}\n"
-            f"💬 Опыт · {short(draft['experience'], 64) or 'Пока нет'}\n"
-            f"💡 Мотивация · {short(draft['motivation'], 76) or 'Не указана'}\n\n"
+            f"💬 Опыт · {short(draft['experience'], 64) or 'Пока нет'}\n\n"
             f"Стиль письма · {STYLES[style]}\n"
-            "Без ИИ письмо собирается сразу из твоих ответов."
+            "Перед отправкой проверь факты и добавь подпись. Если просят портфолио, приложи ссылку."
         )
         card.row(*((("✓ " if style == key else "") + label, "style", key) for key, label in STYLES.items()))
         card.row(("💼 Вакансия", "sources"), ("👤 Обо мне", "facts"))
@@ -524,7 +522,7 @@ class LetterDialog:
             data = await self.letters.section(self.user, "profile")
             profile = data.get("profile", {})
             resume = await self.call("resume", id=arg) if action == "resume" else {}
-            for key in FACTS[:3]:
+            for key in FACTS:
                 value = resume.get(key, "")
                 draft[key] = value if len(value) >= 2 else profile.get(key, "")
             draft["education"] = draft["education"] or data["education"]
@@ -533,6 +531,8 @@ class LetterDialog:
             state.pop("reviewed", None)
             return await self.fill()
         if action == "fill":
+            return await self.fill()
+        if (action == "fact" and arg == "motivation") or (action == "skip" and arg[0] == "motivation"):
             return await self.fill()
         if action == "skip":
             return await self.accept(*arg, "")
