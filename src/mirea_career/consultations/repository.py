@@ -5,6 +5,7 @@ from collections import OrderedDict
 from threading import Lock
 
 from ..database import Database
+from .attachment_quota import AttachmentQuota
 from .errors import Problem
 from .models import Change, Request
 from .reminders import notify_change, preferences
@@ -19,6 +20,7 @@ class ConsultationRepository:
     def __init__(self, database: Database):
         self.database = database
         self.privacy = database.privacy
+        self.attachment_quota = AttachmentQuota.load()
         self.channels: tuple[str, ...] = ()
         self.consultant: int | None = None
         # Short-lived validation hints only. Never cache decrypted profiles or requests.
@@ -132,10 +134,15 @@ class ConsultationRepository:
             if count >= 10:
                 raise Problem(429, "Слишком много заявок. Попробуйте через 10 минут.")
             db.execute("INSERT INTO recent_requests VALUES (%s, %s)", (sender, now))
+            attachment = None
+            if resume is not None:
+                owner = self.privacy.owner(user)
+                attachment = self.privacy.attachment(item["id"], owner, resume)
+                self.attachment_quota.check(db, owner, len(attachment))
             self.privacy.insert(db, item)
             notify_change(db, self.privacy, {}, item, "create", False, self.channels, self.consultant)
-            if resume is not None:
-                self.privacy.insert_attachment(db, item["id"], self.privacy.owner(user), resume)
+            if attachment is not None:
+                db.execute("INSERT INTO resumes (request_id, content) VALUES (%s, %s)", (item["id"], attachment))
         return public(item)
 
     def change(self, user: int, staff: bool, key: str, change: Change):

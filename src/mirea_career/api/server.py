@@ -2,6 +2,8 @@ import asyncio
 import json
 import re
 from collections.abc import Set as AbstractSet
+from contextvars import copy_context
+from threading import Lock
 from time import monotonic
 from uuid import UUID
 
@@ -11,6 +13,7 @@ from pydantic import ValidationError
 
 from mirea_career.cabinet import Cabinet, ProfileEdit, Vacancy
 from mirea_career.consultations.archive import MIME, filename
+from mirea_career.consultations.attachment_quota import AttachmentLimit
 from mirea_career.consultations.errors import Problem
 from mirea_career.consultations.models import Change, Request
 from mirea_career.consultations.report_delivery import Reports, enqueue, status
@@ -28,6 +31,30 @@ from mirea_career.runtime_logs import elapsed, emit, operation, start_summaries
 from mirea_career.workers import DeliveryWorkers
 
 from .auth import authenticate
+
+
+_cover_slot = Lock()
+
+
+def _cover_finished(job):
+    _cover_slot.release()
+    if not job.cancelled():
+        job.exception()  # Observe failures even when the HTTP client has gone away.
+
+
+async def _save_event(events, body):
+    if not isinstance(body, dict) or not body.get("photo"):
+        return await asyncio.to_thread(events.save, body)
+    if not _cover_slot.acquire(blocking=False):
+        raise Problem(429, "Уже обрабатывается другая афиша. Повторите сохранение через несколько секунд.")
+    try:
+        job = asyncio.get_running_loop().run_in_executor(None, copy_context().run, events.save, body)
+    except BaseException:
+        _cover_slot.release()
+        raise
+    # Cancelling the HTTP handler cannot stop an already running image conversion.
+    job.add_done_callback(_cover_finished)
+    return await asyncio.shield(job)
 
 
 def unique_object(pairs):
@@ -265,7 +292,7 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
                     req = req.clone(client_max_size=1_450_000)
                 body = await read_json(req)
                 if req.path == "/events":
-                    result = await asyncio.to_thread(events.save, body)
+                    result = await _save_event(events, body)
                 elif key:
                     change = Change.model_validate(body)
                     original["change"] = change.action
@@ -280,6 +307,8 @@ def app_for(store: ConsultationRepository, token: str, staff_ids: AbstractSet[in
             return web.json_response({"error": "Слишком большой запрос."}, status=413)
         except TimeoutError:
             return web.json_response({"error": "Время ожидания истекло."}, status=408)
+        except AttachmentLimit as exc:
+            return web.json_response({"error": str(exc), "fields": {"resume": str(exc)}}, status=exc.status)
         except Problem as exc:
             return web.json_response({"error": str(exc)}, status=exc.status)
         except ValidationError as exc:

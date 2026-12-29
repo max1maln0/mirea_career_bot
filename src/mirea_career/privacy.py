@@ -64,12 +64,6 @@ class Privacy:
     def read_attachment(self, key, owner: bytes, payload: bytes) -> bytes:
         return self.read(f"attachment:{key}:{owner.hex()}", payload)
 
-    def insert_attachment(self, db, key, owner: bytes, pdf: bytes):
-        db.execute(
-            "INSERT INTO resumes (request_id, content) VALUES (%s, %s)",
-            (key, self.attachment(key, owner, pdf)),
-        )
-
     def item(self, key, owner: bytes, payload: bytes) -> dict:
         item = self.unpack(f"consultation:{key}:{owner.hex()}", payload)
         if item["id"] != str(key) or self.owner(item["_owner"]) != owner:

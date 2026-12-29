@@ -24,7 +24,7 @@ _EVENTS = {
         ai.throttled ai.cooldown ai.http ai.timeout ai.transport ai.invalid ai.rejected letter.limit
         letter.delivery resume.delivery resume.preview_state notice.update notice.retry notice.rejected
         digest.rejected digest.retry report.retry report.notice api.slow api.timeout api.denied api.limit
-        api.auth db.slow worker.slow
+        api.auth db.slow worker.slow attachment.low_space attachment.full
     """.split()),
     logging.ERROR: set("""
         service.failed db.connect db.migration db.failed data.decrypt api.failed api.unhealthy bot.failed
