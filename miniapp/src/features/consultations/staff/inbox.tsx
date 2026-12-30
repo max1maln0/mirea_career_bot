@@ -7,7 +7,7 @@ import { VacancyEditor } from "@/features/vacancies/editor";
 import { StaffCalendar } from "@/features/events/editor";
 import { Archive } from "./archive";
 import { useEffect, useRef, useState } from "react";
-import { availableParts, moscowNow, intervalLabel } from "../model/availability";
+import { reservations, staffWindows, moscowNow, intervalLabel } from "../model/availability";
 import { isPastMeeting, type Consultation, type StaffSummary } from "../model/consultation";
 import { useStaffConsultations } from "../model/provider";
 
@@ -125,6 +125,7 @@ function Inbox({ archive, id }: { archive: boolean; id?: string }) {
     </>
   );
   if (detail) return detail;
+  const taken = reservations(consultations, now);
   const counts = [0, 0, 0, 0, 0];
   const query = search.trim().toLowerCase();
   const items = consultations.filter(item => {
@@ -171,7 +172,7 @@ function Inbox({ archive, id }: { archive: boolean; id?: string }) {
             const choices = item.rescheduleOptions ?? item.intervals;
             const next = item.status === "cancelled" ? item.cancelledMeeting :
               item.proposal ?? (!item.rescheduleOptions && item.meeting ? item.meeting :
-                choices.flatMap(slot => availableParts(slot, closures)).find(slot => slot.date + slot.from > now.date + now.time));
+                choices.flatMap(slot => staffWindows(slot, closures, taken, item.id, now))[0]);
             return (
               <li key={item.id}>
                 <button disabled={!!opening} aria-busy={opening === item.id} onClick={() => void open(item.id)}

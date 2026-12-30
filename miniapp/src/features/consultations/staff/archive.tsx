@@ -24,8 +24,8 @@ const delivery = {
 type Job = { id: string; status: keyof typeof delivery };
 
 const statuses = {
-  waiting: "Ожидают решения", needs_dates: "Ждём новые даты", scheduled: "Назначено", pending: "Итог не указан",
-  conducted: "Проведено", no_show: "Неявки", cancelled: "Отменено",
+  waiting: "Ожидают решения", needs_dates: "Ожидаются новые даты", scheduled: "Назначено", pending: "Итог не указан",
+  conducted: "Проведено", no_show: "Неявки", declined: "Отказы", cancelled: "Отменено",
 };
 
 const plural = new Intl.PluralRules("ru");

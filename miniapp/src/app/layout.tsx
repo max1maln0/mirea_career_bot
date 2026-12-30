@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { UnsavedChangesProvider } from "@/components/unsaved-changes";
 import { BottomNav } from "@/components/bottom-nav";
 import { ConsultationProvider } from "@/features/consultations/model/provider";
 import "./globals.css";
@@ -60,12 +61,14 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: startTelegram }} />
       </head>
       <body className="font-sans antialiased">
-        <ConsultationProvider>
-          <div className="mx-auto min-h-dvh max-w-[30rem] px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-[calc(1rem+env(safe-area-inset-top))] sm:px-5">
-            {children}
-          </div>
-          <BottomNav />
-        </ConsultationProvider>
+        <UnsavedChangesProvider>
+          <ConsultationProvider>
+            <div className="mx-auto min-h-dvh max-w-[30rem] px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-[calc(1rem+env(safe-area-inset-top))] sm:px-5">
+              {children}
+            </div>
+            <BottomNav />
+          </ConsultationProvider>
+        </UnsavedChangesProvider>
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: showSplash }} />
       </body>
     </html>

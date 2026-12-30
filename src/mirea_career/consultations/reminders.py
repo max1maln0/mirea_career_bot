@@ -1,7 +1,9 @@
 """Schedule notices in the same transaction as the consultation change."""
 import time
+from datetime import datetime
 
-from .review import deadline, timestamp, watch_dates
+from .models import MOSCOW
+from .review import Calendar, choices, deadline, on_days, timestamp, watch_dates
 from .workflow import current_item, same_slot
 
 
@@ -25,7 +27,7 @@ def schedule_offer(db, item, profile):
     now = time.time()
     if expires > now:
         enqueue(db, item, "update:expired", expires)
-    if profile["reminders"] and expires - now >= 30 * 3600:
+    if profile["reminders"] and expires - now > 24 * 3600:
         enqueue(db, item, "update:respond", expires - 24 * 3600)
 
 
@@ -47,6 +49,82 @@ def clear_updates(db, key):
     db.execute("DELETE FROM link_outbox WHERE request_id=%s AND (channel='update' OR channel LIKE 'update:%%')", (key,))
 
 
+def pending_calendar(db, privacy, days, records, moment):
+    """Cover all dates of affected requests, not just the day being changed."""
+    now = moment.strftime("%Y-%m-%d%H:%M")
+    pending = []
+    expired = [r["id"] for r in records if r.get("proposal") and current_item(r, now) is not r]
+    releases = {row[0] for row in db.execute(
+        "SELECT request_id::text FROM link_outbox WHERE request_id = ANY(%s::uuid[]) AND channel='watch' AND due<=%s",
+        (expired, int(moment.timestamp())),
+    )} if expired else set()
+    for raw in records:
+        item = current_item(raw, now)
+        if item.get("proposal") or item.get("outcome") or item["status"] == "cancelled":
+            continue
+        if item.get("meeting") and not item.get("rescheduleOptions"):
+            continue
+        if any(s["date"] in days for s in choices(item)):
+            # A concurrent closure must not erase the old proposal until its
+            # watch has released the reservation on every other affected date.
+            pending.append(raw if item["id"] in releases else item)
+    slots = (s for item in pending for s in choices(item))
+    calendar = Calendar(db, privacy, slots, records=records, covered=days, moment=moment)
+    calendar.pending_releases = releases
+    return pending, calendar
+
+
+def mark_dates(db, privacy, item, needed, *, send=False, elapsed=False, consultant=None):
+    """Only notify on a transition. A recovered date invalidates queued requests for new dates."""
+    if bool(item.get("needsNewDates")) == needed:
+        return
+    key = item["id"]
+    if needed:
+        item["needsNewDates"] = True
+        clear_updates(db, key)
+        db.execute("DELETE FROM link_outbox WHERE request_id=%s AND starts_with(channel,'staff:')", (key,))
+        if send:
+            enqueue(db, item, "update:elapsed" if elapsed else "update:closed")
+        if elapsed and consultant:
+            enqueue(db, item, "staff:elapsed")
+    else:
+        item.pop("needsNewDates")
+        db.execute("UPDATE notice_cards SET due=0 WHERE request_id=%s AND kind='dates'", (key,))
+        db.execute("""DELETE FROM link_outbox WHERE request_id=%s
+                      AND channel IN ('update:closed','update:elapsed','staff:elapsed')""", (key,))
+    item["version"] += 1
+    privacy.update(db, item)
+
+
+def refresh_bookings(db, privacy, before, after, *, telegram, moment=None):
+    """An appointment or an unconfirmed proposal can take or release a student's last window."""
+    def reserved(item):
+        return {(s["date"], s["from"], s["to"]) for key in ("meeting", "proposal") if (s := item.get(key))}
+
+    moment = moment or datetime.now(MOSCOW)
+    now = moment.strftime("%Y-%m-%d%H:%M")
+    changed = {s for s in reserved(before) ^ reserved(after) if s[0] + s[2] > now}
+    if not changed:
+        return
+    days = {day for day, _, _ in changed}
+    records = list(on_days(db, privacy, days))
+    pending, calendar = pending_calendar(db, privacy, days, records, moment)
+    for item in pending:
+        if item["id"] == after["id"]:
+            continue
+        slots = choices(item)
+        if not any(s["date"] == day and s["from"] < end and start < s["to"]
+                   for s in slots for day, start, end in changed):
+            continue
+        db.execute("UPDATE notice_cards SET due=0 WHERE request_id=%s AND kind='options'", (item["id"],))
+        needed = not any(calendar.windows(item["id"], slots, future=True))
+        send = (needed and not item.get("needsNewDates") and telegram and item["_owner"] > 0
+                and preferences(db, privacy, item["_owner"])["updates"])
+        mark_dates(db, privacy, item, needed, send=send)
+        if telegram and item["_owner"] > 0:
+            watch_dates(db, item, calendar)
+
+
 def check_dates(database, job, *, consultant):
     """Recheck under the same lock as bookings and schedule edits before expiring any options."""
     with database.calendar_write() as db:
@@ -58,34 +136,31 @@ def check_dates(database, job, *, consultant):
         """, (job.id, job.lease, int(time.time()))).fetchone()
         if not row:
             return
-        item = database.privacy.item(*row)
-        key = job.request_id
+        raw = database.privacy.item(*row)
         initialise = job.channel == "watch:init"
         db.execute("DELETE FROM link_outbox WHERE id=%s", (job.id,))
-        due = deadline(db, item)
+        moment = datetime.now(MOSCOW)
+        item = current_item(raw, moment.strftime("%Y-%m-%d%H:%M"))
+        if raw.get("proposal") and not item.get("proposal"):
+            refresh_bookings(db, database.privacy, raw, item, telegram=True, moment=moment)
+        slots = choices(item) if not item.get("proposal") else []
+        calendar = Calendar(db, database.privacy, slots, moment=moment)
+        due = deadline(item, calendar)
         if due is None:
             return
-        if due > time.time():
+        if due > moment.timestamp():
             enqueue(db, item, "watch", due)
             if initialise:
                 schedule_offer(db, item, preferences(db, database.privacy, item["_owner"]))
             return
         if initialise:
             return
-        item = current_item(item)
-        item["version"] += 1
-        item["needsNewDates"] = True
-        database.privacy.update(db, item)
-        db.execute("UPDATE notice_cards SET due=0 WHERE request_id=%s AND kind='options'", (key,))
-        clear_updates(db, key)
-        db.execute("DELETE FROM link_outbox WHERE request_id=%s AND starts_with(channel,'staff:')", (key,))
-        if preferences(db, database.privacy, item["_owner"])["updates"]:
-            enqueue(db, item, "update:elapsed")
-        if consultant:
-            enqueue(db, item, "staff:elapsed")
+        db.execute("UPDATE notice_cards SET due=0 WHERE request_id=%s AND kind='options'", (item["id"],))
+        send = preferences(db, database.privacy, item["_owner"])["updates"]
+        mark_dates(db, database.privacy, item, True, send=send, elapsed=True, consultant=consultant)
 
 
-def notify_change(db, privacy, before, item, action, by_staff, channels, consultant):
+def notify_change(db, privacy, before, item, action, by_staff, channels, consultant, *, calendar=None):
     if item["_owner"] <= 0 or "telegram" not in channels:
         return
     if action == "result" and before.get("outcome"):
@@ -103,7 +178,9 @@ def notify_change(db, privacy, before, item, action, by_staff, channels, consult
         elif action == "offer":
             item["_waitingSince"] = timestamp(item["proposal"], "from")
         if action not in ("cancel", "result"):
-            watch_dates(db, item)
+            if calendar is None and action in ("create", "times"):
+                calendar = Calendar(db, privacy, choices(item))
+            watch_dates(db, item, calendar)
         db.execute("UPDATE notice_cards SET due=0 WHERE request_id=%s AND kind IN ('proposal','dates','options')", (key,))
     if before.get("meeting") != item.get("meeting") or action == "result":
         db.execute("UPDATE notice_cards SET due=0 WHERE request_id=%s AND kind='meeting'", (key,))

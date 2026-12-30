@@ -8,12 +8,21 @@ from ..database import Database
 from .attachment_quota import AttachmentQuota
 from .errors import Problem
 from .models import Change, Request
-from .reminders import notify_change, preferences
-from .review import timestamp
+from .reminders import notify_change, preferences, refresh_bookings
+from .review import Calendar, choices, timestamp
 from .schedule import check_open, upcoming
 from .validation import OPTIONS
 from .views import cancelled_slot, public, summary
 from .workflow import transition
+
+
+def check_choices(db, privacy, item):
+    slots = choices(item)
+    check_open(db, slots)
+    calendar = Calendar(db, privacy, slots)
+    if not any(calendar.windows(item["id"], slots, future=True)):
+        raise Problem(409, "В выбранное время уже нет свободных интервалов. Предложите другие даты.")
+    return calendar
 
 
 class ConsultationRepository:
@@ -99,7 +108,8 @@ class ConsultationRepository:
             if not row:
                 raise Problem(404, "Заявка не найдена.")
             item = self.privacy.item(*row)
-            return {**public(item), **cancelled_slot(item), "staffNote": item.get("_note", "")}
+            return {**public(item), **cancelled_slot(item), "staffNote": item.get("_note", ""),
+                    "intervals": item.get("_lastRequestedIntervals", item["intervals"])}
 
     def resume(self, user: int, staff: bool, key: str):
         with self.database.pool.connection() as db:
@@ -124,7 +134,7 @@ class ConsultationRepository:
                 if {k: v for k, v in previous.items() if k not in ("_consent", "_submittedAt")} == item:
                     return public(previous)
                 raise Problem(409, "Заявка уже существует. Проверьте список консультаций.")
-            check_open(db, item["intervals"])
+            calendar = check_choices(db, self.privacy, item)
             now = int(time.time())
             item["_submittedAt"] = now
             item["_consent"] = {"version": OPTIONS["consent"]["version"], "acceptedAt": now}
@@ -140,7 +150,8 @@ class ConsultationRepository:
                 attachment = self.privacy.attachment(item["id"], owner, resume)
                 self.attachment_quota.check(db, owner, len(attachment))
             self.privacy.insert(db, item)
-            notify_change(db, self.privacy, {}, item, "create", False, self.channels, self.consultant)
+            notify_change(db, self.privacy, {}, item, "create", False, self.channels, self.consultant,
+                          calendar=calendar)
             if attachment is not None:
                 db.execute("INSERT INTO resumes (request_id, content) VALUES (%s, %s)", (item["id"], attachment))
         return public(item)
@@ -155,11 +166,14 @@ class ConsultationRepository:
             previous = item
             day = change.appointment.date if change.appointment else item.get("proposal", {}).get("date")
             item = transition(item, change, user, staff, self.privacy.on_day(db, day, exclude=key))
+            calendar = None
             if change.action == "times":
-                check_open(db, item.get("rescheduleOptions", item["intervals"]))
+                calendar = check_choices(db, self.privacy, item)
             elif change.action in ("confirm", "offer", "accept"):
                 check_open(db, [item["proposal" if change.action == "offer" else "meeting"]])
             if item["version"] != previous["version"]:
-                notify_change(db, self.privacy, previous, item, change.action, staff, self.channels, self.consultant)
+                notify_change(db, self.privacy, previous, item, change.action, staff, self.channels, self.consultant,
+                              calendar=calendar)
                 self.privacy.update(db, item)
+                refresh_bookings(db, self.privacy, previous, item, telegram="telegram" in self.channels)
         return summary(item) if staff else public(item)

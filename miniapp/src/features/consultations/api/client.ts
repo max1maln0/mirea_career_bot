@@ -14,6 +14,7 @@ declare global {
 }
 
 export class AccessError extends Error {}
+export class ConflictError extends Error {}
 class TemporaryError extends Error {}
 
 function requestSignal(url: string, signal?: AbortSignal) {
@@ -64,6 +65,7 @@ export async function resource(url: string, body?: unknown, signal?: AbortSignal
     }
     if (response.status === 401 || response.status === 403) throw new AccessError(data.error);
     if (url === "/api/schedule" && response.status === 409 && data.impact) return response;
+    if (response.status === 409) throw new ConflictError(data.error || "Данные изменились. Обновите список.");
     if (url === "/api/profile" && response.status === 422 && data.fields && Object.keys(data.fields).length) {
       throw new FormError(data.fields);
     }

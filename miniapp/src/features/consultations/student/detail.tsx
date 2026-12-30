@@ -50,7 +50,7 @@ export function ConsultationDetail({ id }: { id: string }) {
 
   function startChange() {
     if (!item) return;
-    const choices = item.rescheduleOptions ?? (meeting ? [] : item.intervals);
+    const choices = item.needsNewDates ? [] : item.rescheduleOptions ?? (meeting ? [] : item.intervals);
     setTimes(choices.filter(slot => !intervalError(slot, []) && !closureIssue(slot, closures)));
     setError(undefined);
     setMode("change");
@@ -128,7 +128,7 @@ export function ConsultationDetail({ id }: { id: string }) {
 
           {item.needsNewDates ? (
             <section role="status" className="space-y-3 rounded-2xl bg-attention-soft p-4 text-[15px]">
-              <p>График консультаций изменился. Все выбранные варианты недоступны. Заявка сохранена.</p>
+              <p>Выбранные даты прошли или стали недоступны. Заявка сохранена.</p>
               {mode === "view" && <button type="button" className={primary} onClick={startChange} disabled={busy}>
                 Выбрать новые даты
               </button>}

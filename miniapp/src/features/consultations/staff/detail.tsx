@@ -7,7 +7,7 @@ import { IntervalText } from "../ui/time-options";
 import { useState } from "react";
 import { office } from "@contracts/options.json";
 import { AvailabilityDialog } from "../ui/availability-dialog";
-import { availableParts, closureIssue, intervalError, intervalLabel, moscowNow, type Availability } from "../model/availability";
+import { reservations, staffWindows, closureIssue, intervalError, intervalLabel, moscowNow, type Availability } from "../model/availability";
 import { ResultForm } from "./result-form";
 import { isPastMeeting, formatLabels, type Appointment, type Consultation } from "../model/consultation";
 import { useStaffConsultations } from "../model/provider";
@@ -21,20 +21,17 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
   const check = useEditorValidation();
   const options = item.rescheduleOptions ?? item.intervals;
   const now = moscowNow();
+  const taken = reservations(consultations, now);
   function conflict(slot: Availability) {
-    for (const other of consultations) {
-      if (other.id === item.id) continue;
-      for (const reserved of [other.meeting, other.proposal]) {
-        if (!reserved || reserved.date !== slot.date) continue;
-        if (reserved === other.proposal && reserved.date + reserved.from <= now.date + now.time) continue;
-        if (slot.from < reserved.to && reserved.from < slot.to) return reserved;
-      }
-    }
+    return taken.get(slot.date)?.find(entry => entry.id !== item.id &&
+      slot.from < entry.slot.to && entry.slot.from < slot.to)?.slot;
   }
-  const [time, setTime] = useState(() => {
-    const future = options.filter(slot => !intervalError(slot, []));
-    return future.find(slot => !closureIssue(slot, closures) && !conflict(slot)) ?? future[0] ?? options[0];
+  const windows = options.flatMap(original => {
+    const free = staffWindows(original, closures, taken, item.id, now);
+    return free.length ? free.map(slot => ({ original, slot, unavailable: false }))
+      : [{ original, slot: original, unavailable: true }];
   });
+  const [time, setTime] = useState(() => windows.find(entry => !entry.unavailable)?.slot ?? options[0]);
   const [format, setFormat] = useState<Appointment["format"]>(item.format === "in_person" ? "in_person" : "online");
   const [location, setLocation] = useState("");
   const [editing, setEditing] = useState<Availability>();
@@ -93,7 +90,7 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
       )}
       {isPastMeeting(item) ? <ResultForm item={item} close={close} /> : archive && item.status !== "cancelled" ? <section className={panel}><h2 className="font-semibold">Предложенное время</h2>{options.map((slot) => <p key={slot.date + slot.from}>{intervalLabel(slot)}</p>)}</section> : item.status === "cancelled" ? (
         <section className={panel}>
-          <h2 className="font-semibold">{item.cancellationReason ? "Причина отмены" : "Заявка отменена"}</h2>
+          <h2 className="font-semibold">{item.cancellationReason ? (item.cancelledMeeting ? "Причина отмены" : "Причина отказа") : "Заявка отменена"}</h2>
           {item.cancelledMeeting && <p className="text-sm text-muted">Отменённая встреча · {intervalLabel(item.cancelledMeeting)} · {formatLabels[item.cancelledMeeting.format]}</p>}
           {item.staffNote && <p className="text-sm text-muted">Для сотрудников · {item.staffNote}</p>}
           {item.cancellationReason && <p className="whitespace-pre-wrap">{item.cancellationReason}</p>}
@@ -136,22 +133,21 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
             <h2 className="text-lg font-semibold">{item.rescheduleOptions ? "Запрос на перенос" : "Варианты студента"}</h2>
             <p className="text-sm text-muted">{formatLabels[item.format]} · Время московское</p>
             <div className="grid gap-2">
-              {options.map((slot) => {
+              {windows.map(({ original, slot, unavailable }) => {
                 const selected = slot.date === time.date && slot.from === time.from && slot.to === time.to;
-                const unavailable = !!intervalError(slot, []) || closures[slot.date]?.periods === null;
-                const blocked = closureIssue(slot, closures);
-                const overlap = conflict(slot);
+                const partial = slot.from !== original.from || slot.to !== original.to;
                 return <button type="button" key={slot.date + slot.from} disabled={unavailable}
                   aria-pressed={selected && !unavailable} onClick={() => {
-                    if (overlap || blocked) setEditing(slot);
-                    else setTime(slot);
+                    setTime(slot);
                     setError("");
                   }}
-                  className="flex min-h-12 items-center justify-between gap-2 rounded-xl border border-line px-3 text-left disabled:text-muted disabled:bg-canvas text-sm font-medium aria-pressed:border-brand aria-pressed:bg-brand-soft aria-pressed:text-brand-deep">
-                  <IntervalText slot={slot}/>
-                  {blocked ? <span className="shrink-0 text-xs text-attention">{availableParts(slot, closures).length ? "Частично закрыто" : "Нет приёма"}</span>
-                    : unavailable ? <span className="shrink-0 text-xs">Недоступно</span>
-                    : overlap ? <span className="shrink-0 text-xs text-attention">Занято</span>
+                  className="flex min-h-12 items-center justify-between gap-2 rounded-xl border border-line px-3 py-2 text-left disabled:text-muted disabled:bg-canvas text-sm font-medium aria-pressed:border-brand aria-pressed:bg-brand-soft aria-pressed:text-brand-deep">
+                  <span>
+                    <IntervalText slot={slot}/>
+                    {partial && <span className="block text-xs text-muted">Из интервала {original.from}–{original.to}</span>}
+                  </span>
+                  {unavailable ? <span className="shrink-0 text-xs">{closureIssue(slot, closures) ? "Нет приёма" :
+                    conflict(slot) ? "Занято" : "Недоступно"}</span>
                     : selected && <Check size={18} aria-hidden="true" className="shrink-0"/>}
                 </button>;
               })}
@@ -190,10 +186,10 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
           </form>}
           {cancel ? (
             <section className={panel}>
-              <h2 className="font-semibold">Отменить заявку и встречу?</h2>
-              <label className="text-sm font-semibold">Причина отмены
+              <h2 className="font-semibold">{item.meeting ? "Отменить заявку и встречу?" : "Отклонить заявку?"}</h2>
+              <label className="text-sm font-semibold">{item.meeting ? "Причина отмены" : "Причина отказа"}
                 <textarea required rows={3} maxLength={500} className={input + " py-3"}
-                  placeholder="Объясните студенту причину отмены" value={reason}
+                  placeholder="Объясните студенту причину решения" value={reason}
                   onChange={(e) => setReason(e.target.value)} />
               </label>
               {reason && !/\p{L}/u.test(reason)
@@ -201,10 +197,10 @@ export function StaffDetail({ item, close, archive }: { item: Consultation; clos
                 : <p className="text-sm text-muted">Студент увидит этот комментарий в карточке заявки.</p>}
               <button disabled={busy || !/\p{L}/u.test(reason)} className={button + " bg-red-800!"} onClick={async () => {
                 if (await change(item, { action: "cancel", reason: reason.trim() })) close();
-              }}>Да, отменить</button>
+              }}>{item.meeting ? "Да, отменить" : "Да, отклонить"}</button>
               <button className="min-h-11 w-full" onClick={() => setCancel(false)}>Оставить</button>
             </section>
-          ) : <button className="block min-h-11 w-full font-semibold text-red-800" onClick={() => setCancel(true)}>Отменить заявку</button>}
+          ) : <button className="block min-h-11 w-full font-semibold text-red-800" onClick={() => setCancel(true)}>{item.meeting ? "Отменить заявку" : "Отклонить заявку"}</button>}
         </>
       )}
     </main>

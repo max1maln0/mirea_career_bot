@@ -20,20 +20,31 @@ DETAILS = [
     ("ФИО", 37), ("Дата рождения", 18), ("Телефон", 21), ("Электронная почта", 35),
     ("Институт", 16), ("Курс или статус", 21), ("Группа", 18), ("Направление подготовки", 40),
     ("Вид консультации", 37), ("Статус заявки", 26), ("Желаемый формат", 19),
-    ("Дата подачи (МСК)", 23), ("Предложенные интервалы (МСК)", 33), ("Комментарий заявителя", 48),
+    ("Дата подачи (МСК)", 23), ("Предложенные интервалы (МСК)", 33), ("Комментарий заявителя", 76),
     ("Дата встречи", 18), ("Начало (МСК)", 16), ("Окончание (МСК)", 18), ("Формат встречи", 19),
-    ("Причина отказа или отмены", 45), ("Номер заявки", 43),
+    ("Причина отказа или отмены", 52), ("Номер заявки", 43),
 ]
 PANELS = [(2, 7, "Контакты и сведения об обучении"), (8, 13, "Заявка на консультацию"),
           (14, 19, "Сведения о встрече")]
 METRICS = [("total", "Всего заявок"), ("waiting", "Ожидают решения"),
            ("needs_dates", STATES["needs_dates"]), ("scheduled", "Назначено"),
-           ("pending", "Итог не указан"), ("conducted", "Проведено"), ("no_show", "Неявки"), ("cancelled", "Отменено")]
+           ("pending", "Итог не указан"), ("conducted", "Проведено"), ("no_show", "Неявки"),
+           ("declined", "Отказы"), ("cancelled", "Отменено")]
+
+
+def lines_needed(text, width):
+    return sum(max(1, len(wrap(line, width=max(5, int(width * .77))))) for line in str(text).splitlines())
 
 
 def height(text, width):
-    lines = sum(max(1, len(wrap(line, width=max(5, int(width * .84))))) for line in str(text).splitlines())
-    return min(405, max(22, 15 * lines + 6))
+    return min(405, max(22, 15 * lines_needed(text, width) + 6))
+
+
+def narrative(value, width):
+    # Reflow only text that would exceed Excel's row height. Keep the original in the application.
+    if lines_needed(value, width - 3) <= 23:
+        return value
+    return " ".join(value.split())
 
 
 class Layout:
@@ -67,7 +78,7 @@ class Layout:
         if name == "Заявки":
             sheet.repeat_columns(0, 1)
             sheet.set_v_pagebreaks([start for start, _, _ in PANELS[1:]])
-            sheet.set_print_scale(80)
+            sheet.set_print_scale(73)
             sheet.print_across()
         else:
             sheet.fit_to_pages(1, 1 if name == "Сводка" else 0)
@@ -76,10 +87,10 @@ class Layout:
             sheet.set_column(col, col, width)
         stamp = self.report.now.strftime("%d.%m.%Y в %H:%M МСК")
         # constant_memory flushes a row on the first write to the next row.
-        period = self.report.filters.period.replace(" · ", "  —  ")
+        period = self.report.filters.period
         if name != "Заявки":
-            period += "     |     Сформировано " + stamp
-        headers = [("Центр карьеры РТУ МИРЭА", self.unit, 21), (title, self.title, 30), (period, self.period, 28)]
+            period += "\nСформировано " + stamp
+        headers = [("Центр карьеры РТУ МИРЭА", self.unit, 21), (title, self.title, 26), (period, self.period, 36)]
         for row, (text, style, height_) in enumerate(headers):
             sheet.set_row(row, height_)
             sheet.merge_range(row, 0, row, 1 if name == "Заявки" else len(widths) - 1, text, style)
@@ -121,10 +132,9 @@ class Layout:
                 row += 1
             row += 1
         for note in [
-            "Проведёнными считаются встречи, для которых консультант подтвердил результат.",
-            ("Категория «Ожидают решения» объединяет заявки на рассмотрении, запросы на перенос "
-             "и ожидание ответа на предложение консультанта."),
-            "В категории «Ждём новые даты» отдельно учтены заявки, по которым студенту нужно выбрать другое время.",
+            "К проведённым относятся встречи, результат которых подтвердил консультант.",
+            "Решения ожидают заявки на рассмотрении, запросы на перенос и предложения без ответа.",
+            "Отказ — заявка, отклонённая консультантом до назначения встречи.",
             "Источник данных — реестр заявок Центра карьеры РТУ МИРЭА.",
         ]:
             sheet.merge_range(row, 0, row, 5, note, self.caption)
@@ -136,7 +146,7 @@ class Layout:
         sheet = self.sheet(name, title, [width for _, width in columns])
         sheet.freeze_panes(4, 2 if name == "Заявки" else 1)
         sheet.repeat_rows(0, 3)
-        sheet.set_row(3, 48)
+        sheet.set_row(3, 45)
         for col, (label, _) in enumerate(columns):
             sheet.write_string(3, col, label, self.heading)
         index = 3
@@ -149,8 +159,9 @@ class Layout:
                 elif isinstance(value, int):
                     sheet.write_number(index, col, value, self.number)
                 else:
+                    width = columns[col][1] - 3
                     sheet.write_string(index, col, value, self.label)
-                    h = max(h, height(value, columns[col][1] - 3))
+                    h = max(h, height(value, width))
             sheet.set_row(index, h)
         if index > 3:
             sheet.autofilter(3, 0, index, len(columns) - 1)
@@ -187,25 +198,24 @@ class Layout:
                 yield [display, *metrics(counts(groups[key]))]
 
         self.table(name, "Карьерные консультации " + name.lower(),
-                   [(label, 37)] + [(text, 17) for _, text in METRICS], lines(), metrics(self.report.totals))
+                   [(label, 35)] + [(text, 15) for _, text in METRICS], lines(), metrics(self.report.totals))
 
 
 def details(rows):
     for row in rows:
         item, meeting = row.item, row.meeting
+        requested = item.get("rescheduleOptions") or item.get("_lastRequestedIntervals") or item["intervals"]
         times = "\n".join(f"{datetime.fromisoformat(s['date']):%d.%m.%Y}   {s['from']}–{s['to']}"
-                          for s in (item.get("rescheduleOptions") or item["intervals"]))
+                          for s in requested)
         status = STATES[row.status]
-        if row.status == "cancelled" and not meeting and item.get("cancellationReason"):
-            status = "Отказ"
         birthday = datetime.strptime(item["birthDate"], "%d.%m.%Y").date() if item.get("birthDate") else ""
         yield [item["fullName"], birthday, item["phone"], item["email"], item["institute"],
                item["course"], item["group"], item["direction"], item["topic"], status,
-               FORMATS[item["format"]], row.created or "Без даты", times, item.get("comment", ""),
+               FORMATS[item["format"]], row.created or "Без даты", times, narrative(item.get("comment", ""), DETAILS[13][1]),
                date.fromisoformat(meeting["date"]) if meeting else "",
                time.fromisoformat(meeting["from"]) if meeting else "",
                time.fromisoformat(meeting["to"]) if meeting else "", FORMATS.get(meeting.get("format"), ""),
-               item.get("cancellationReason", ""), item["id"]]
+               narrative(item.get("cancellationReason", ""), DETAILS[18][1]), item["id"]]
 
 
 def filename(export):

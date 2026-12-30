@@ -15,7 +15,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 from mirea_career.runtime_logs import emit
 from ..urls import checked_https
 from .notices import STAFF_CHOICES, for_consultant, join_url
-from .review import free_windows, timestamp
+from .review import Calendar, choices, timestamp
 
 
 LABELS = {
@@ -64,6 +64,7 @@ class Card:
     channel: str
     data: dict
     original: dict | list | None
+    requested: list | None = None
 
 
 def reference(item, channel, recipient, message_id, *, linked=None) -> Card | None:
@@ -94,14 +95,17 @@ def reference(item, channel, recipient, message_id, *, linked=None) -> Card | No
         data["editLink"] = channel in ("missing_link", "delivery:invalid")
     if kind == "options":
         data["reschedule"] = bool(item.get("rescheduleOptions"))
-    return Card(item["id"], kind, channel, data, windows if kind == "options" else item.get(kind))
+    return Card(item["id"], kind, channel, data, windows if kind == "options" else item.get(kind),
+                choices(item) if channel in STAFF_CHOICES else None)
 
 
 def remember(db, privacy, card: Card, superseded: bool):
     """Only store the encrypted reference. The original slot never goes into notice_cards."""
     if not superseded and card.kind == "options" and card.channel in STAFF_CHOICES:
-        # A partial closure during Telegram delivery leaves the job queued.
-        superseded = free_windows(db, card.original) != card.original
+        # Recheck the full request, including windows freed during delivery.
+        slots = card.requested or card.original
+        calendar = Calendar(db, privacy, slots)
+        superseded = list(calendar.windows(card.request_id, slots)) != card.original
     if not superseded and card.kind == "meeting":
         # A link can change while Telegram is accepting the reminder.
         row = db.execute("SELECT id, owner, payload FROM consultations WHERE id=%s", (card.request_id,)).fetchone()
@@ -115,9 +119,9 @@ def remember(db, privacy, card: Card, superseded: bool):
             db.execute("DELETE FROM link_outbox WHERE request_id=%s AND channel=%s AND due<=%s",
                        (card.request_id, reminder, int(time.time())))
     if not superseded and card.kind == "proposal":
-        # Do not follow a delayed offer with a second prompt a few minutes later.
+        # Suppress a reminder that was already due when the offer reached Telegram.
         db.execute("""DELETE FROM link_outbox WHERE request_id=%s AND channel='update:respond'
-                      AND due<=%s""", (card.request_id, int(time.time()) + 6 * 3600))
+                      AND due<=%s""", (card.request_id, int(time.time())))
     key = uuid4()
     payload = privacy.pack(f"notice:{key}:{card.request_id}:{card.kind}", card.data)
     db.execute("INSERT INTO notice_cards (id, request_id, kind, payload, due) VALUES (%s,%s,%s,%s,%s)",

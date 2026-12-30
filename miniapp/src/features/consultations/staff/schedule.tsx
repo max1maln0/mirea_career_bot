@@ -3,7 +3,7 @@
 import { TimeField } from "@/components/time-field";
 import { ChevronRight, Clock3, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { moscowNow, readableDate, type DayClosure, type Hours, type ScheduleImpact } from "../model/availability";
+import { moscowNow, readableDate, reservations, type DayClosure, type Hours, type ScheduleImpact } from "../model/availability";
 import { useStaffConsultations } from "../model/provider";
 import { ScheduleMonth } from "../ui/schedule-month";
 import { button } from "./styles";
@@ -18,11 +18,7 @@ function DayEditor({ date, initial, close }: Selection & { close: (notice?: stri
   const { busy, consultations, closures, saveSchedule } = useStaffConsultations();
   const dialog = useRef<HTMLDialogElement>(null);
   const now = moscowNow();
-  const occupied = consultations.flatMap(item => [item.meeting, item.proposal].flatMap(slot => {
-    if (!slot || slot.date !== date || date + slot.to <= now.date + now.time) return [];
-    if (slot === item.proposal && date + slot.from <= now.date + now.time) return [];
-    return [slot];
-  })).sort(byTime);
+  const occupied = (reservations(consultations, now).get(date) ?? []).map(entry => entry.slot).sort(byTime);
   const [whole, setWhole] = useState(initial ? initial.periods === null : !occupied.length);
   const [hours, setHours] = useState<Hours[]>(initial?.periods ?? [{ from: "", to: "" }]);
   const [error, setError] = useState("");

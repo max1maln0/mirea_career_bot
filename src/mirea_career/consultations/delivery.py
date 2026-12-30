@@ -6,7 +6,7 @@ from uuid import UUID
 from .notice_cards import remember
 from .notices import STAFF_CHOICES
 from .reminders import enqueue
-from .review import free_windows
+from .review import Calendar, choices
 
 
 @dataclass(frozen=True)
@@ -64,7 +64,9 @@ def current(database, job):
         item["_reminderPending"] = row[3]
         item["_datesElapsed"] = row[4]
         if job.channel in STAFF_CHOICES:
-            item["_availableWindows"] = free_windows(db, item.get("rescheduleOptions") or item["intervals"])
+            slots = choices(item)
+            calendar = Calendar(db, database.privacy, slots)
+            item["_availableWindows"] = list(calendar.windows(item["id"], slots))
         return item
 
 

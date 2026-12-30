@@ -121,6 +121,8 @@ def transition(item: dict, change: Change, user: int, staff: bool, others: Itera
         if action == "offer":
             item.update(status="needs_reply", proposal=slot, _proposal=consultant)
         else:
+            if item.get("rescheduleOptions"):
+                item["_lastRequestedIntervals"] = item["rescheduleOptions"]
             item.update(status="scheduled", meeting=slot, _meeting=consultant)
             for key in ("proposal", "_proposal", "rescheduleOptions"):
                 item.pop(key, None)

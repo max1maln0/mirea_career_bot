@@ -18,11 +18,15 @@ export function useEditorValidation() {
     return false;
   }
 
-  function field(name: string) {
+  function field(name: string, related?: string) {
     return {
       name, "aria-invalid": !!issues[name],
       "aria-describedby": issues[name] ? prefix + name : undefined,
-      onInput: () => { if (issues[name]) setIssues(old => ({ ...old, [name]: undefined })); },
+      onInput: () => {
+        if (issues[name] || (related && issues[related])) {
+          setIssues(old => ({ ...old, [name]: undefined, ...(related && { [related]: undefined }) }));
+        }
+      },
     };
   }
 

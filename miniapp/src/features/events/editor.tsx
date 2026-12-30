@@ -1,7 +1,9 @@
 "use client";
 
 import { TimeField } from "@/components/time-field";
-import { useState, type FormEvent } from "react";
+import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useUnsavedChanges } from "@/components/unsaved-changes";
+import { ConflictError } from "../consultations/api/client";
 import { Switcher } from "@/components/switcher";
 import { Schedule } from "../consultations/staff/schedule";
 import { linkIssue, useEditorValidation } from "@/components/editor-validation";
@@ -56,27 +58,45 @@ async function prepare(file: File) {
   }
 }
 
-function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) => void }) {
-  const { save } = useEvents();
+function Editor({ item, close, reopen }: {
+  item?: CareerEvent; close: (month?: string) => void; reopen: (current: CareerEvent) => void;
+}) {
+  const { save, items, refreshConflict } = useEvents();
   const check = useEditorValidation();
   const [id] = useState(() => item?.id ?? crypto.randomUUID());
   const [photo, setPhoto] = useState<{ data: string; type: string } | null | "">(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [time, setTime] = useState(item?.time ?? "");
-  const [date, setDate] = useState(item?.date ?? moscowNow().date);
-  const [place, setPlace] = useState(item?.place ?? "");
+  const [conflict, setConflict] = useState(false);
+  const current = conflict ? items.find(row => row.id === id && row.version !== item?.version) : undefined;
+  const [initial] = useState(() => ({
+    title: item?.title ?? "", description: item?.description ?? "", url: item?.url ?? "",
+    date: item?.date ?? moscowNow().date, time: item?.time ?? "",
+    place: item?.place ?? "", placeDetail: item?.placeDetail ?? "",
+  }));
+  const [draft, setDraft] = useState(initial);
+  const { date, time, place } = draft;
+  const dirty = photo !== null || (Object.keys(initial) as (keyof typeof initial)[]).some(key => draft[key] !== initial[key]);
+  const leave = useUnsavedChanges(dirty, busy);
+  function text(key: "title" | "description" | "url" | "placeDetail") {
+    return { ...check.field(key), value: draft[key],
+      onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft({ ...draft, [key]: event.target.value }) };
+  }
+
+  async function loadCurrent() {
+    setBusy(true);
+    try { await refreshConflict(id); }
+    finally { setBusy(false); }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
-    const values = new FormData(event.currentTarget);
-    const read = (key: string) => String(values.get(key) ?? "").trim();
+    if (busy || conflict) return;
     const action = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
     if (action !== "publish" && action !== "hide") return;
     const published = action === "publish";
-    const data: Draft = { id, version: item?.version ?? 0, title: read("title"), description: read("description"),
-      date, time, place, placeDetail: read("placeDetail"), url: read("url"), published, photo: photo ? photo.data : photo };
+    const data: Draft = { id, version: item?.version ?? 0, title: draft.title.trim(), description: draft.description.trim(),
+      date, time, place, placeDetail: draft.placeDetail.trim(), url: draft.url.trim(), published, photo: photo ? photo.data : photo };
     setError("");
     const now = moscowNow();
     const past = published && date + data.time <= now.date + now.time;
@@ -96,12 +116,16 @@ function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) =
       await save(data);
       close(date.slice(0, 7));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось сохранить мероприятие.");
+      if (err instanceof ConflictError) {
+        setConflict(true);
+        await refreshConflict(id);
+      } else setError(err instanceof Error ? err.message : "Не удалось сохранить мероприятие.");
     } finally { setBusy(false); }
   }
 
   return <main className="space-y-4">
-    <button className="flex min-h-10 items-center gap-2 font-semibold text-brand" disabled={busy} onClick={() => close()}>
+    <button className="flex min-h-10 items-center gap-2 font-semibold text-brand" disabled={busy}
+      onClick={() => leave(() => close(current?.date.slice(0, 7)))}>
       <ArrowLeft size={18} /> К календарю
     </button>
     <h1 className="text-3xl font-bold tracking-tight">{item ? "Редактирование" : "Новое мероприятие"}</h1>
@@ -110,22 +134,25 @@ function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) =
         if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type !== "file") e.preventDefault();
       }}>
       <fieldset disabled={busy} className={panel + " min-w-0 text-sm font-semibold"}>
-        <label className="block">Название<input {...check.field("title")} className={field} required minLength={2} maxLength={120}
-          placeholder="Например, День карьеры" defaultValue={item?.title}/>{check.hint("title")}</label>
+        <label className="block">Название<input {...text("title")} className={field} required minLength={2} maxLength={120}
+          placeholder="Например, День карьеры"/>{check.hint("title")}</label>
         <div className="grid min-w-0 min-[390px]:grid-cols-[1.15fr_1fr] gap-3">
           <div className="min-w-0">Дата
-            <EventDateField {...check.field("date")} value={date} onChange={setDate}/>
+            <EventDateField {...check.field("date", time ? "time" : undefined)} value={date} onChange={date => setDraft({ ...draft, date })}/>
             {check.hint("date")}
           </div>
           <div className="min-w-0">Время (МСК)
-            <TimeField {...check.field("time")} label="Начало мероприятия · МСК" value={time} onChange={setTime}/>
+            <TimeField {...check.field("time")} label="Начало мероприятия · МСК" value={time} onChange={time => setDraft({ ...draft, time })}/>
             {check.hint("time")}
           </div>
         </div>
         <div className="space-y-3">
           <label className="block">Где пройдёт
-            <select {...check.field("place")} className={field} required value={place}
-              onChange={event => setPlace(event.target.value)}>
+            <select {...check.field("place", "placeDetail")} className={field} required value={place}
+              onChange={event => {
+                const place = event.target.value;
+                setDraft({ ...draft, place, placeDetail: initial.place === place ? initial.placeDetail : "" });
+              }}>
               <option value="" disabled>Выберите адрес или онлайн</option>
               {item && !eventPlaces.includes(item.place) && <option value={item.place}>{item.place}</option>}
               {eventPlaces.map(address => <option key={address} value={address}>{address}</option>)}
@@ -135,15 +162,15 @@ function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) =
             <span className="flex flex-wrap items-baseline justify-between gap-x-2">
               Точное место <span className="text-xs font-normal text-muted">Необязательно</span>
             </span>
-            <input key={place} {...check.field("placeDetail")} className={field} maxLength={eventPlaceDetailLimit}
-              placeholder="Главный холл, 1-й этаж" defaultValue={item?.place === place ? item.placeDetail : ""}/>
+            <input {...text("placeDetail")} className={field} maxLength={eventPlaceDetailLimit}
+              placeholder="Главный холл, 1-й этаж"/>
             {check.hint("placeDetail")}
           </label>}
         </div>
-        <label className="block">Описание<textarea {...check.field("description")} className={field + " py-3"} required rows={5} minLength={3}
-          placeholder="Что узнают участники и кому будет полезно" maxLength={2500} defaultValue={item?.description}/>{check.hint("description")}</label>
-        <label className="block">Ссылка на регистрацию · по желанию<input type="url" pattern="https://.+" {...check.field("url")} className={field}
-          maxLength={500} placeholder="https://…" defaultValue={item?.url}/>{check.hint("url")}</label>
+        <label className="block">Описание<textarea {...text("description")} className={field + " py-3"} required rows={5} minLength={3}
+          placeholder="Что узнают участники и кому будет полезно" maxLength={2500}/>{check.hint("description")}</label>
+        <label className="block">Ссылка на регистрацию · по желанию<input type="url" pattern="https://.+" {...text("url")} className={field}
+          maxLength={500} placeholder="https://…"/>{check.hint("url")}</label>
         {photo ? <img alt="Предпросмотр" src={"data:" + photo.type + ";base64," + photo.data} className="max-h-52 w-full rounded-xl object-contain"/> :
           item && photo === null && <Cover item={item}/>}
         <label className="block">Обложка · по желанию
@@ -159,13 +186,21 @@ function Editor({ item, close }: { item?: CareerEvent; close: (month?: string) =
               finally { setBusy(false); }
             }}/>
         </label>
-        {(photo || (item?.hasPhoto && photo === null)) && <button type="button" className="min-h-10 text-red-800" onClick={() => setPhoto("")}>Убрать обложку</button>}
+        {(photo || (item?.hasPhoto && photo === null)) && <button type="button" className="min-h-10 text-red-800" onClick={() => setPhoto(item?.hasPhoto ? "" : null)}>Убрать обложку</button>}
       </fieldset>
       {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
-      <button className={button} value="publish" disabled={busy}>{busy ? "Сохраняем…" : item?.published ? "Сохранить изменения" : "Опубликовать"}</button>
-      <button className="min-h-11 w-full rounded-xl border border-line font-semibold text-brand" value="hide" disabled={busy}>
-        {item?.published ? "Снять с публикации" : "Сохранить черновик"}
-      </button>
+      {conflict ? <>
+        <p role="alert" className="text-sm text-red-800">Мероприятие изменилось в другом окне. Ваши правки остались в форме.
+          {!current && !busy && " Не удалось загрузить актуальную версию."}</p>
+        <button type="button" className={button} disabled={busy} onClick={() => current ? leave(() => reopen(current)) : void loadCurrent()}>
+          {busy ? "Обновляем…" : current ? "Открыть актуальную версию" : "Повторить обновление"}
+        </button>
+      </> : <>
+        <button className={button} value="publish" disabled={busy}>{busy ? "Сохраняем…" : item?.published ? "Сохранить изменения" : "Опубликовать"}</button>
+        <button className="min-h-11 w-full rounded-xl border border-line font-semibold text-brand" value="hide" disabled={busy}>
+          {item?.published ? "Снять с публикации" : "Сохранить черновик"}
+        </button>
+      </>}
     </form>
   </main>;
 }
@@ -174,7 +209,10 @@ export function StaffCalendar() {
   const [schedule, setSchedule] = useState(false);
   const [edit, setEdit] = useState<CareerEvent | "new">();
   const [month, setMonth] = useState(moscowNow().date.slice(0, 7));
-  if (edit) return <Editor item={edit === "new" ? undefined : edit} close={(value) => {
+  if (edit) return <Editor key={edit === "new" ? "new" : edit.id + ":" + edit.version}
+    item={edit === "new" ? undefined : edit} reopen={current => {
+      setMonth(current.date.slice(0, 7)); setEdit(current); window.scrollTo(0, 0);
+    }} close={(value) => {
     if (value) setMonth(value);
     setEdit(undefined); window.scrollTo(0, 0);
   }} />;

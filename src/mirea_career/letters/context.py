@@ -50,18 +50,41 @@ _TOPICS = {
 }
 _NEGATIVE = re.compile(r"\b(?:не|нет|без|кроме|исключая|отсутств\w*)\b", re.I)
 _FUTURE = re.compile(r"\b(?:хочу|планирую|хотел[а]? бы|собираюсь|мечтаю|надеюсь|предстоит|"
-                     r"планах|изучить|освоить|научиться|попробовать|интересуюсь)\b", re.I)
+                     r"планах|изучить|освоить|научиться|попробовать|интересуюсь|изучаю|осваиваю|учусь)\b", re.I)
+_PRESENT = re.compile(r"(?:я )?(?:(?:уверенно|хорошо|уже) )?"
+                      r"(?:умею|знаю|владею|использую|пишу|работаю|освоил[а]?|изучил[а]?)\b", re.I)
+_SKILL_BREAK = re.compile(
+    rf",\s*|\s+и\s+(?=(?:я )?(?:{_FUTURE.pattern}|{_NEGATIVE.pattern}|{_PRESENT.pattern}))", re.I
+)
 _BENEFITS = re.compile(r"\b(?:бонусы|условия(?: работы)?|что (?:мы )?предлагаем|мы предлагаем|"
                        r"у нас есть|мы гарантируем|соцпакет)\b", re.I)
 
 
+def _skill_items(clause):
+    # Keep explicit skills before a qualification, but let "не знаю" and
+    # "хочу изучить" govern the following list until a new assertion.
+    excluded = False
+    for part in _SKILL_BREAK.split(clause):
+        part = part.strip()
+        if _NEGATIVE.search(part) or _FUTURE.search(part):
+            excluded = True
+            continue
+        assertion = _PRESENT.match(part)
+        if not part or (excluded and not assertion):
+            continue
+        excluded = False
+        # A ranking change must not produce "Excel и умею SQL".
+        tool = part[assertion.end():].strip() if assertion else ""
+        yield tool if tool in _SKILLS else part
+
+
 def _positive(text, *, skills=False):
-    # A negation can govern an entire list ("не знаю Python, SQL и Excel").
     text = re.sub(r"https?://\S+|(?<!\S)\S+@\S+", " ", text, flags=re.I)
     text = re.sub(r"[^\S\n]+", " ", text)
     parts = re.split(r"[\n;!?•]+|\.(?:\s+|$)|\s+(?:но|зато|а)\s+", text, flags=re.I)
-    return "; ".join(" ".join(part.split()) for part in parts
-                     if not _NEGATIVE.search(part) and not (skills and _FUTURE.search(part)))
+    if skills:
+        return "; ".join(item for part in parts for item in _skill_items(part))
+    return "; ".join(" ".join(part.split()) for part in parts if not _NEGATIVE.search(part))
 
 
 def stated_skills(text):

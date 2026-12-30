@@ -15,7 +15,7 @@ type EventList = { unchanged: true } | { revision: string; items: CareerEvent[] 
 type Calendar = {
   items: CareerEvent[]; error: string; loaded: boolean;
   loadCover: (id: string, version: number, signal: AbortSignal, retry: boolean) => Promise<Blob>;
-  reload: () => void; save: (event: Draft) => Promise<void>;
+  reload: () => void; refreshConflict: (id: string) => Promise<void>; save: (event: Draft) => Promise<void>;
 };
 
 const Context = createContext<Calendar | null>(null);
@@ -34,10 +34,15 @@ export function EventsProvider({ children }: { children: ReactNode }) {
   const [covers] = useState(() => new CoverCache());
   useEffect(() => covers.retain(items), [covers, items]);
 
-  const reload = useCallback(async () => {
-    if (document.hidden || loading.current) return;
+  const refresh = useCallback(async (staleId?: string) => {
+    if (staleId) {
+      // Supersede any poll started before the conflict. Do not let the calendar
+      // reopen a stale card if the fresh read fails.
+      revision.current = "initial";
+      setItems(rows => rows.filter(row => row.id !== staleId));
+    } else if (document.hidden || loading.current) return;
     loading.current = true;
-    const ticket = generation.current;
+    const ticket = ++generation.current;
     try {
       const response = await resource("/api/events?revision=" + encodeURIComponent(revision.current));
       const next: EventList | CareerEvent[] = await response.json();
@@ -53,10 +58,13 @@ export function EventsProvider({ children }: { children: ReactNode }) {
     } catch {
       if (generation.current === ticket) setError("Не удалось обновить календарь.");
     } finally {
-      setLoaded(true);
-      loading.current = false;
+      if (ticket === generation.current) {
+        setLoaded(true);
+        loading.current = false;
+      }
     }
   }, []);
+  const reload = useCallback(() => { void refresh(); }, [refresh]);
 
   useEffect(() => {
     if (!active) return;
@@ -72,12 +80,14 @@ export function EventsProvider({ children }: { children: ReactNode }) {
   async function save(event: Draft) {
     const item: CareerEvent = await (await resource("/api/events", event)).json();
     generation.current++;
+    loading.current = false;
+    setLoaded(true);
     revision.current = "initial";
     setItems((old) => sorted([...old.filter((entry) => entry.id !== item.id), item]));
     setError("");
   }
 
-  return <Context.Provider value={{ items, loaded, error, reload, save, loadCover: covers.load }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ items, loaded, error, reload, refreshConflict: refresh, save, loadCover: covers.load }}>{children}</Context.Provider>;
 }
 
 export function useEvents() {

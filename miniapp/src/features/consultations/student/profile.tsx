@@ -1,9 +1,10 @@
 "use client";
 
 import { ArrowLeft, ArrowUpRight, Bell, BriefcaseBusiness, Check, ChevronDown, ChevronRight, Mail, MessagesSquare, ShieldCheck, Trash2, UserRound } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { consent as consentPolicy } from "@contracts/options.json";
 import { CampusArt } from "@/components/campus-art";
+import { useUnsavedChanges } from "@/components/unsaved-changes";
 import { StudentLink } from "@/components/student-link";
 import { useStudentConsultations } from "../model/provider";
 import { BackgroundFields, validFact } from "../../letters/background";
@@ -22,11 +23,17 @@ export function StudentInitials({ name }: { name: string }) {
   return initials ? initials.toUpperCase() : <UserRound size={20}/>;
 }
 
-function CareerFields({ value, change, attempted, busy }: {
+function CareerFields({ value, change: setValue, attempted, busy }: {
   value?: ProfileData; change: (data?: ProfileData) => void; attempted: boolean; busy: boolean;
 }) {
   const { data: saved, error, retry } = useRead<{ profile: ProfileData }>("/api/letters?section=profile");
   const data = value ?? saved?.profile;
+  function change(next?: ProfileData) {
+    const original = saved?.profile;
+    const same = next && original && next.skills === original.skills && next.experience === original.experience &&
+      next.education === original.education && next.noExperience === original.noExperience;
+    setValue(same ? undefined : next);
+  }
   const [choosing, setChoosing] = useState(false);
   const removingEducation = !!saved?.profile.education && !data?.education;
   const ready = data && validFact("skills", data.skills) && (data.noExperience || validFact("experience", data.experience));
@@ -88,6 +95,10 @@ function CareerFields({ value, change, attempted, busy }: {
   </details>;
 }
 
+function contactSnapshot(form: HTMLFormElement) {
+  return JSON.stringify({ ...readRequest(form, []), consent: false });
+}
+
 export function ProfileScreen() {
   const { profile, consultations, saveProfile, busy, channels } = useStudentConsultations();
   const student = profile.data;
@@ -100,15 +111,33 @@ export function ProfileScreen() {
   const [notice, setNotice] = useState("");
   const name = student?.fullName ?? "";
   const telegram = channels.includes("telegram");
+  const formRef = useRef<HTMLFormElement>(null);
+  const initialContacts = useRef("");
+  const [contactsChanged, setContactsChanged] = useState(false);
+  const alertsChanged = draft.updates !== profile.updates || draft.reminders !== profile.reminders;
+  const dirty = section === "data" ? contactsChanged || !!career : section === "alerts" && alertsChanged;
+  const leave = useUnsavedChanges(dirty, section !== "main" && busy);
+
+  useLayoutEffect(() => {
+    if (section === "data" && formRef.current) initialContacts.current = contactSnapshot(formRef.current);
+  }, [section]);
+
+  function checkContacts() {
+    // The direction picker writes its selection to a hidden field on the next render.
+    queueMicrotask(() => {
+      if (formRef.current) setContactsChanged(contactSnapshot(formRef.current) !== initialContacts.current);
+    });
+  }
 
   function edit(section: "data" | "alerts") {
     setNotice(""); setError(""); setErrors({}); setDraft(profile); setSection(section);
-    setCareer(undefined); setAttempted(false);
+    setCareer(undefined); setAttempted(false); setContactsChanged(false);
     window.scrollTo(0, 0);
   }
 
   function updateField(form: HTMLFormElement, name: string, blur = false) {
     if (section !== "data" || !name) return;
+    checkContacts();
     const key = name as keyof Errors;
     if (!blur && !errors[key] && !(key === "course" && errors.group)) return;
     const next = validateStudent(readRequest(form, []));
@@ -163,9 +192,9 @@ export function ProfileScreen() {
 
   if (section !== "main") return <main className="space-y-4">
     <button className="flex min-h-10 items-center gap-2 font-semibold text-brand" disabled={busy}
-      onClick={() => { setSection("main"); window.scrollTo(0, 0); }}><ArrowLeft size={18}/>К профилю</button>
+      onClick={() => leave(() => { setSection("main"); window.scrollTo(0, 0); })}><ArrowLeft size={18}/>К профилю</button>
     <h1 className="text-3xl font-bold tracking-tight">{section === "data" ? "Личные данные" : "Уведомления"}</h1>
-    <form className="space-y-4" noValidate onSubmit={submit}
+    <form ref={formRef} className="space-y-4" noValidate onSubmit={submit}
       onBlur={e => !e.relatedTarget && updateField(e.currentTarget, e.target.getAttribute("name") ?? "", true)}
       onChange={e => updateField(e.currentTarget, e.target.getAttribute("name") ?? "")}>
       {section === "data" ? <>
@@ -173,7 +202,7 @@ export function ProfileScreen() {
           ? "Мы подставили данные из последней заявки. Проверь их перед сохранением."
           : "Данные подставятся в новые заявки и письма."}</p>
         <StudentFields prefix="profile-" defaults={draft.data ?? consultations[0]} errors={errors}
-          clearDirectionError={() => setErrors(old => ({ ...old, direction: undefined }))}/>
+          clearDirectionError={() => { setErrors(old => ({ ...old, direction: undefined })); checkContacts(); }}/>
         <CareerFields value={career} change={setCareer} attempted={attempted} busy={busy}/>
         <div className="flex items-start gap-2 text-sm">
           <input className="size-5 shrink-0 accent-brand" id="profile-consent" type="checkbox" name="consent" required
@@ -190,7 +219,7 @@ export function ProfileScreen() {
             <label key={key} className={row}>{label}<input className="ml-auto size-5 shrink-0 accent-brand" type="checkbox" checked={draft[key]}
               onChange={e => setDraft({ ...draft, [key]: e.target.checked })}/></label>)}
         </div>
-        {telegram && draft.reminders && <p className="text-sm text-muted">Бот напомнит о встрече за час.{draft.updates && " Если ты ещё не подтвердил предложенное время, бот напомнит об этом за сутки до встречи."}</p>}
+        {telegram && draft.reminders && <p className="text-sm text-muted">Бот напомнит о встрече за час, если её назначили заранее.{draft.updates && " Если консультант предложил время больше чем за сутки и ты ещё не ответил, напомним за 24 часа до встречи."}</p>}
         {telegram && <p className="text-sm text-muted">Ссылку на онлайн-встречу бот пришлёт независимо от этих настроек.</p>}
       </>}
       {error && <p role="alert" className="text-red-800">{error}</p>}

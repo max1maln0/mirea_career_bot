@@ -271,7 +271,9 @@ class LetterDialog:
 
     async def accept(self, name, target, text):
         if name == "text":
-            self.state["output"]["text"] = text
+            output = self.state["output"]
+            if output["text"] != text:
+                output.update(text=text, edited=True)
             self.state["changed"] = True
         elif name in VACANCY_FIELDS:
             if target == "review":
@@ -353,6 +355,12 @@ class LetterDialog:
         card.row(HOME)
         return card
 
+    @property
+    def previous_edited(self):
+        # Older encrypted sessions have no edit flag. Protect them as a precaution.
+        previous = self.state.get("previous")
+        return bool(previous and previous.get("edited", True))
+
     def cloud_confirmation(self, another, error=None):
         ai = self.letters.ai_info()
         self.state.pop("allowed_ai", None)
@@ -369,7 +377,9 @@ class LetterDialog:
         card = Card(title, neutral=True)
         if error:
             card.text += f"\n\n{error}"
-        if previous:
+        if self.previous_edited:
+            card.text += "\n\n⚠️ Предыдущий вариант с твоими правками удалится. Текущий текст можно будет вернуть."
+        elif previous:
             card.text += "\n\nТекущий текст можно вернуть."
         if ai and (error is None or error.status in (409, 503)):
             self.state["allowed_ai"] = ai["id"]
@@ -382,7 +392,7 @@ class LetterDialog:
             label = "✨ Да, повторить с ИИ" if error else "✨ Да, составить с ИИ"
             card.row((label, "generate_cloud", another))
         if error is None or error.status in (409, 429, 503):
-            card.row(("⚡ Сразу без ИИ", "generate", another))
+            card.row(("⚡ Сразу без ИИ", "replace_local" if self.previous_edited else "generate", another))
         if previous:
             card.row(("⬅️ Вернуться к письму", "preview"))
             if error and error.status not in (409, 429, 503):
@@ -412,7 +422,7 @@ class LetterDialog:
         draft["variant"] = variant
         # Only the encrypted, short-lived chat session keeps the answers. Saving a
         # letter still sends just its text, job title, company and style.
-        self.state.update(output={**output, "inputs": draft.copy()}, changed=True)
+        self.state.update(output={**output, "inputs": draft.copy(), "edited": False}, changed=True)
         return self.preview()
 
     async def library(self, page=0, notice=""):
@@ -451,6 +461,8 @@ class LetterDialog:
                 "Текст хранится в зашифрованном виде до удаления. Можно сохранить до 20 писем.",
                 policy=True,
             )
+            if self.previous_edited:
+                card.text += "\n\n⚠️ Сохранится только текущий текст. Предыдущий вариант с твоими правками удалится."
             card.row(("💾 Сохранить", "save"))
         elif action == "save":
             values = {k: output[k] for k in ("title", "company", "style", "text", "id", "version") if k in output}
@@ -591,8 +603,16 @@ class LetterDialog:
                 return await self.generate(cloud=True, another=bool(arg))
             except Problem as exc:
                 return self.cloud_confirmation(bool(arg), exc)
-        if action in ("generate", "another"):
+        if action in ("generate", "another", "replace_local"):
             another = action == "another" or bool(arg)
+            if action != "replace_local" and self.previous_edited:
+                card = Card(
+                    "⚠️ Составить новое письмо?\n\nПредыдущий вариант с твоими правками удалится. "
+                    "Текущий текст можно будет вернуть."
+                )
+                card.row(("⚡ Заменить предыдущий вариант", "replace_local", another))
+                card.row(("⬅️ Отмена", "preview" if another else "review"))
+                return card
             try:
                 return await self.generate(another=another)
             except Problem as exc:
