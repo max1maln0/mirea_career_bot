@@ -54,7 +54,7 @@ function Composer({ vacancy, library }: { vacancy: string; library: () => void }
     };
     void generation.send<Generated>({
       action: "generate", ...opening, style, variant, consent: true,
-      ...(aiId ? { cloud: true, aiId } : { cloud: false }),
+      ...(aiId ? { cloud: true, aiId, aiContext: "matches-v1" } : { cloud: false }),
       education: candidate.education.trim(), skills: candidate.skills.trim(), experience: candidate.experience.trim(),
       noExperience: candidate.noExperience,
     }, letter => {

@@ -68,7 +68,8 @@ class Letters:
             emit("letter.failed", reason="disabled")
             raise Problem(503, "Облачная генерация отключена. Можно составить письмо без ИИ.")
         ai = backend.public() if backend else None
-        if ai and action.aiId != ai["id"]:
+        # A cached client may fetch a fresh provider ID while still showing the old consent.
+        if ai and (action.aiId != ai["id"] or action.aiContext != "matches-v1"):
             raise Problem(409, "Настройки ИИ изменились. Открой письма заново и проверь выбранный сервис.")
         if user in self._active or len(self._active) >= 8:
             emit("letter.limit", reason="busy")

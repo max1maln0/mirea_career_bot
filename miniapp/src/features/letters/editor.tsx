@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { consent as policy } from "@contracts/options.json";
 import { Back, Confirm, Form, Generating, input, link, Notice, primary, secondary, Status, type Confirmation } from "./controls";
 import { styles, useAction, type AiProvider, type Generated, type Saved } from "./model";
-import { StylePicker, type Options } from "./profile";
+import { aiDisclosure, StylePicker, type Options } from "./profile";
 
 // Keep the generated baseline and the last server revision separate from manual edits.
 export type LetterVariant = { generated: Generated; text: string; saved?: Saved };
@@ -82,7 +82,7 @@ export function Editor({ letter: initial, back, library, next }: Props) {
     const warning = "После генерации правки в предыдущем варианте будут потеряны. Текущий текст можно вернуть.";
     if (ai) setPrompt({
       title: "Другой вариант с ИИ?",
-      detail: ai.name + " (" + ai.host + ") получит только категорию задачи из вакансии, стиль и акцент. "
+      detail: ai.name + " (" + ai.host + "). " + aiDisclosure + " "
         + (previousEdited ? warning : "Текущий текст можно вернуть."),
       label: "Разрешить один запрос", confirm: run, positive: true,
     });

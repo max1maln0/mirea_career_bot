@@ -1,6 +1,7 @@
 """Local cover letters. The vacancy ranks evidence but never supplies candidate facts."""
 import re
 
+from .context import job_requirements, stated_skills
 from .tasks import activities, task_for
 
 _WORD = re.compile(r"\.?[\w]+(?:\.[\w]+)*(?:\+\+|#)?")
@@ -62,7 +63,9 @@ def _example(line: str) -> str:
     project = re.fullmatch(r"(?:(?:учебный|командный|личный|курсовой|дипломный) )?проект\s*:?\s+(.+)", heading, re.IGNORECASE)
     if project:
         prefix = "В проекте " + _quote(project[1])
-    elif len(heading) <= 90 and not re.search(r"[.!?]", heading):
+    elif (len(heading) <= 90 and not re.search(r"[.!?]", heading)
+          and re.search(r"\b(?:стаж[её]р|ассистент|аналитик|специалист|координатор|разработчик|инженер|"
+                        r"консультант|дизайнер|менеджер|лаборант|техник|редактор|тестировщик)\b", heading, re.I)):
         prefix = "На позиции " + _quote(heading)
     else:
         return _sentence(line)
@@ -84,26 +87,33 @@ def _first(text: str, limit: int) -> str:
 
 def _evidence(facts: dict, short: bool, variant: int) -> tuple[str, str]:
     title = _terms(facts["title"])
-    vacancy = title | _terms(facts["description"])
+    description = job_requirements(facts["description"])
+    vacancy = title | _terms(description)
     # Match the candidate's own tools to common wording in job descriptions.
-    if re.search(r"\bсводн\w* таблиц", facts["description"], re.I):
+    if re.search(r"\bсводн\w* таблиц", description, re.I):
         vacancy.add("excel")
     if re.search(r"\b(?:front[ -]?end|фронт[еэ]нд|в[её]рстк)", facts["title"], re.I):
         vacancy.update({"html", "css", "верстк", "интерфейс", "фильтр", "компонент"})
 
-    duties = activities(facts["title"] + " " + facts["description"])
+    duties = activities(facts["title"] + " " + description)
 
     def relevance(value: str) -> int:
         terms = _terms(value)
-        return 2 * len(title & terms) + len(vacancy & terms) + 2 * len(duties & activities(value))
+        # Prefer multiple specific matches over counting the same tool both
+        # as a keyword and as an activity (e.g. "дашборд" for an unrelated product).
+        weight = 3 * len(title & terms) + 2 * len(vacancy & terms)
+        return weight + len(duties & activities(value))
 
     examples = [_example(line) for part in facts["experience"].splitlines() if (line := _clean(part))]
     examples = [text for value in examples if (text := _first(value, 245 if short else 660))]
     # One relevant result is more useful than repeating the entire CV.
-    example = max(examples, key=lambda x: (relevance(x), bool(re.search(r"\d", x))), default="")
+    ranked = [(relevance(x), bool(re.search(r"\d", x)), x) for x in examples]
+    best = max((row[:2] for row in ranked), default=None)
+    tied = [row[2] for row in ranked if row[:2] == best]
+    example = tied[variant % len(tied)] if tied else ""
     used = _terms(example)
     skills = []
-    for raw in re.split(r"[,;\n•]+", facts["skills"]):
+    for raw in re.split(r"[,;]+", stated_skills(facts["skills"])):
         skill = _clean(raw)
         if not skill or len(skill) > 105 or skill.casefold() in {s.casefold() for s in skills}:
             continue
@@ -117,11 +127,15 @@ def _evidence(facts: dict, short: bool, variant: int) -> tuple[str, str]:
         skills.append(skill)
     skills.sort(key=relevance, reverse=True)
     relevant = [s for s in skills if relevance(s)]
-    if relevant and not relevance(example) and (short or len(examples) > 1):
+    if relevant and not relevance(example):
         example = ""
-    selected = (relevant or ([] if relevance(example) else skills))[:2 if short else 3]
-    # A concrete, relevant result already makes the case. Avoid dangling tool lists.
-    if not selected or (example and relevance(example)):
+    if example and relevance(example):
+        # Complement a result only with explicitly requested tools not already mentioned.
+        selected = [s for s in relevant if _terms(s) & vacancy
+                    and re.fullmatch(r"[A-Za-z0-9.+#/-]+(?: [A-Za-z0-9.+#/-]+)?", s)][:2]
+    else:
+        selected = (relevant or skills)[:2 if short else 3]
+    if not selected:
         return example, ""
     listing = ", ".join(selected[:-1]) + " и " + selected[-1] if len(selected) > 1 else selected[0]
     if re.match(r"^(?:я|умею|знаю|владею|работаю|использую|пишу)\b", listing, re.IGNORECASE):
@@ -133,7 +147,7 @@ def _evidence(facts: dict, short: bool, variant: int) -> tuple[str, str]:
     return example, _sentence(lead + listing)
 
 
-def evidence(facts: dict, style: str, variant: int) -> str:
+def evidence(facts: dict, style: str, variant: int, *, paragraph: str = "") -> str:
     """Return a self-contained paragraph for either a local or a hosted draft."""
     variant %= 4
     short = style == "short"
@@ -141,6 +155,12 @@ def evidence(facts: dict, style: str, variant: int) -> str:
     education = _education(_clean(facts["education"]))
     if short:
         return example or skills or education
+    # Do not repeat a standalone tool list if the example and the model
+    # paragraph already cover those skills.
+    if example and skills and paragraph:
+        tools = _terms(skills) - {"использую", "работаю", "знаю", "умею", "работать"}
+        if tools and tools <= _terms(paragraph):
+            skills = ""
     pieces = {"experience": example, "skills": skills, "education": education}
     order = (
         ("education", "experience", "skills"),
@@ -202,7 +222,7 @@ def compose(facts: dict, style: str, variant: int, *, paragraph: str = "") -> st
         lead = ("Откликаюсь на программу ", "Подаю заявку на программу ",
                 "Меня заинтересовала программа ", "Пишу по поводу программы ")
     opening = lead[variant] + role + "."
-    body = evidence(facts, style, variant)
+    body = evidence(facts, style, variant, paragraph=paragraph)
     if not paragraph:
         task = task_for(facts, variant)
         if task:
@@ -216,8 +236,8 @@ def compose(facts: dict, style: str, variant: int, *, paragraph: str = "") -> st
     if short:
         ending = ("Спасибо! Отвечу на ваши вопросы.", "Спасибо за внимание!")[variant % 2]
     elif style == "natural":
-        ending = ("С удовольствием расскажу об этом подробнее на встрече. Спасибо!",
-                  "Спасибо за ваше время! Предлагаю обсудить детали на встрече.")[variant % 2]
+        ending = ("Спасибо за внимание! С удовольствием отвечу на вопросы.",
+                  "Спасибо за ваше время! Предлагаю обсудить задачи на встрече.")[variant % 2]
     else:
         ending = ("Спасибо за внимание! На собеседовании могу подробнее рассказать о проекте."
                   if re.search(r"\bпроект\w*", body, re.I) else
@@ -235,6 +255,8 @@ def compose(facts: dict, style: str, variant: int, *, paragraph: str = "") -> st
     paragraph = _first(paragraph, min(remaining, 190 if short else 420))
     if short:
         return "\n\n".join(filter(None, (greeting + " " + opening, body, paragraph, ending)))
-    if style == "natural":
+    if style == "natural" and len(paragraph) < 105:
         return "\n\n".join(filter(None, (greeting, (opening + " " + paragraph).strip(), body, ending)))
+    if style == "natural" and variant % 2 == 0:
+        return "\n\n".join(filter(None, (greeting + " " + opening, paragraph, body, ending)))
     return "\n\n".join(filter(None, (greeting, opening, body, paragraph, ending)))

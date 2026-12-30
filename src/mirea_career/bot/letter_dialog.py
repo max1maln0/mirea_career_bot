@@ -375,7 +375,8 @@ class LetterDialog:
             self.state["allowed_ai"] = ai["id"]
             card.text += (
                 f"\n\n{ai['name']} · {ai['host']}\n"
-                "Отправим только категорию задачи из вакансии, стиль и акцент. Анкета и текст вакансии останутся в сервисе.\n\n"
+                "Передадим только темы и задачи вакансии, совпавшие навыки из анкеты, стиль и акцент письма. "
+                "Все пункты из справочника. Тексты анкеты и вакансии не отправим.\n\n"
                 "Разрешаешь передать эти данные для одного запроса?"
             )
             label = "✨ Да, повторить с ИИ" if error else "✨ Да, составить с ИИ"
@@ -401,6 +402,7 @@ class LetterDialog:
             "generate", consent=True, **vacancy, **{key: draft[key] for key in FACTS},
             noExperience=draft["noExperience"], style=draft["style"], variant=variant, cloud=cloud,
             aiId=self.state.pop("allowed_ai", None) if cloud else None,
+            aiContext="matches-v1" if cloud else None,
         )
         # Save only one revision and only after a successful response.
         if self.state.get("changed") and not self.state["output"].get("id"):

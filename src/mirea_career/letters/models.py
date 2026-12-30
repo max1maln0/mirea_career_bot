@@ -68,12 +68,13 @@ class Generate(Background):
     variant: int = Field(default=0, ge=0, le=3, strict=True)
     cloud: StrictBool = False
     aiId: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    aiContext: Literal["matches-v1"] | None = None
 
     @model_validator(mode="after")
     def check_fields(self) -> Self:
         if not self.consent:
             raise ValueError("missing consent")
-        if not self.cloud and self.aiId is not None:
+        if not self.cloud and (self.aiId is not None or self.aiContext is not None):
             raise ValueError("unexpected provider")
         if self.vacancyId is None:
             if self.vacancyVersion is not None or len(self.title) < 2 or len(self.description) < 3:

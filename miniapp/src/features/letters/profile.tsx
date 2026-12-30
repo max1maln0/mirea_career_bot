@@ -6,6 +6,9 @@ import { Form, Generating, input, link, Notice, primary, Status } from "./contro
 import { availableAi, hasBackground, styles, useAction, type AiProvider, type Background, type Catalog, type Facts, type Style } from "./model";
 import type { Job } from "./vacancy";
 
+export const aiDisclosure = "Передадим только темы и задачи вакансии, совпавшие навыки из анкеты, стиль и акцент письма. "
+  + "Все пункты из справочника. Тексты анкеты и вакансии не отправим.";
+
 export type Options = { style: Style; aiId?: string };
 
 type Settings = {
@@ -29,9 +32,9 @@ export function StylePicker({ ai, options, change }: Settings) {
     {ai && <label className="flex min-h-11 items-start gap-2.5 text-sm">
       <input type="checkbox" className="size-5 shrink-0 accent-brand" checked={options.aiId === ai.id}
         onChange={event => change({ ...options, aiId: event.target.checked ? ai.id : undefined })}/>
-      <span className="min-w-0 wrap-anywhere"><strong className="font-medium">Использовать {ai.name} один раз</strong>
-        <span className="block text-muted">{ai.host} · Без личных данных</span>
-        {options.aiId === ai.id && <span className="mt-1 block text-muted">Передадим только категорию задачи, стиль и акцент письма.</span>}
+      <span className="min-w-0 wrap-anywhere"><strong className="font-medium">Использовать {ai.name}</strong>
+        <span className="block text-muted">{ai.host} · Один запрос</span>
+        {options.aiId === ai.id && <span className="mt-1 block text-muted">{aiDisclosure}</span>}
       </span>
     </label>}
   </>;
